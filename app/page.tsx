@@ -1,0 +1,2643 @@
+"use client"
+
+import { useState, useEffect, useCallback } from "react"
+import { Button } from "@/components/ui/button"
+import { SafeAreaWrapper } from "@/components/safe-area-wrapper"
+import { MobileOptimizedWrapper } from "@/components/mobile-optimized-wrapper"
+import { useFarcasterSDK } from "@/hooks/use-farcaster-sdk"
+import { useQuickAuth } from "@/hooks/use-quick-auth"
+import { useWallet } from "@/hooks/use-wallet"
+import { useWagmiClaim } from "@/hooks/use-wagmi-claim"
+import { useServerTokenBalance } from "@/hooks/use-server-token-balance"
+import { useCoinbaseBalances } from "@/hooks/use-coinbase-balances"
+import { useCoinbaseMarketData } from "@/hooks/use-coinbase-market-data"
+import { baseAppProfileService } from "@/lib/base-app-profile"
+import { XHandleLink } from "@/components/x-handle-link"
+import { getTimeUntilSundayReset } from "@/lib/weekly-reset"
+import { ethers } from "ethers" // Import ethers
+import { NotificationShareModal } from "@/components/notification-share-modal"
+
+interface HolderCounts {
+  tobyHolders: string | number
+  taboshiHolders: string | number
+  patienceHolders: string | number
+  tobyMarketCap: string | number
+  taboshiMarketCap: string | number
+  patienceMarketCap: string | number
+  tobyChange24h?: number
+  taboshiChange24h?: number
+  patienceChange24h?: number
+  tobyChange7d?: number
+  taboshiChange7d?: number
+  patienceChange7d?: number
+  tobyChange30d?: number
+  taboshiChange30d?: number
+  patienceChange30d?: number
+  tobyHoldersAccurate?: boolean
+  taboshiHoldersAccurate?: boolean
+  patienceHoldersAccurate?: boolean
+  tobyHoldersChange24h?: number
+  taboshiHoldersChange24h?: number
+  patienceHoldersChange24h?: number
+  tobyHoldersChange7d?: number
+  taboshiHoldersChange7d?: number
+  patienceHoldersChange7d?: number
+  tobyHoldersChange30d?: number
+  taboshiHoldersChange30d?: number
+  patienceHoldersChange30d?: number
+  source?: string
+  accuracy?: "high" | "medium" | "estimated"
+  lastRefresh?: string
+}
+
+interface ClaimHistoryItem {
+  timestamp: string
+  tokenType: string
+  tokenAmount: number
+  pointsUsed: number
+  transactionHash: string
+  live: boolean
+  tokenInfo: {
+    symbol: string
+    name: string
+    emoji: string
+  }
+}
+
+// Helper function to format holder counts with abbreviations
+function formatHolderCount(count: number): string {
+  if (count >= 1000000) {
+    return `${(count / 1000000).toFixed(2)}M`
+  } else if (count >= 1000) {
+    return `${(count / 1000).toFixed(1)}K`
+  }
+  return count.toLocaleString()
+}
+
+// Helper function to format market cap
+function formatMarketCap(marketCap: number): string {
+  if (marketCap >= 1000000000) {
+    return `$${(marketCap / 1000000000).toFixed(2)}B`
+  } else if (marketCap >= 1000000) {
+    return `$${(marketCap / 1000000).toFixed(1)}M`
+  } else if (marketCap >= 1000) {
+    return `$${(marketCap / 1000).toFixed(1)}K`
+  }
+  return `$${marketCap.toLocaleString()}`
+}
+
+// Format a 24h percentage change with a 🌱 (green) or 🔻 (red) indicator.
+// Returns null when the value isn't a usable number so we render nothing.
+function formatChange24h(change?: number): { text: string; positive: boolean } | null {
+  if (change === undefined || change === null || !Number.isFinite(change)) return null
+  const positive = change >= 0
+  const emoji = positive ? "🌱" : "🔻"
+  return { text: `${emoji} ${positive ? "+" : ""}${change.toFixed(2)}%`, positive }
+}
+
+// Format the weekly holder gain/loss as a signed count (e.g. "+42" / "-7").
+// Returns null when we don't yet have a ~1-week-old snapshot to compare against.
+function formatHolderChange(change?: number): { text: string; positive: boolean } | null {
+  if (change === undefined || change === null || !Number.isFinite(change)) return null
+  const positive = change >= 0
+  return { text: `${positive ? "+" : ""}${change.toLocaleString()}`, positive }
+}
+
+// Helper function to format balance display
+function formatBalance(balance: string, symbol: string): string {
+  const num = Number(balance)
+  if (num === 0) return `0 ${symbol}`
+  if (num >= 1000000000) return `${(num / 1000000000).toFixed(2)}B ${symbol}`
+  if (num >= 1000000) return `${(num / 1000000).toFixed(2)}M ${symbol}`
+  if (num >= 1000) return `${(num / 1000).toFixed(2)}K ${symbol}`
+  if (num >= 1) return `${num.toFixed(2)} ${symbol}`
+  return `${num.toFixed(6)} ${symbol}`
+}
+
+// Helper function to format time until next claim
+function formatTimeUntilClaim(nextClaimTime: string): string {
+  const now = new Date()
+  const next = new Date(nextClaimTime)
+  const diff = next.getTime() - now.getTime()
+
+  if (diff <= 0) return "Available now"
+
+  const hours = Math.floor(diff / (1000 * 60 * 60))
+  const minutes = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60))
+
+  if (hours > 0) {
+    return `${hours}h ${minutes}m`
+  } else {
+    return `${minutes}m`
+  }
+}
+
+function handleExternalLink(url: string) {
+  try {
+    console.log("🔗 Opening link:", url)
+
+    // For Telegram links - special handling
+    if (url.includes("telegram") || url.includes("t.me")) {
+      const telegramUrl = "https://t.me/toadgang"
+
+      if (typeof window !== "undefined") {
+        window.open(telegramUrl, "_blank", "noopener,noreferrer")
+      }
+      return
+    }
+
+    // For all other external links - open in new tab
+    if (typeof window !== "undefined") {
+      window.open(url, "_blank", "noopener,noreferrer")
+    }
+  } catch (error) {
+    console.error("Failed to open link:", error)
+    // Fallback - try direct navigation
+    if (typeof window !== "undefined") {
+      window.location.href = url
+    }
+  }
+}
+
+export default function ToadTracker() {
+  const [holderCounts, setHolderCounts] = useState<HolderCounts>({
+    tobyHolders: "[Loading...]",
+    taboshiHolders: "[Loading...]",
+    patienceHolders: "[Loading...]",
+    tobyMarketCap: "[Loading...]",
+    taboshiMarketCap: "[Loading...]",
+    patienceMarketCap: "[Loading...]",
+  })
+  const [status, setStatus] = useState("Loading live market data...")
+  // Timeframe that the header stats cycle through: 24h → 7d → 30d → repeat.
+  const [statsTimeframe, setStatsTimeframe] = useState<"24h" | "7d" | "30d">("24h")
+  const [isClaimingLoot, setIsClaimingLoot] = useState(false)
+  const [showConfirmClaim, setShowConfirmClaim] = useState(false)
+  const [userPoints, setUserPoints] = useState<any>(null)
+  const [pointsRevealed, setPointsRevealed] = useState(false)
+  const [tokenValue, setTokenValue] = useState<any>(null)
+  const [isMobileEnvironment, setIsMobileEnvironment] = useState(() => {
+    if (typeof window !== "undefined") {
+      const ua = navigator.userAgent.toLowerCase()
+      const isMobileUA = /android|webos|iphone|ipad|ipod|blackberry|iemobile|opera mini/.test(ua)
+      const isSmallScreen = window.innerWidth <= 768
+      return isMobileUA || isSmallScreen
+    }
+    return false
+  })
+  const [isRefreshing, setIsRefreshing] = useState(false)
+  const [lastRefreshTime, setLastRefreshTime] = useState<Date | null>(null)
+  const [showCommunityDropdown, setShowCommunityDropdown] = useState(false)
+  const [showMerchDropdown, setShowMerchDropdown] = useState(false)
+  const [cooldownStatus, setCooldownStatus] = useState<any>(null)
+  const [balanceSource, setBalanceSource] = useState<"basescan" | "coinbase" | null>(null)
+  // Wallet dropdown removed - auto-detect wallet
+  const [claimResult, setClaimResult] = useState<any>(null)
+  const [isInitialLoad, setIsInitialLoad] = useState(true)
+  const [lastFetchTime, setLastFetchTime] = useState(0)
+  const [showClaimsHistory, setShowClaimsHistory] = useState(false)
+  const [claimedLoot, setClaimedLoot] = useState<any>(null) // State for the loot modal
+  const [showLootModal, setShowLootModal] = useState(false) // State to control loot modal visibility
+  const [hasSharedClaim, setHasSharedClaim] = useState(false) // Track if user shared this claim
+  
+  // Edit profile state
+  const [showEditProfile, setShowEditProfile] = useState(false)
+  const [editName, setEditName] = useState("")
+  const [editPfpUrl, setEditPfpUrl] = useState("")
+  const [isSavingProfile, setIsSavingProfile] = useState(false)
+  const [profileSaveMsg, setProfileSaveMsg] = useState("")
+  const [isUploadingPfp, setIsUploadingPfp] = useState(false)
+  const [savedProfile, setSavedProfile] = useState<{displayName?: string; pfpUrl?: string; hasCustomProfile?: boolean} | null>(null)
+  const [sharingClaim, setSharingClaim] = useState(false) // Loading state for share
+  const [hasAddedApp, setHasAddedApp] = useState(false) // Track if user added mini app
+  const [hasPromptedNotifications, setHasPromptedNotifications] = useState(false) // Only prompt once per session
+  const [weeklyCountdown, setWeeklyCountdown] = useState("") // Live countdown display
+  const [showNotificationShare, setShowNotificationShare] = useState(false) // Notification share modal
+  // const [nextClaimTime, setNextClaimTime] = useState<string | null>(null)
+  const FETCH_COOLDOWN = 30000 // 30 seconds between automatic fetches
+
+  // Use optimized hooks
+  const {
+    sdk,
+    isReady: isSDKReady,
+    isLoading: sdkLoading,
+    error: sdkError,
+    capabilities,
+    isFarcasterEnvironment,
+    isCoinbaseEnvironment,
+    isMiniAppEnvironment,
+    isBaseApp,
+  } = useFarcasterSDK()
+  const {
+    user,
+    isAuthenticated,
+    isLoading: authLoading,
+    error: authError,
+    makeAuthenticatedRequest,
+  } = useQuickAuth(sdk)
+  const wallet = useWallet(sdk, isFarcasterEnvironment)
+  // Base App uses the standard wagmi/viem stack for transactions (not the Farcaster SDK)
+  const { sendClaimFeeViaWagmi } = useWagmiClaim()
+
+  // Use both balance fetching methods
+  const serverBalances = useServerTokenBalance()
+  const coinbaseBalances = useCoinbaseBalances()
+
+  const marketData = useCoinbaseMarketData()
+
+  // Enhanced mobile environment detection
+  useEffect(() => {
+    const checkMobile = () => {
+      const userAgent = navigator.userAgent.toLowerCase()
+      const isMobileDevice = /android|webos|iphone|ipad|ipod|blackberry|iemobile|opera mini/.test(userAgent)
+      const isSmallScreen = window.innerWidth <= 768
+      const isFarcasterMobile = userAgent.includes("farcaster") || userAgent.includes("warpcast")
+      const isCoinbaseMobile = userAgent.includes("coinbase")
+
+      setIsMobileEnvironment(isMobileDevice || isSmallScreen || isFarcasterMobile || isCoinbaseMobile)
+    }
+
+    checkMobile()
+    window.addEventListener("resize", checkMobile)
+    return () => window.removeEventListener("resize", checkMobile)
+  }, [])
+
+  // Check if user arrived from a notification with share param
+  useEffect(() => {
+    if (typeof window === "undefined") return
+    
+    const urlParams = new URLSearchParams(window.location.search)
+    const notifParam = urlParams.get("notif")
+    const shareParam = urlParams.get("share")
+    
+    if (notifParam === "daily" && shareParam === "1") {
+      // Show the notification share modal
+      setShowNotificationShare(true)
+      
+      // Clean up URL params without triggering navigation
+      const url = new URL(window.location.href)
+      url.searchParams.delete("notif")
+      url.searchParams.delete("share")
+      window.history.replaceState({}, "", url.toString())
+    }
+  }, [])
+
+  // Close dropdowns when clicking outside
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      const target = event.target as Element
+      console.log("Click outside detected, target:", target)
+
+      // Check if the click is inside any dropdown container
+      const isInsideDropdown = target.closest(".dropdown-container")
+
+      if (!isInsideDropdown) {
+        console.log("Closing dropdowns due to outside click")
+        setShowCommunityDropdown(false)
+        setShowMerchDropdown(false)
+        setShowClaimsHistory(false)
+      }
+    }
+
+    document.addEventListener("mousedown", handleClickOutside)
+    return () => document.removeEventListener("mousedown", handleClickOutside)
+  }, [])
+
+  // Enhanced fetch holder counts with REAL LIVE market data integration
+  const fetchHolderCounts = useCallback(
+    async (forceRefresh = false): Promise<HolderCounts> => {
+      try {
+        // Prevent rapid successive calls unless forced
+        const now = Date.now()
+        if (!forceRefresh && now - lastFetchTime < FETCH_COOLDOWN) {
+          return holderCounts
+        }
+
+        // Only log for manual refreshes to reduce console spam
+        if (forceRefresh) {
+          console.log("🔄 Manual refresh: Fetching REAL LIVE market data...")
+        }
+
+        setLastFetchTime(now)
+
+        // First, get REAL live market data from multiple sources
+        const liveMarketData = await marketData.refresh(forceRefresh)
+
+        if (liveMarketData && liveMarketData.tobyData && liveMarketData.taboshiData && liveMarketData.patienceData) {
+          // Only surface the 24h % change when it comes from a REAL market source
+          // (DexScreener / CoinGecko / Coinbase). The simulated fallbacks generate
+          // random change values, which we must not display as if accurate.
+          const src = (liveMarketData.source || "").toLowerCase()
+          const isRealSource =
+            src.includes("dexscreener") || src.includes("coingecko") || src.includes("coinbase")
+
+          const formattedData = {
+            tobyHolders: formatHolderCount(liveMarketData.tobyData.holders),
+            taboshiHolders: formatHolderCount(liveMarketData.taboshiData.holders),
+            patienceHolders: formatHolderCount(liveMarketData.patienceData.holders),
+            tobyMarketCap: formatMarketCap(liveMarketData.tobyData.marketCap),
+            taboshiMarketCap: formatMarketCap(liveMarketData.taboshiData.marketCap),
+            patienceMarketCap: formatMarketCap(liveMarketData.patienceData.marketCap),
+            // Accurate price % change (24h from DexScreener; 7d/30d from CoinGecko).
+            tobyChange24h: isRealSource ? liveMarketData.tobyData.priceChange24h : undefined,
+            taboshiChange24h: isRealSource ? liveMarketData.taboshiData.priceChange24h : undefined,
+            patienceChange24h: isRealSource ? liveMarketData.patienceData.priceChange24h : undefined,
+            tobyChange7d: isRealSource ? liveMarketData.tobyData.priceChange7d : undefined,
+            taboshiChange7d: isRealSource ? liveMarketData.taboshiData.priceChange7d : undefined,
+            patienceChange7d: isRealSource ? liveMarketData.patienceData.priceChange7d : undefined,
+            tobyChange30d: isRealSource ? liveMarketData.tobyData.priceChange30d : undefined,
+            taboshiChange30d: isRealSource ? liveMarketData.taboshiData.priceChange30d : undefined,
+            patienceChange30d: isRealSource ? liveMarketData.patienceData.priceChange30d : undefined,
+            // Real on-chain holder counts (Blockscout) are flagged accurate by the API.
+            tobyHoldersAccurate: liveMarketData.tobyData.holdersAccurate === true,
+            taboshiHoldersAccurate: liveMarketData.taboshiData.holdersAccurate === true,
+            patienceHoldersAccurate: liveMarketData.patienceData.holdersAccurate === true,
+            // Holder gain/loss over 24h/7d/30d (undefined until enough snapshots exist).
+            tobyHoldersChange24h: liveMarketData.tobyData.holdersChange24h,
+            taboshiHoldersChange24h: liveMarketData.taboshiData.holdersChange24h,
+            patienceHoldersChange24h: liveMarketData.patienceData.holdersChange24h,
+            tobyHoldersChange7d: liveMarketData.tobyData.holdersChange7d,
+            taboshiHoldersChange7d: liveMarketData.taboshiData.holdersChange7d,
+            patienceHoldersChange7d: liveMarketData.patienceData.holdersChange7d,
+            tobyHoldersChange30d: liveMarketData.tobyData.holdersChange30d,
+            taboshiHoldersChange30d: liveMarketData.taboshiData.holdersChange30d,
+            patienceHoldersChange30d: liveMarketData.patienceData.holdersChange30d,
+            source: liveMarketData.source,
+            accuracy: "high",
+            lastRefresh: new Date().toISOString(),
+          }
+
+          if (forceRefresh) {
+            console.log("✅ REAL LIVE market data formatted:", formattedData)
+          }
+          return formattedData
+        }
+
+        // Enhanced fallback with real API calls
+        const controller = new AbortController()
+        const timeoutId = setTimeout(() => controller.abort(), 25000)
+
+        const requestBody = {
+          userAddress: wallet.isConnected && wallet.address ? wallet.address : null,
+          useWallet: wallet.isConnected && wallet.chainId === 8453,
+          forceRefresh,
+          timestamp: Date.now(),
+        }
+
+        const response = await fetch("/api/accurate-holders", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Cache-Control": forceRefresh ? "no-cache, no-store, must-revalidate" : "no-cache",
+            Pragma: "no-cache",
+            Expires: "0",
+          },
+          body: JSON.stringify(requestBody),
+          signal: controller.signal,
+        })
+
+        clearTimeout(timeoutId)
+
+        if (!response.ok) {
+          throw new Error(`API response not ok: ${response.status} ${response.statusText}`)
+        }
+
+        const data = await response.json()
+        if (forceRefresh) {
+          console.log("📊 Received fallback data:", data)
+        }
+
+        const formattedData = {
+          tobyHolders: typeof data.tobyHolders === "number" ? formatHolderCount(data.tobyHolders) : data.tobyHolders,
+          taboshiHolders:
+            typeof data.taboshiHolders === "number" ? formatHolderCount(data.taboshiHolders) : data.taboshiHolders,
+          patienceHolders:
+            typeof data.patienceHolders === "number" ? formatHolderCount(data.patienceHolders) : data.patienceHolders,
+          tobyMarketCap: data.tobyMarketCap,
+          taboshiMarketCap: data.taboshiMarketCap,
+          patienceMarketCap: data.patienceMarketCap,
+          source: data.source,
+          accuracy: data.accuracy,
+          lastRefresh: new Date().toISOString(),
+        }
+
+        return formattedData
+      } catch (error) {
+        if (forceRefresh) {
+          console.error("🔄 Fetch holder counts error:", error)
+        }
+
+        // Return current live fallback data
+        return {
+          tobyHolders: "1.65M",
+          taboshiHolders: "959",
+          patienceHolders: "12.6K",
+          tobyMarketCap: "$13.2M",
+          taboshiMarketCap: "$1.2M",
+          patienceMarketCap: "$6.8M",
+          source: "client-fallback-live",
+          accuracy: "estimated",
+          lastRefresh: new Date().toISOString(),
+        }
+      }
+    },
+    [wallet.isConnected, wallet.address, wallet.chainId, marketData, lastFetchTime, holderCounts],
+  )
+
+  // ENHANCED: Fetch user points with multi-environment support
+  // overrideAddress allows callers to pass the address directly (avoids stale-closure issues)
+  const fetchUserPoints = useCallback(async (overrideAddress?: string) => {
+    try {
+      let response: Response
+
+      const effectiveAddress = overrideAddress || wallet.address
+
+      console.log("[v0] fetchUserPoints called with:", {
+        isAuthenticated,
+        walletConnected: wallet.isConnected,
+        effectiveAddress,
+        overrideAddress,
+      })
+
+      if (isAuthenticated && makeAuthenticatedRequest) {
+        // Farcaster authenticated user
+        response = await makeAuthenticatedRequest("/api/auth/points")
+      } else if (effectiveAddress) {
+        // Coinbase/Base wallet user - use effectiveAddress which may come from the caller
+        console.log("[v0] Fetching points for wallet user:", effectiveAddress)
+        response = await fetch(`/api/auth/points?walletAddress=${effectiveAddress}`)
+      } else {
+        console.log("[v0] No authentication method available")
+        return null
+      }
+
+      if (response.ok) {
+        const pointsData = await response.json()
+        console.log("✅ Points data received:", {
+          totalPoints: pointsData?.points?.totalPoints,
+          availablePoints: pointsData?.points?.availablePoints,
+          streakDays: pointsData?.points?.streakDays,
+        })
+
+        // Also fetch cooldown status
+        let cooldownResponse: Response
+        if (isAuthenticated && makeAuthenticatedRequest) {
+          cooldownResponse = await makeAuthenticatedRequest("/api/auth/points?action=cooldown-status")
+        } else if (wallet.isConnected && wallet.address) {
+          cooldownResponse = await fetch(`/api/auth/points?action=cooldown-status&walletAddress=${wallet.address}`)
+        } else {
+          return pointsData
+        }
+
+        if (cooldownResponse.ok) {
+          const cooldownData = await cooldownResponse.json()
+          setCooldownStatus(cooldownData)
+        }
+
+        return pointsData
+      } else {
+        console.error("Failed to fetch user points:", response.status)
+        const errorText = await response.text()
+        console.error("Error details:", errorText)
+      }
+    } catch (error) {
+      console.error("Failed to fetch user points:", error)
+    }
+    return null
+  }, [isAuthenticated, makeAuthenticatedRequest, wallet.isConnected, wallet.address, isFarcasterEnvironment, isCoinbaseEnvironment])
+
+  // ENHANCED: Add activity with multi-environment support
+  const addActivity = useCallback(
+    async (activityType: string, metadata: any = {}, overrideAddress?: string) => {
+      try {
+        let response: Response
+        const effectiveAddress = overrideAddress || wallet.address
+
+        if (isAuthenticated && makeAuthenticatedRequest) {
+          // Farcaster authenticated user
+          response = await makeAuthenticatedRequest("/api/auth/points", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              activityType,
+              metadata,
+            }),
+          })
+        } else if (effectiveAddress) {
+          // Coinbase/Base wallet user
+          console.log("[v0] Adding activity for wallet user:", effectiveAddress)
+          response = await fetch("/api/auth/points", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              activityType,
+              metadata,
+              walletAddress: effectiveAddress,
+            }),
+          })
+        } else {
+          console.log("🎯 No authentication method available for adding activity")
+          return null
+        }
+
+        if (response.ok) {
+          const data = await response.json()
+          console.log("✅ Activity added:", data)
+          return data
+        } else {
+          console.error("Failed to add activity:", response.status)
+          const errorText = await response.text()
+          console.error("Error details:", errorText)
+        }
+      } catch (error) {
+        console.error("Failed to add activity:", error)
+      }
+      return null
+    },
+    [isAuthenticated, makeAuthenticatedRequest, wallet.isConnected, wallet.address],
+  )
+
+  // Load initial data with mobile-specific handling
+  useEffect(() => {
+    if (!isInitialLoad) return // Only run once during initial load
+
+    const loadInitialData = async () => {
+      try {
+        setStatus("Loading live market data...")
+        const counts = await fetchHolderCounts(false) // Don't force refresh on initial load
+        setHolderCounts(counts)
+        setLastRefreshTime(new Date())
+        setIsInitialLoad(false) // Mark initial load as complete
+
+        // Inline mobile check to avoid stale closure
+        const isMobileNow =
+          typeof window !== "undefined" &&
+          (/android|webos|iphone|ipad|ipod|blackberry|iemobile|opera mini/i.test(navigator.userAgent) ||
+            window.innerWidth <= 768)
+        const modeLabel = isMobileNow ? "Mobile" : "Desktop"
+
+        // Don't wait for SDK in non-Farcaster environments
+        if (!isFarcasterEnvironment && !isCoinbaseEnvironment) {
+          setStatus(`Ready to track toads! (${modeLabel} mode)`)
+          return
+        }
+
+        // Shorter timeout for loading states
+        if (sdkLoading || authLoading) {
+          setStatus("Loading authentication...")
+          return
+        }
+
+        if (sdkError) {
+          console.warn("SDK Error:", sdkError)
+          setStatus("Ready to track toads! (Limited features)")
+          return
+        }
+
+        if (authError) {
+          console.warn("Auth Error:", authError)
+          setStatus("Ready to track toads! (Authentication unavailable)")
+          return
+        }
+
+        if (isAuthenticated && user) {
+          setStatus("Loading user data...")
+
+          const pointsData = await fetchUserPoints()
+          if (pointsData) {
+            setUserPoints(pointsData.points)
+            setTokenValue(pointsData.tokenValue)
+          }
+
+          setStatus(`Connected as ${user.username || user.displayName || `FID ${user.fid}`} (${modeLabel})`)
+        } else if (isCoinbaseEnvironment || wallet.isConnected) {
+          // For Coinbase/Base App users, try fetching points if wallet is already auto-connected
+          const addr = wallet.address
+          if (addr) {
+            setStatus("Loading user data...")
+            const pointsData = await fetchUserPoints(addr)
+            if (pointsData) {
+              setUserPoints(pointsData.points)
+              setTokenValue(pointsData.tokenValue)
+            }
+            setStatus(`Ready to track toads! (${modeLabel})`)
+          } else {
+            setStatus(`Ready to track toads! (${modeLabel} - Connect wallet to earn points)`)
+          }
+        } else {
+          setStatus(`Ready to track toads! (${modeLabel})`)
+        }
+      } catch (error) {
+        console.error("Initial data loading error:", error)
+        setStatus("Ready to track toads! (Fallback mode)")
+        setIsInitialLoad(false) // Mark as complete even on error
+      }
+    }
+
+    // Reduced delay to prevent hanging
+    const initDelay = isMobileEnvironment ? 500 : 200
+    const timer = setTimeout(loadInitialData, initDelay)
+
+    return () => clearTimeout(timer)
+  }, [isInitialLoad]) // Only depend on isInitialLoad
+
+  // Fetch points from Supabase when wallet connects, and award daily_login (server enforces 24h cooldown)
+  useEffect(() => {
+
+    if (!wallet.isConnected || !wallet.address) return
+
+    const addr = wallet.address
+
+    const syncPointsFromServer = async () => {
+      try {
+        // Step 1: Award daily_login (server-side cooldown prevents gaming)
+        if (!isAuthenticated) {
+          // Only for wallet-only users; Farcaster users get this via useQuickAuth
+          console.log("[v0] Wallet user daily_login for:", addr)
+          await fetch("/api/auth/points", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              activityType: "daily_login",
+              walletAddress: addr,
+              metadata: { source: "wallet_connect", timestamp: Date.now() },
+            }),
+          })
+        }
+
+        // Step 2: Fetch authoritative points from Supabase
+        const res = await fetch(`/api/auth/points?walletAddress=${addr}`)
+        if (!res.ok) throw new Error(`HTTP ${res.status}`)
+        const pointsData = await res.json()
+        console.log("[v0] points from server:", pointsData?.points?.availablePoints)
+        if (pointsData) {
+          setUserPoints(pointsData.points)
+          setTokenValue(pointsData.tokenValue)
+        }
+
+        // Step 3: Fetch cooldown status
+        const cooldownRes = await fetch(`/api/auth/points?action=cooldown-status&walletAddress=${addr}`)
+        if (cooldownRes.ok) {
+          const cooldownData = await cooldownRes.json()
+          setCooldownStatus(cooldownData)
+        }
+
+        // NOTE: saved profile (custom name/pfp) is loaded by a dedicated effect
+        // below so it never gets skipped when this points fetch fails.
+      } catch (err) {
+        console.error("[v0] points sync error:", err)
+      }
+    }
+
+    syncPointsFromServer()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wallet.isConnected, wallet.address])
+
+  // DEDICATED saved-profile loader. Runs independently of points sync (so it is
+  // never skipped by a points fetch error) and whenever we have EITHER a FID or a
+  // wallet address. This keeps the custom name/pfp persistent across reloads and
+  // in sync with the leaderboard page, which writes to the same row.
+  useEffect(() => {
+    const fid = user?.fid
+    const addr = wallet.address
+    if (!fid && !addr) return
+
+    const loadSavedProfile = async () => {
+      try {
+        const params = new URLSearchParams()
+        if (fid) params.set("fid", String(fid))
+        if (addr) params.set("walletAddress", addr)
+        const res = await fetch(`/api/get-profile?${params.toString()}`)
+        if (!res.ok) return
+        const data = await res.json()
+        if (data.success && data.profile && data.profile.hasCustomProfile) {
+          console.log("[v0] Loaded saved profile:", data.profile)
+          setSavedProfile(data.profile)
+        }
+      } catch (err) {
+        console.error("[v0] profile load error:", err)
+      }
+    }
+
+    loadSavedProfile()
+  }, [user?.fid, wallet.address])
+
+  // Cycle the header stats through 24h → 7d → 30d every few seconds so users see
+  // each timeframe's price % and holder gain/loss without any interaction.
+  useEffect(() => {
+    const order: Array<"24h" | "7d" | "30d"> = ["24h", "7d", "30d"]
+    const interval = setInterval(() => {
+      setStatsTimeframe((prev) => order[(order.indexOf(prev) + 1) % order.length])
+    }, 4000)
+    return () => clearInterval(interval)
+  }, [])
+
+  // Enhanced haptic feedback with error handling
+  const triggerHaptic = useCallback(
+    async (type: "light" | "medium" | "heavy" = "medium") => {
+      if (!sdk || !isSDKReady || !isMobileEnvironment) return
+
+      try {
+        if (capabilities.includes("haptics.impactOccurred")) {
+          await sdk.haptics.impactOccurred(type)
+        }
+      } catch (error) {
+        // Silently handle haptic errors - they're not critical
+        console.debug("Haptic feedback failed:", error)
+      }
+    },
+    [sdk, isSDKReady, capabilities, isMobileEnvironment],
+  )
+
+  // Enhanced connect wallet - always prioritize Coinbase wallet
+  const handleConnectWallet = useCallback(async () => {
+    try {
+      await triggerHaptic("light")
+      setStatus("Connecting to Coinbase Wallet...")
+
+      const result = await wallet.connectWallet()
+      if (result) {
+        const walletName = result.walletType === "coinbase" ? "Coinbase Wallet" : "Farcaster Wallet"
+        setStatus(`${walletName} connected: ${result.address.slice(0, 6)}...${result.address.slice(-4)}`)
+
+        if (result.chainId !== 8453) {
+          setStatus("Switching to Base network...")
+          const switched = await wallet.switchToBase()
+          if (switched) {
+            setStatus("Connected to Base network!")
+          } else {
+            setStatus("Please switch to Base network manually")
+            return
+          }
+        }
+
+        // Try both balance sources and use whichever succeeds
+        setStatus("Loading token balances...")
+        console.log("🔄 Fetching balances for:", result.address)
+
+        // Try Coinbase balances first
+        const coinbaseResult = await coinbaseBalances.fetchBalances(result.address)
+        
+        if (coinbaseResult && (
+          parseFloat(coinbaseResult.ethBalance || "0") > 0 ||
+          parseFloat(coinbaseResult.tobyBalance?.balance || "0") > 0 ||
+          parseFloat(coinbaseResult.taboshiBalance?.balance || "0") > 0 ||
+          parseFloat(coinbaseResult.patienceBalance?.balance || "0") > 0
+        )) {
+          setBalanceSource("coinbase")
+          setStatus("✅ Balances loaded!")
+          console.log("✅ Using Coinbase balances:", coinbaseResult)
+        } else {
+          // Fallback to server balances (uses multiple RPC endpoints)
+          console.log("Coinbase API returned empty, trying server balances...")
+          setStatus("Loading token balances (fallback)...")
+          const serverResult = await serverBalances.fetchBalances(result.address)
+          
+          if (serverResult) {
+            setBalanceSource("basescan")
+            console.log("✅ Using server balances:", serverResult)
+          }
+          setStatus("✅ Balances loaded!")
+        }
+
+        // Force refresh market data with wallet info
+        const newHolderData = await fetchHolderCounts(true)
+        setHolderCounts(newHolderData)
+        setLastRefreshTime(new Date())
+
+        // Fetch user points for wallet user - pass address directly to avoid stale closure
+        const pointsData = await fetchUserPoints(result.address)
+        if (pointsData) {
+          setUserPoints(pointsData.points)
+          setTokenValue(pointsData.tokenValue)
+        }
+
+        // After wallet connection success, add this code:
+        if (result.address) {
+          // Fetch Base App profile for the connected wallet
+          setStatus("Loading Base App profile...")
+          const baseProfile = await baseAppProfileService.fetchBaseAppProfile(result.address)
+
+          if (baseProfile) {
+            console.log("✅ Base App profile loaded:", baseProfile)
+            setStatus(`Connected as ${baseProfile.username || baseProfile.displayName || "Base User"}`)
+
+            // Update the user profile in the database with Base App data
+            try {
+              const profileUpdateResponse = await fetch("/api/auth/points", {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  walletAddress: result.address,
+                  baseAppProfile: baseProfile,
+                }),
+              })
+
+              if (profileUpdateResponse.ok) {
+                console.log("✅ Base App profile saved to database")
+              }
+            } catch (profileError) {
+              console.warn("Failed to save Base App profile:", profileError)
+            }
+          }
+        }
+
+        await triggerHaptic("heavy")
+        const sourceText = balanceSource === "coinbase" ? "Coinbase Developer Platform" : "BaseScan"
+        setStatus(`${walletName} connected and balances loaded via ${sourceText}!`)
+      }
+    } catch (error) {
+      console.error("Wallet connection error:", error)
+      setStatus("Failed to connect wallet. Please install Coinbase Wallet.")
+    }
+  }, [triggerHaptic, wallet, serverBalances, coinbaseBalances, fetchHolderCounts, balanceSource, fetchUserPoints])
+
+  // EDIT PROFILE HANDLERS
+  const handleSaveProfile = useCallback(async () => {
+    if (!wallet.address && !user?.fid) {
+      console.log("[v0] No wallet or FID, cannot save profile")
+      setProfileSaveMsg("Please connect wallet first")
+      return
+    }
+    setIsSavingProfile(true)
+    setProfileSaveMsg("")
+
+    const payload = {
+      fid: user?.fid || null,
+      walletAddress: wallet.address,
+      displayName: editName.trim(),
+      pfpUrl: editPfpUrl.trim() || null,
+    }
+    console.log("[v0] Saving profile with payload:", payload)
+
+    try {
+      const response = await fetch("/api/update-profile", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      })
+
+      const result = await response.json()
+      console.log("[v0] Profile save response:", result)
+      
+      if (result.success) {
+        setProfileSaveMsg("Profile updated!")
+        // Update local state immediately
+        setSavedProfile({
+          displayName: editName.trim(),
+          pfpUrl: editPfpUrl.trim() || undefined,
+          hasCustomProfile: true,
+        })
+        setTimeout(() => {
+          setShowEditProfile(false)
+        }, 800)
+      } else {
+        setProfileSaveMsg(result.error || "Failed to save")
+      }
+    } catch (err) {
+      console.error("[v0] Profile save error:", err)
+      setProfileSaveMsg("Error saving profile")
+    } finally {
+      setIsSavingProfile(false)
+    }
+  }, [wallet.address, user, editName, editPfpUrl])
+
+  const handlePfpUpload = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+    if (!file.type.startsWith("image/")) {
+      setProfileSaveMsg("Please select an image file")
+      return
+    }
+    if (file.size > 4 * 1024 * 1024) {
+      setProfileSaveMsg("Image must be under 4MB")
+      return
+    }
+
+    setIsUploadingPfp(true)
+    setProfileSaveMsg("")
+
+    try {
+      const formData = new FormData()
+      formData.append("file", file)
+
+      const response = await fetch("/api/upload-pfp", {
+        method: "POST",
+        body: formData,
+      })
+
+      const result = await response.json()
+      if (result.url) {
+        setEditPfpUrl(result.url)
+        setProfileSaveMsg("Image uploaded!")
+      } else {
+        setProfileSaveMsg(result.error || "Upload failed")
+      }
+    } catch {
+      setProfileSaveMsg("Upload error")
+    } finally {
+      setIsUploadingPfp(false)
+    }
+  }, [])
+
+  const openEditProfile = useCallback(() => {
+    // Pre-fill with current user data based on profile source priority:
+    // 1. Saved custom profile (highest priority)
+    // 2. Farcaster profile (if authenticated)
+    // 3. Base App profile (if connected with Base name/ENS)
+    // 4. Wallet address fallback
+    
+    let defaultName = ""
+    let defaultPfp = ""
+    
+    // Use saved profile if available (custom edits)
+    if (savedProfile?.displayName) {
+      defaultName = savedProfile.displayName
+      defaultPfp = savedProfile.pfpUrl || ""
+    } else if (user?.fid) {
+      // Farcaster user - use their Farcaster profile
+      defaultName = user.displayName || user.username || ""
+      defaultPfp = user.pfpUrl || ""
+    } else if (wallet.baseAppProfile?.username || wallet.baseAppProfile?.baseName) {
+      // Base App user with Base Name or ENS
+      defaultName = wallet.baseAppProfile.displayName || wallet.baseAppProfile.baseName || wallet.baseAppProfile.username || ""
+      defaultPfp = wallet.baseAppProfile.pfpUrl || ""
+    } else if (wallet.isConnected && wallet.address) {
+      // Plain wallet user - generate a friendly default
+      defaultName = `Toad ${wallet.address.slice(2, 8)}`
+      defaultPfp = ""
+    }
+    
+    setEditName(defaultName)
+    setEditPfpUrl(defaultPfp)
+    setProfileSaveMsg("")
+    setShowEditProfile(true)
+  }, [savedProfile, user, wallet.baseAppProfile, wallet.isConnected, wallet.address])
+
+  // ENHANCED REVEAL FUNCTION - More robust with REAL live market data
+  const handleReveal = useCallback(
+    async (forceRefresh = false) => {
+      if (isRefreshing) {
+        return
+      }
+
+      try {
+        setIsRefreshing(true)
+        await triggerHaptic("medium")
+
+        // Check if user can earn points
+        const canEarnPoints = !cooldownStatus || cooldownStatus.canClaimReveal
+
+        if (canEarnPoints) {
+          setStatus("🔄 Refreshing market data and earning points...")
+        } else {
+          setStatus(`🔄 Refreshing market data... (${cooldownStatus.revealHoursLeft}h until next bonus)`)
+        }
+
+        // Step 1: Force refresh market data
+        const [newHolderData, freshMarketData] = await Promise.all([fetchHolderCounts(true), marketData.refresh(true)])
+
+        // Update UI immediately with fresh data
+        setHolderCounts(newHolderData)
+        setLastRefreshTime(new Date())
+
+        // Step 2: Refresh wallet balances if connected
+        if (wallet.isConnected && wallet.address && wallet.chainId === 8453) {
+          // Try coinbase first, then fallback to server balances
+          const coinbaseResult = await coinbaseBalances.fetchBalances(wallet.address, true)
+          
+          if (!coinbaseResult || (
+            parseFloat(coinbaseResult.ethBalance || "0") === 0 &&
+            parseFloat(coinbaseResult.tobyBalance?.balance || "0") === 0 &&
+            parseFloat(coinbaseResult.taboshiBalance?.balance || "0") === 0 &&
+            parseFloat(coinbaseResult.patienceBalance?.balance || "0") === 0
+          )) {
+            // Fallback to server balances
+            await serverBalances.fetchBalances(wallet.address, true)
+            setBalanceSource("basescan")
+          } else {
+            setBalanceSource("coinbase")
+          }
+        }
+
+        // Step 3: Add activity points if authenticated OR wallet connected
+        let pointsEarned = 0
+        const currentAddress = wallet.address
+
+        // Always try to add activity if user has wallet or authentication
+        if (isAuthenticated || wallet.isConnected || currentAddress) {
+          console.log("[v0] Attempting to add market_refresh activity for:", currentAddress)
+          const activityResult = await addActivity("market_refresh", {
+            tobyHolders: newHolderData.tobyHolders,
+            taboshiHolders: newHolderData.taboshiHolders,
+            patienceHolders: newHolderData.patienceHolders,
+            hasWallet: wallet.isConnected,
+            balanceSource: balanceSource,
+            marketDataSource: freshMarketData?.source || newHolderData.source || "unknown",
+            timestamp: Date.now(),
+          }, currentAddress || undefined)
+
+          if (activityResult) {
+            pointsEarned = activityResult.pointsEarned || 0
+            console.log(`[v0] Activity added, earned ${pointsEarned} points`)
+          }
+
+          // ALWAYS fetch points after reveal - pass address directly to avoid stale closure
+          const pointsData = await fetchUserPoints(currentAddress || undefined)
+          if (pointsData) {
+            console.log("[v0] Points refreshed after reveal:", pointsData.points?.availablePoints)
+            setUserPoints(pointsData.points)
+            setTokenValue(pointsData.tokenValue)
+            setPointsRevealed(true)
+          }
+        }
+
+        // Step 4: Show success message
+        const accuracyText =
+          newHolderData.accuracy === "high" ? " (Verified)" : newHolderData.accuracy === "medium" ? " (Live)" : ""
+        const sourceText = balanceSource === "coinbase" ? "Coinbase API" : "BaseScan"
+        const walletText = wallet.isConnected && wallet.chainId === 8453 ? ` • ${sourceText} Updated` : ""
+        const pointsText = pointsEarned > 0 ? ` • +${pointsEarned} Points Earned!` : ""
+
+        setStatus(`✅ Market data refreshed${accuracyText}${walletText}${pointsText}`)
+
+        // Clear success message after 4 seconds
+        setTimeout(() => {
+          setStatus("Ready to track toads!")
+        }, 4000)
+      } catch (error) {
+        console.error("Reveal error:", error)
+        setStatus("❌ Failed to refresh data - using cached values")
+
+        setTimeout(() => {
+          setStatus("Ready to track toads!")
+        }, 3000)
+      } finally {
+        setIsRefreshing(false)
+      }
+    },
+    [
+      isRefreshing,
+      cooldownStatus,
+      triggerHaptic,
+      fetchHolderCounts,
+      wallet,
+      serverBalances,
+      coinbaseBalances,
+      balanceSource,
+      isAuthenticated,
+      addActivity,
+      fetchUserPoints,
+      marketData,
+      isCoinbaseEnvironment,
+      isFarcasterEnvironment,
+    ],
+  )
+
+  // ENHANCED MYSTICAL TOAD LORE SHARE FUNCTION - Works in all environments
+  const handleShareApp = useCallback(async () => {
+    try {
+      await triggerHaptic("medium")
+
+      const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || (typeof window !== "undefined" ? window.location.origin : "")
+
+      // Mystical Toad Lore Share Text
+      const shareText = `🌀 Ancient Toad Wisdom Flows Through The Elements 🌀
+
+🔵 TOBY: The Blue Current of Prosperity - ${holderCounts.tobyMarketCap} MC
+🍃 TABOSHI: The Green Essence of Growth - ${holderCounts.taboshiMarketCap} MC
+🔺 PATIENCE: The Red Fire of Endurance - ${holderCounts.patienceMarketCap} MC
+
+Through meditation and patience, the ancient toads reveal their secrets. The elements align when one possesses the wisdom to wait and the courage to act.
+
+Seek the mystical tracker: ${baseUrl}`
+
+      // For Farcaster environment with composeCast capability
+      if (
+        isAuthenticated &&
+        isFarcasterEnvironment &&
+        makeAuthenticatedRequest &&
+        capabilities.includes("actions.composeCast")
+      ) {
+        try {
+          console.log("[v0] Composing mystical cast...")
+
+          const result = await sdk.actions.composeCast({
+            text: shareText,
+            embeds: [`${baseUrl}`],
+          })
+
+          if (result?.cast) {
+            // Cast was completed - award points
+            const shareResult = await addActivity("app_share", {
+              castCompleted: true,
+              castHash: result.cast.hash,
+              timestamp: Date.now(),
+            })
+
+            if (shareResult && shareResult.pointsEarned > 0) {
+              setStatus(`🎉 Ancient Toad Lore Spread! +${shareResult.pointsEarned} mystical points earned!`)
+              await triggerHaptic("heavy")
+
+              // Refresh user points
+              const pointsData = await fetchUserPoints()
+              if (pointsData) {
+                setUserPoints(pointsData.points)
+                setTokenValue(pointsData.tokenValue)
+              }
+            } else {
+              setStatus(`🎉 Mystical wisdom shared!`)
+            }
+          }
+          return
+        } catch (composeError) {
+          console.warn("[v0] Compose cast failed, falling back to regular share", composeError)
+        }
+      }
+
+      // For all other environments - use native share or clipboard
+      try {
+        if (
+          typeof navigator !== "undefined" &&
+          navigator.share &&
+          /mobile|android|iphone|ipad|ipod/i.test(navigator.userAgent)
+        ) {
+          await navigator.share({
+            title: "Ancient Toad Wisdom - Mystical Market Elements",
+            text: shareText,
+            url: baseUrl,
+          })
+          setStatus("🎉 Ancient wisdom shared across the digital realm!")
+        } else {
+          // Fallback to clipboard for desktop or when share API not available
+          await navigator.clipboard.writeText(shareText)
+          setStatus("📋 Mystical scroll copied to your digital grimoire!")
+        }
+
+        // Award points for sharing
+        if (wallet.isConnected || isAuthenticated) {
+          const shareResult = await addActivity("app_share", {
+            shareCompleted: true,
+            timestamp: Date.now(),
+          })
+
+          if (shareResult && shareResult.pointsEarned > 0) {
+            setStatus(`🎉 Ancient wisdom shared! +${shareResult.pointsEarned} mystical points earned!`)
+
+            const pointsData = await fetchUserPoints()
+            if (pointsData) {
+              setUserPoints(pointsData.points)
+              setTokenValue(pointsData.tokenValue)
+            }
+          }
+        }
+      } catch (shareError) {
+        console.error("[v0] Share error:", shareError)
+        // Final fallback - always try clipboard
+        try {
+          await navigator.clipboard.writeText(shareText)
+          setStatus("📋 Ancient wisdom preserved in your digital scroll!")
+        } catch {
+          setStatus("❌ Unable to share - please try again")
+        }
+      }
+    } catch (error) {
+      console.error("[v0] Share error:", error)
+      setStatus("The mystical energies are disrupted...")
+    }
+  }, [
+    triggerHaptic,
+    isAuthenticated,
+    isFarcasterEnvironment,
+    makeAuthenticatedRequest,
+    capabilities,
+    sdk,
+    holderCounts,
+    addActivity,
+    fetchUserPoints,
+    wallet.isConnected,
+  ])
+
+  // Share elemental claim for +75 points (once per day)
+  const shareClaimForPoints = useCallback(async () => {
+    if (!claimedLoot || sharingClaim) return
+    setSharingClaim(true)
+
+    try {
+      const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || "https://toadtracker.vercel.app"
+      const shareText = `The elemental dice have spoken. I claimed ${claimedLoot.tokens.toFixed(2)} ${claimedLoot.tokenInfo.name} from the sacred Bushido Toad Tracker. The elements await you.\n\n${baseUrl}`
+
+      // Compose cast if in Farcaster environment
+      if (sdk?.actions?.composeCast && isFarcasterEnvironment) {
+        try {
+          await sdk.actions.composeCast({
+            text: shareText,
+            embeds: [`${baseUrl}`],
+          })
+        } catch {
+          // Fallback to clipboard
+          await navigator.clipboard.writeText(shareText)
+        }
+      } else if (typeof navigator !== "undefined" && navigator.share) {
+        await navigator.share({ title: "Elemental Claim", text: shareText, url: baseUrl })
+      } else {
+        await navigator.clipboard.writeText(shareText)
+      }
+
+      // Award points via API
+      const userFid = user?.fid || (wallet.address ? `wallet-${wallet.address.slice(2, 10)}` : null)
+      if (userFid) {
+        const res = await fetch("/api/share-claim", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ fid: userFid, claimTxHash: claimedLoot.transactionHash }),
+        })
+        const result = await res.json()
+        if (result.success) {
+          setHasSharedClaim(true)
+          setStatus(`+${result.pointsAwarded} points for spreading the elemental wisdom!`)
+          const pointsData = await fetchUserPoints()
+          if (pointsData) {
+            setUserPoints(pointsData.points)
+            setTokenValue(pointsData.tokenValue)
+          }
+        } else if (result.alreadyShared) {
+          setHasSharedClaim(true)
+          setStatus("You already earned share points today.")
+        }
+      }
+    } catch (err) {
+      console.error("Share claim error:", err)
+    } finally {
+      setSharingClaim(false)
+    }
+  }, [claimedLoot, sharingClaim, sdk, isFarcasterEnvironment, user, wallet.address, fetchUserPoints])
+
+  // Update weekly countdown timer every second
+  useEffect(() => {
+    const updateCountdown = () => {
+      const { display } = getTimeUntilSundayReset()
+      setWeeklyCountdown(display)
+    }
+
+    // Update immediately
+    updateCountdown()
+
+    // Then update every second
+    const interval = setInterval(updateCountdown, 1000)
+    return () => clearInterval(interval)
+  }, [])
+
+  // Persist a Mini App notification token. Farcaster tokens are managed by Neynar
+  // via the manifest webhook, but Base App forked off that pipeline -- it is NOT
+  // relayed by Neynar -- so we must capture its { url, token } ourselves and store
+  // it with app_fid 309857 so the daily cron can deliver to it directly.
+  const captureNotificationToken = useCallback(
+    async (details: any) => {
+      try {
+        const token = details?.token
+        const url = details?.url
+        if (!token || !url || !user?.fid) return
+        await fetch("/api/save-notification-token", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            fid: user.fid,
+            token,
+            url,
+            appFid: isBaseApp ? 309857 : 9152,
+          }),
+        })
+        console.log(`[v0] Saved notification token (app_fid ${isBaseApp ? 309857 : 9152})`)
+      } catch (err) {
+        console.error("[v0] Failed to save notification token:", err)
+      }
+    },
+    [user?.fid, isBaseApp],
+  )
+
+  // Auto-prompt to add mini app on first open (both Farcaster and Base app)
+  useEffect(() => {
+    if (hasPromptedNotifications) return
+    if (!isSDKReady) return
+    if (!sdk) return
+    if (hasAddedApp) return
+
+    const checkAndPrompt = async () => {
+      try {
+        // Check if app is already added via SDK context
+        // In miniapp-sdk, context can be a property or async
+        let context: any = null
+        if (typeof sdk.context === "function") {
+          context = await sdk.context()
+        } else if (sdk.context?.then) {
+          context = await sdk.context
+        } else {
+          context = sdk.context
+        }
+
+        console.log("[v0] SDK context for add-app check:", JSON.stringify({
+          hasContext: !!context,
+          clientAdded: context?.client?.added,
+          hasAddMiniApp: !!sdk.actions?.addMiniApp,
+          hasAddFrame: !!sdk.actions?.addFrame,
+        }))
+
+        // If already added, just mark it -- and capture any existing notification
+        // token from context (Base App needs this stored on our side).
+        if (context?.client?.added) {
+          setHasAddedApp(true)
+          if (context?.client?.notificationDetails) {
+            await captureNotificationToken(context.client.notificationDetails)
+          }
+          return
+        }
+
+        // Need to prompt -- try addMiniApp first, fall back to addFrame
+        const addFn = sdk.actions?.addMiniApp || sdk.actions?.addFrame
+        if (!addFn) {
+          console.log("[v0] No addMiniApp/addFrame capability available")
+          return
+        }
+
+        setHasPromptedNotifications(true)
+
+        const result = await addFn()
+        console.log("[v0] addMiniApp result:", JSON.stringify(result))
+
+        if (result?.added !== false) {
+          setHasAddedApp(true)
+          setStatus("App added! Mystical reminders activated.")
+          if (result?.notificationDetails) {
+            await captureNotificationToken(result.notificationDetails)
+          }
+        }
+      } catch (err: any) {
+        setHasPromptedNotifications(true)
+        // RejectedByUser is normal
+        if (err?.message?.includes("Rejected") || err?.message?.includes("rejected")) {
+          console.log("[v0] User declined add-app prompt")
+        } else {
+          console.error("[v0] Auto add-app error:", err)
+        }
+      }
+    }
+
+    // Delay to let the UI render first
+    const timer = setTimeout(checkAndPrompt, 2500)
+    return () => clearTimeout(timer)
+  }, [sdk, isSDKReady, hasAddedApp, hasPromptedNotifications, captureNotificationToken])
+
+  // Prompt user to add mini app and enable notifications
+  const promptAddApp = useCallback(async () => {
+    const addFn = sdk?.actions?.addMiniApp || sdk?.actions?.addFrame
+    if (!addFn) return
+    try {
+      // addMiniApp/addFrame prompts the user to add/pin the app + enable notifications
+      // Neynar webhook handles token storage automatically via farcaster.json webhookUrl
+      const result = await addFn()
+
+      if (result?.added !== false) {
+        setHasAddedApp(true)
+        setStatus("App added! Mystical reminders are now active.")
+        await triggerHaptic("heavy")
+        if (result?.notificationDetails) {
+          await captureNotificationToken(result.notificationDetails)
+        }
+      }
+    } catch (err: any) {
+      // RejectedByUser is normal -- user just declined
+      if (err?.message?.includes("Rejected") || err?.message?.includes("rejected")) {
+        setStatus("No worries. You can add the app anytime from the menu.")
+      } else {
+        console.error("Add app error:", err)
+      }
+    }
+  }, [sdk, triggerHaptic, captureNotificationToken])
+
+  // ENHANCED claim loot function - FIXED for all environments
+  const handleClaimLoot = useCallback(async () => {
+    if (!isAuthenticated && !wallet.isConnected) {
+      setStatus("Please connect a wallet or authenticate with Farcaster first.")
+      return
+    }
+
+    if (!userPoints?.availablePoints || userPoints.availablePoints < 1) {
+      setStatus("Need at least 1 point to claim elemental tokens!")
+      return
+    }
+
+    setShowConfirmClaim(true)
+  }, [isAuthenticated, wallet.isConnected, userPoints])
+
+  // Confirm and execute the claim
+  const confirmClaimLoot = useCallback(async () => {
+    setShowConfirmClaim(false)
+    setIsClaimingLoot(true)
+
+    try {
+      await triggerHaptic("heavy")
+      setStatus("Preparing claim...")
+
+      const recipientAddr = wallet.isConnected ? wallet.address : user?.verifications?.[0] || wallet.address
+
+      // Step 1: Send $0.017 ETH fee to distribution wallet
+      const CLAIM_FEE = "0.000005" // ~$0.017 at ~$3400/ETH
+      let feeTxHash: string | null = null
+
+      try {
+        // Fetch distribution wallet from lightweight endpoint (no RPC calls, no rate limits)
+        const configRes = await fetch("/api/claim-config")
+        const configData = await configRes.json()
+        const distributionWalletAddress = configData.distributionWallet
+
+        if (!distributionWalletAddress) {
+          throw new Error("Distribution wallet not configured")
+        }
+
+        console.log("[v0] Fee recipient:", distributionWalletAddress)
+        setStatus("Confirm fee in your wallet ($0.017)...")
+
+        const feeValueWei = ethers.parseEther(CLAIM_FEE)
+        const feeValueHex = "0x" + feeValueWei.toString(16)
+
+        if (isBaseApp) {
+          // Base App forked off the Farcaster Mini App SDK and now uses the
+          // standard wagmi/viem stack (Coinbase Smart Wallet). Sending through
+          // the old sdk.wallet provider does NOT surface a prompt here, so route
+          // the fee transaction through wagmi instead.
+          console.log("[v0] Sending claim fee via wagmi (Base App)")
+          feeTxHash = await sendClaimFeeViaWagmi(distributionWalletAddress, feeValueWei)
+        } else if (sdk?.wallet && (isFarcasterEnvironment || isMiniAppEnvironment)) {
+          // Farcaster Mini App hosts use the SDK's EIP-1193 provider. Use the raw
+          // provider directly; do NOT wrap in ethers.BrowserProvider (it can
+          // mangle addresses or fail on iOS).
+          const farcasterProvider = await sdk.wallet.getEthereumProvider()
+
+          const txHash = await farcasterProvider.request({
+            method: "eth_sendTransaction",
+            params: [{
+              from: recipientAddr,
+              to: distributionWalletAddress,
+              value: feeValueHex,
+              gas: "0x5208", // 21000
+            }],
+          })
+
+          feeTxHash = txHash as string
+        } else if (window.ethereum) {
+          // Standard browser wallet
+          const accounts = await window.ethereum.request({ method: "eth_requestAccounts" }) as string[]
+          const fromAddr = accounts[0]
+
+          const txHash = await window.ethereum.request({
+            method: "eth_sendTransaction",
+            params: [{
+              from: fromAddr,
+              to: distributionWalletAddress,
+              value: feeValueHex,
+              gas: "0x5208", // 21000
+            }],
+          })
+
+          feeTxHash = txHash as string
+        } else {
+          throw new Error("No wallet provider available")
+        }
+
+        console.log("[v0] Fee tx hash:", feeTxHash)
+        setStatus("Fee sent! Waiting for confirmation...")
+
+        // Poll for receipt via multiple RPCs (handles rate limiting)
+        const rpcUrls = [
+          "https://mainnet.base.org",
+          "https://base.llamarpc.com",
+          "https://1rpc.io/base",
+        ]
+        let feeConfirmed = false
+        for (let i = 0; i < 15; i++) {
+          const rpcUrl = rpcUrls[i % rpcUrls.length]
+          try {
+            const res = await fetch(rpcUrl, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                jsonrpc: "2.0", id: 1,
+                method: "eth_getTransactionReceipt",
+                params: [feeTxHash],
+              }),
+            })
+            const json = await res.json()
+            if (json.result && json.result.status === "0x1") {
+              feeConfirmed = true
+              break
+            }
+          } catch {
+            // poll error, try next RPC
+          }
+          await new Promise((r) => setTimeout(r, 2000))
+        }
+
+        if (!feeConfirmed) {
+          // Even if we can't confirm locally, proceed -- the server will verify
+          console.log("[v0] Fee receipt not confirmed locally, proceeding anyway")
+        }
+      } catch (feeError: any) {
+        const msg = (feeError?.message || "").toLowerCase()
+        if (
+          msg.includes("user rejected") ||
+          msg.includes("user denied") ||
+          msg.includes("rejected the request") ||
+          feeError?.name === "UserRejectedRequestError" ||
+          feeError?.code === 4001
+        ) {
+          setStatus("Transaction cancelled.")
+          setIsClaimingLoot(false)
+          return
+        }
+        throw feeError
+      }
+
+      setStatus("Fee confirmed! Rolling the elemental dice...")
+
+      // Step 2: Call claim API with fee tx hash for verification
+      let response: Response
+
+      if (isAuthenticated && makeAuthenticatedRequest) {
+        response = await makeAuthenticatedRequest("/api/auth/claim", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            recipientAddress: recipientAddr,
+            userFid: user?.fid,
+            feeTxHash,
+          }),
+        })
+      } else if (wallet.isConnected && wallet.address) {
+        response = await fetch("/api/auth/claim", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            recipientAddress: wallet.address,
+            walletAddress: wallet.address,
+            feeTxHash,
+          }),
+        })
+      } else {
+        throw new Error("No authentication method available or wallet address missing")
+      }
+
+      if (!response.ok) {
+        const errorData = await response.json()
+
+        if (errorData.flagged) {
+          setStatus("⛔ Wallet Blocked: This wallet has been flagged and cannot claim tokens.")
+          await triggerHaptic("heavy")
+          setTimeout(() => {
+            setStatus("Ready to track toads!")
+          }, 5000)
+          return
+        }
+
+        // Handle specific server-side errors with user-friendly messages
+        const errMsg = errorData.error || ""
+        if (errMsg.includes("INSUFFICIENT_ETH") || errMsg.includes("ETH for gas") || errMsg.includes("not configured")) {
+          setStatus("Distribution wallet issue - please notify the team!")
+          await triggerHaptic("heavy")
+          setTimeout(() => setStatus("Ready to track toads!"), 5000)
+          setIsClaimingLoot(false)
+          return
+        }
+
+        if (errMsg.includes("Insufficient points") || errMsg.includes("not enough")) {
+          setStatus("Not enough points to claim. Earn more first!")
+          await triggerHaptic("heavy")
+          setTimeout(() => setStatus("Ready to track toads!"), 3000)
+          setIsClaimingLoot(false)
+          return
+        }
+
+        if (errMsg.includes("Cooldown") || errMsg.includes("already claimed") || response.status === 429) {
+          setStatus(errMsg || "Claim cooldown active. Try again later.")
+          await triggerHaptic("heavy")
+          setTimeout(() => setStatus("Ready to track toads!"), 5000)
+          setIsClaimingLoot(false)
+          return
+        }
+
+        if (errMsg.includes("fee transaction has already been used")) {
+          setStatus("Fee already used. Start a new claim.")
+          await triggerHaptic("heavy")
+          setTimeout(() => setStatus("Ready to track toads!"), 4000)
+          setIsClaimingLoot(false)
+          return
+        }
+
+        throw new Error(errMsg || `HTTP ${response.status}`)
+      }
+
+      const result = await response.json()
+
+      if (result.success && result.claimParams) {
+        // Server-side distribution: tokens already sent by the server
+        const txHash = result.transactionHash
+
+
+        // Instantly reset points to 0 in UI so user sees the deduction immediately
+        setUserPoints((prev: any) => prev ? { ...prev, availablePoints: 0 } : prev)
+        // Reset revealed state so user sees "?" until next reveal
+        setPointsRevealed(false)
+
+        // Also refresh from server in background (server already deducted them)
+        fetchUserPoints()
+
+        setClaimedLoot({
+          tokens: Number.parseFloat(result.claimParams.tokenAmount),
+          tokenInfo: {
+            symbol: result.claimParams.tokenSymbol,
+            name: result.claimParams.tokenName,
+            emoji: result.claimParams.tokenEmoji,
+          },
+          recipientAddress: wallet.isConnected ? wallet.address : user?.verifications?.[0] || wallet.address,
+          transactionHash: txHash,
+          baseScanUrl: txHash ? `https://basescan.org/tx/${txHash}` : undefined,
+          live: true,
+          pointsUsed: result.claimParams.points,
+          estimatedValueUSD: result.claimParams.estimatedValueUSD,
+        })
+
+        setStatus(
+          `Claimed ${Number.parseFloat(result.claimParams.tokenAmount).toFixed(2)} ${result.claimParams.tokenSymbol}!`,
+        )
+        setHasSharedClaim(false)
+        setShowLootModal(true)
+      } else {
+        throw new Error(result.error || "Unknown claim error")
+      }
+    } catch (error: any) {
+      console.error("[v0] Claim error:", error)
+
+      let errorMessage = "Failed to claim elemental tokens"
+
+      if (error.message?.includes("flagged") || error.message?.includes("Wallet Blocked")) {
+        errorMessage = "Wallet Blocked: Cannot claim from this address."
+      } else if (error.message?.includes("UnsupportedMethodError") || error.message?.includes("eth_getTransactionReceipt")) {
+        // This should no longer happen with public RPC polling, but handle gracefully
+        errorMessage = "Transaction was sent! Check BaseScan for confirmation. Your wallet does not support receipt polling."
+      } else if (error.message?.includes("insufficient funds")) {
+        errorMessage = "Insufficient ETH for gas. Please add more ETH to your wallet."
+      } else if (error.message?.includes("user rejected") || error.message?.includes("User denied")) {
+        errorMessage = "Transaction cancelled by user."
+      } else if (error.message) {
+        errorMessage = error.message
+      }
+
+      setStatus(errorMessage)
+    } finally {
+      setIsClaimingLoot(false)
+    }
+  }, [
+    triggerHaptic,
+    isAuthenticated,
+    makeAuthenticatedRequest,
+    wallet.isConnected,
+    wallet.address,
+    user,
+    isFarcasterEnvironment,
+    sdk,
+    capabilities,
+    fetchUserPoints,
+  ])
+
+  const isOnBase = wallet.chainId === 8453
+
+  // Get current balance data based on source
+  const currentBalances = balanceSource === "coinbase" ? coinbaseBalances : serverBalances
+
+  // Show claim button for authenticated users OR wallet users in ALL environments
+  const shouldShowClaimButton = (isAuthenticated || wallet.isConnected) && pointsRevealed && userPoints?.availablePoints >= 1
+
+  // Check if user can claim today
+  // const canClaimToday = () => {
+  //   if (!nextClaimTime) return true
+  //   return new Date() >= new Date(nextClaimTime)
+  // }
+
+  const navigateToPage = useCallback((path: string) => {
+    if (typeof window !== "undefined") {
+      // Pass user identity via URL params so sub-pages can identify the user
+      // (Farcaster SDK context is lost on full page navigation because referrer changes)
+      const params = new URLSearchParams()
+      if (user?.fid) params.set("fid", String(user.fid))
+      const addr = wallet?.address
+      if (addr) params.set("wallet", addr)
+      const qs = params.toString()
+      window.location.href = qs ? `${path}?${qs}` : path
+    }
+  }, [user?.fid, wallet?.address])
+
+  // Reduced loading timeout - don't hang on splash screen
+  if (sdkLoading || authLoading) {
+    return (
+      <MobileOptimizedWrapper>
+        <SafeAreaWrapper>
+          <div className="min-h-screen bg-black flex justify-center items-center p-4" suppressHydrationWarning>
+            <div className="bg-[#001F3F] border-2 border-[#7B61FF] rounded-lg p-6 text-white text-center max-w-md w-full">
+              <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-[#7B61FF] mx-auto mb-4"></div>
+              <div className="mb-2 text-lg font-serif tracking-wide">Loading Bushido Toad Tracker...</div>
+              <div className="text-sm text-gray-400">{status}</div>
+              {(isFarcasterEnvironment || isCoinbaseEnvironment) && (
+                <div className="text-xs text-gray-500 mt-2">
+                  Environment: {isBaseApp ? "Base App" : isMiniAppEnvironment ? "Farcaster" : isFarcasterEnvironment ? "Farcaster" : "Coinbase Wallet"}
+                  {" • "}
+                  SDK: {sdkLoading ? "Loading..." : isSDKReady ? "Ready" : "Error"}
+                  {" • "}
+                  Auth: {authLoading ? "Loading..." : isAuthenticated ? "Ready" : "None"}
+                  {isMobileEnvironment && " • Mobile"}
+                </div>
+              )}
+            </div>
+          </div>
+          <XHandleLink />
+        </SafeAreaWrapper>
+      </MobileOptimizedWrapper>
+    )
+  }
+
+  // MAIN UI - ALWAYS RENDERS with REAL LIVE data
+  return (
+    <MobileOptimizedWrapper>
+      <SafeAreaWrapper>
+        <div className="min-h-screen relative flex justify-center items-center p-3 sm:p-5" suppressHydrationWarning>
+          <div
+            className="fixed inset-0 bg-cover bg-center bg-no-repeat"
+            style={{ backgroundImage: "url('/images/bg-leaf.png')" }}
+            aria-hidden="true"
+          />
+          <div className="fixed inset-0 bg-[#001F3F]/80" aria-hidden="true" />
+          <div className="relative z-10 overflow-y-auto overflow-x-hidden border-2 border-[#7B61FF] rounded-lg p-4 sm:p-5 text-white w-full max-w-md text-center max-h-[90vh] bg-[#001F3F]/40 backdrop-blur-sm">
+            <div className="relative z-10">
+
+            {/* Deep link banner for mobile browsers (not inside Farcaster/Base SDK) */}
+            {isMobileEnvironment && !isFarcasterEnvironment && !isCoinbaseEnvironment && (
+              <div className="mb-3 p-3 rounded-lg bg-blue-900/60 border border-blue-500/40 text-center">
+                <p className="text-xs text-blue-200 mb-2">For the best experience, open in an app</p>
+                <div className="flex gap-2 justify-center">
+                  <a
+                    href={
+                      typeof navigator !== "undefined" && /android/i.test(navigator.userAgent)
+                        ? // Android: the go.cb-w.com universal link reliably opens the
+                          // Base/Coinbase app's dapp browser (intent:// with a package
+                          // name does not). Falls back to the web if the app is absent.
+                          "https://go.cb-w.com/dapp?cb_url=https%3A%2F%2Ftoadtracker.vercel.app"
+                        : "cbwallet://dapp?url=https://toadtracker.vercel.app"
+                    }
+                    className="inline-block px-4 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-md transition-colors"
+                  >
+                    Open in Base App
+                  </a>
+                  <a
+                    href="https://warpcast.com/~/frames/launch?domain=toadtracker.vercel.app"
+                    className="inline-block px-4 py-1.5 bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold rounded-md transition-colors"
+                  >
+                    Open in Farcaster
+                  </a>
+                </div>
+              </div>
+            )}
+
+            <h1 className="text-xl sm:text-2xl font-serif font-bold mb-4 sm:mb-5 tracking-wide">
+                <span className="text-purple-400">B</span>
+                <span className="text-red-400">u</span>
+                <span className="text-orange-400">s</span>
+                <span className="text-blue-400">h</span>
+                <span className="text-amber-400">i</span>
+                <span className="text-green-400">d</span>
+                <span className="text-purple-400">o</span>
+                {" "}
+                <span className="text-red-400">T</span>
+                <span className="text-orange-400">o</span>
+                <span className="text-blue-400">a</span>
+                <span className="text-amber-400">d</span>
+                {" "}
+                <span className="text-green-400">T</span>
+                <span className="text-purple-400">r</span>
+                <span className="text-red-400">a</span>
+                <span className="text-orange-400">c</span>
+                <span className="text-blue-400">k</span>
+                <span className="text-amber-400">e</span>
+                <span className="text-green-400">r</span>
+              </h1>
+
+            <div className="mb-4 sm:mb-5 space-y-2 font-serif tracking-wide">
+              {(() => {
+                // Pick the price % and holder delta for the currently-cycling timeframe.
+                const tfLabel = statsTimeframe === "24h" ? "24H" : statsTimeframe === "7d" ? "7D" : "30D"
+                const pick = (v24?: number, v7?: number, v30?: number) =>
+                  statsTimeframe === "24h" ? v24 : statsTimeframe === "7d" ? v7 : v30
+
+                const rows = [
+                  {
+                    label: "TOBY",
+                    color: "text-blue-400",
+                    mc: holderCounts.tobyMarketCap,
+                    holders: holderCounts.tobyHolders,
+                    holdersAccurate: holderCounts.tobyHoldersAccurate,
+                    holderChange: pick(
+                      holderCounts.tobyHoldersChange24h,
+                      holderCounts.tobyHoldersChange7d,
+                      holderCounts.tobyHoldersChange30d,
+                    ),
+                    priceChange: pick(
+                      holderCounts.tobyChange24h,
+                      holderCounts.tobyChange7d,
+                      holderCounts.tobyChange30d,
+                    ),
+                  },
+                  {
+                    label: "TABOSHI",
+                    color: "text-green-400",
+                    mc: holderCounts.taboshiMarketCap,
+                    holders: holderCounts.taboshiHolders,
+                    holdersAccurate: holderCounts.taboshiHoldersAccurate,
+                    holderChange: pick(
+                      holderCounts.taboshiHoldersChange24h,
+                      holderCounts.taboshiHoldersChange7d,
+                      holderCounts.taboshiHoldersChange30d,
+                    ),
+                    priceChange: pick(
+                      holderCounts.taboshiChange24h,
+                      holderCounts.taboshiChange7d,
+                      holderCounts.taboshiChange30d,
+                    ),
+                  },
+                  {
+                    label: "PATIENCE",
+                    color: "text-red-400",
+                    mc: holderCounts.patienceMarketCap,
+                    holders: holderCounts.patienceHolders,
+                    holdersAccurate: holderCounts.patienceHoldersAccurate,
+                    holderChange: pick(
+                      holderCounts.patienceHoldersChange24h,
+                      holderCounts.patienceHoldersChange7d,
+                      holderCounts.patienceHoldersChange30d,
+                    ),
+                    priceChange: pick(
+                      holderCounts.patienceChange24h,
+                      holderCounts.patienceChange7d,
+                      holderCounts.patienceChange30d,
+                    ),
+                  },
+                ]
+
+                return (
+                  <>
+                    <div className="flex justify-end">
+                      <span
+                        key={statsTimeframe}
+                        className="text-[10px] sm:text-xs font-sans font-semibold text-zinc-400 bg-zinc-800/60 rounded px-1.5 py-0.5 tracking-wider animate-in fade-in duration-300"
+                      >
+                        {tfLabel}
+                      </span>
+                    </div>
+                    {rows.map((row) => {
+                      const h = formatHolderChange(row.holderChange)
+                      const c = formatChange24h(row.priceChange)
+                      return (
+                        <div
+                          key={row.label}
+                          className={`flex items-center justify-between gap-2 text-sm sm:text-base ${row.color}`}
+                        >
+                          <span>
+                            <strong>{row.label}:</strong> {row.mc} MC
+                          </span>
+                          {row.holdersAccurate ? (
+                            <span className="text-xs sm:text-sm font-sans text-zinc-300">
+                              {row.holders} holders
+                              {h ? (
+                                <span className={`ml-1 ${h.positive ? "text-green-400" : "text-red-400"}`}>
+                                  {`(${h.text})`}
+                                </span>
+                              ) : null}
+                            </span>
+                          ) : null}
+                          {c ? (
+                            <span
+                              className={`text-xs sm:text-sm font-sans ${c.positive ? "text-green-400" : "text-red-400"}`}
+                            >
+                              {c.text}
+                            </span>
+                          ) : null}
+                        </div>
+                      )
+                    })}
+                  </>
+                )
+              })()}
+            </div>
+
+            {/* Removed authentication status display section for cleaner UI */}
+
+            {/* Wallet Integration Section */}
+            <div className="p-3 bg-gray-900 border border-gray-700 rounded-lg mb-4 py-3 px-20">
+              <div className="text-sm font-serif font-semibold mb-3 tracking-wide">Test Your Will</div>
+
+              {!wallet.isConnected ? (
+                <div className="space-y-2">
+                  {/* Single Connect Button - auto-detects available wallet */}
+                  <Button
+                    onClick={handleConnectWallet}
+                    disabled={wallet.isLoading}
+                    className="w-full bg-blue-600 hover:bg-blue-700 text-xs py-2"
+                  >
+                    {wallet.isLoading ? "Connecting..." : "Enter the Swamp"}
+                  </Button>
+                </div>
+              ) : (
+                // Connected wallet display
+                <div className="space-y-2 text-xs">
+                  <div className="flex justify-between">
+                    <span>Address:</span>
+                    <span className="font-mono">
+                      {wallet.address?.slice(0, 6)}...{wallet.address?.slice(-4)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>Network:</span>
+                    <span className={isOnBase ? "text-green-400" : "text-yellow-400"}>
+                      {isOnBase ? "Base ✅" : "Wrong Network"}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                        <span>Wallet Type:</span>
+                        {wallet.walletType === "farcaster" ? (
+                          <span className="text-purple-400 font-medium">Farcaster</span>
+                        ) : wallet.walletType === "coinbase" ? (
+                          <span className="text-blue-400 font-medium">Base App</span>
+                        ) : (
+                          <span className="text-gray-400">Unknown</span>
+                        )}
+                  </div>
+                  {isOnBase && currentBalances.userAddress && (
+                    <>
+                      {balanceSource === "coinbase" && coinbaseBalances.ethBalance && (
+                        <div className="flex justify-between">
+                          <span>ETH Balance:</span>
+                          <span className="text-cyan-400">{formatBalance(coinbaseBalances.ethBalance, "ETH")}</span>
+                        </div>
+                      )}
+                      <div className="flex justify-between">
+                        <span>TOBY Balance:</span>
+                        <span className={currentBalances.error ? "text-red-400" : "text-blue-400"}>
+                          {currentBalances.error
+                            ? "Error"
+                            : currentBalances.isLoading
+                              ? "Loading..."
+                              : balanceSource === "coinbase" && coinbaseBalances.tobyBalance
+                                ? formatBalance(
+                                    coinbaseBalances.tobyBalance.balance,
+                                    coinbaseBalances.tobyBalance.symbol,
+                                  )
+                                : formatBalance(serverBalances.tobyBalance, serverBalances.tobySymbol)}
+                        </span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span>TABOSHI Balance:</span>
+                        <span className={currentBalances.error ? "text-red-400" : "text-green-400"}>
+                          {currentBalances.error
+                            ? "Error"
+                            : currentBalances.isLoading
+                              ? "Loading..."
+                              : balanceSource === "coinbase" && coinbaseBalances.taboshiBalance
+                                ? formatBalance(
+                                    coinbaseBalances.taboshiBalance.balance,
+                                    coinbaseBalances.taboshiBalance.symbol,
+                                  )
+                                : formatBalance(serverBalances.taboshiBalance, serverBalances.taboshiSymbol)}
+                        </span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span>PATIENCE Balance:</span>
+                        <span className={currentBalances.error ? "text-red-400" : "text-red-400"}>
+                          {currentBalances.error
+                            ? "Error"
+                            : currentBalances.isLoading
+                              ? "Loading..."
+                              : balanceSource === "coinbase" && coinbaseBalances.patienceBalance
+                                ? formatBalance(
+                                    coinbaseBalances.patienceBalance.balance,
+                                    coinbaseBalances.patienceBalance.symbol,
+                                  )
+                                : formatBalance(
+                                    serverBalances.patienceBalance || "0",
+                                    serverBalances.patienceSymbol || "PATIENCE",
+                                  )}
+                        </span>
+                      </div>
+                    </>
+                  )}
+                  {!isOnBase && (
+                    <Button
+                      onClick={wallet.switchToBase}
+                      className="w-full bg-orange-600 hover:bg-orange-700 text-xs py-1"
+                    >
+                      Switch to Base Network
+                    </Button>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-3">
+              <div className="flex items-center gap-3">
+                {/* Profile Picture - clickable to edit */}
+                {(wallet.isConnected || isAuthenticated) && (
+                  <button
+                    onClick={openEditProfile}
+                    className="relative group flex-shrink-0"
+                    title="Edit profile"
+                  >
+                    <img
+                      src={savedProfile?.pfpUrl || user?.pfpUrl || wallet.baseAppProfile?.pfpUrl || `https://api.dicebear.com/7.x/identicon/svg?seed=${user?.fid || wallet.address}`}
+                      alt="Profile"
+                      className="w-10 h-10 sm:w-12 sm:h-12 rounded-full object-cover border-2 border-gray-600 group-hover:border-[#7B61FF] transition-colors"
+                      onError={(e) => {
+                        (e.target as HTMLImageElement).src = `https://api.dicebear.com/7.x/identicon/svg?seed=${user?.fid || wallet.address}`
+                      }}
+                    />
+                    <div className="absolute inset-0 rounded-full bg-black/50 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
+                      <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
+                      </svg>
+                    </div>
+                  </button>
+                )}
+                
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-base sm:text-lg font-serif tracking-wide truncate">
+                      Welcome,{" "}
+                      <span className="font-semibold">
+                        {savedProfile?.displayName ||
+                          user?.username ||
+                          user?.displayName ||
+                          (wallet.isConnected && wallet.baseAppProfile?.username
+                            ? `@${wallet.baseAppProfile.username}`
+                            : wallet.isConnected && wallet.baseAppProfile?.baseName
+                              ? wallet.baseAppProfile.baseName
+                              : wallet.isConnected && wallet.address
+                                ? `${wallet.address.slice(0, 6)}...${wallet.address.slice(-4)}`
+                                : "[Connect Wallet]")}
+                      </span>
+                      !
+                    </h3>
+                    {/* Profile source badge */}
+                    {savedProfile?.hasCustomProfile && (
+                      <span className="text-[10px] px-1.5 py-0.5 bg-green-900/50 text-green-300 rounded-full flex-shrink-0">Custom</span>
+                    )}
+                    {!savedProfile?.hasCustomProfile && user?.fid && (
+                      <span className="text-[10px] px-1.5 py-0.5 bg-purple-900/50 text-purple-300 rounded-full flex-shrink-0">FC</span>
+                    )}
+                    {!savedProfile?.hasCustomProfile && !user?.fid && wallet.baseAppProfile?.baseName && (
+                      <span className="text-[10px] px-1.5 py-0.5 bg-blue-900/50 text-blue-300 rounded-full flex-shrink-0">Base</span>
+                    )}
+                  </div>
+                  {(wallet.isConnected || isAuthenticated) && (
+                    <button
+                      onClick={openEditProfile}
+                      className="text-[10px] text-gray-500 hover:text-gray-300 transition-colors"
+                    >
+                      Tap to edit profile
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Enhanced User Stats with Claims History */}
+              <div className="grid grid-cols-2 gap-2 text-xs sm:text-sm">
+                <div className="font-semibold text-green-400">
+                  Available Points: {!pointsRevealed && (wallet.isConnected || isAuthenticated)
+                    ? "?"
+                    : userPoints?.availablePoints?.toLocaleString() || (wallet.isConnected || isAuthenticated ? "0" : "---")}
+                </div>
+                <div className="text-right">
+                  Streak: {userPoints?.streakDays || "0"} days
+                </div>
+                {(wallet.isConnected || isAuthenticated) && !pointsRevealed && (
+                  <div className="col-span-2 text-xs text-yellow-400">
+                    Tap Reveal to see your points!
+                  </div>
+                )}
+                {pointsRevealed && userPoints?.availablePoints > 0 && (
+                  <div className="col-span-2 text-xs text-amber-400/70 text-center">
+                    Weekly reset in {weeklyCountdown}
+                  </div>
+                )}
+              </div>
+
+              {/* Claims History Dropdown */}
+              {showClaimsHistory && userPoints?.claimsHistory && (
+                <div className="mb-4 p-3 bg-gray-900 border border-gray-700 rounded-lg max-h-48 overflow-y-auto">
+                  <div className="text-sm font-semibold mb-2">🏆 Elemental Claims History</div>
+                  {userPoints.claimsHistory.length === 0 ? (
+                    <div className="text-xs text-gray-400">
+                      No claims yet. Start earning points to claim elemental tokens!
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {userPoints.claimsHistory
+                        .slice(-10)
+                        .reverse()
+                        .map((claim: ClaimHistoryItem, index: number) => (
+                          <div
+                            key={index}
+                            className="flex justify-between items-center text-xs p-2 bg-gray-800 rounded"
+                          >
+                            <div className="flex items-center gap-2">
+                              <span className="text-lg">{claim.tokenInfo.emoji}</span>
+                              <div>
+                                <div className="font-medium">
+                                  {claim.tokenAmount} {claim.tokenInfo.symbol}
+                                </div>
+                                <div className="text-gray-400">{new Date(claim.timestamp).toLocaleDateString()}</div>
+                              </div>
+                            </div>
+                            <div className="text-right">
+                              <div className={claim.live ? "text-green-400" : "text-yellow-400"}>
+                                {claim.live ? "✅ Live" : "⚠️ Sim"}
+                              </div>
+                              <button
+                                onClick={() => handleExternalLink(`https://basescan.org/tx/${claim.transactionHash}`)}
+                                className="text-blue-400 hover:text-blue-300 text-xs"
+                              >
+                                View Tx
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div className="flex flex-col gap-2 sm:gap-3 mt-4 sm:mt-5 px-14">
+                {/* ENHANCED REVEAL BUTTON - With REAL LIVE data indicator */}
+                <Button
+                  onClick={handleReveal}
+                  disabled={isRefreshing}
+                  className="w-full bg-[#7B61FF] hover:bg-[#1652F0] text-white transition-all duration-200 transform hover:scale-105 active:scale-95 disabled:transform-none disabled:bg-gray-600 py-2 sm:py-3 px-2 text-sm sm:text-base"
+                >
+                  <span className="truncate font-serif tracking-wide">
+                    {isRefreshing
+                      ? "Refreshing..."
+                      : "Reveal"}
+                    {wallet.isConnected && isOnBase && !isRefreshing && (
+                      <span className="hidden sm:inline text-xs opacity-75">
+                        {" • With "}
+                        {balanceSource === "coinbase" ? "Coinbase API" : "BaseScan"}
+                      </span>
+                    )}
+                  </span>
+                </Button>
+
+                {/* Show Spread Toad Lore in both Farcaster and Coinbase environments */}
+                {(isFarcasterEnvironment || isCoinbaseEnvironment || wallet.isConnected) && (
+                  <Button
+                    onClick={handleShareApp}
+                    className="w-full bg-orange-600 hover:bg-orange-700 text-white transition-all duration-200 transform hover:scale-105 active:scale-95 py-2 sm:py-3 px-2 text-sm sm:text-base"
+                  >
+                    <span className="truncate font-serif tracking-wide">Spread Toad Lore</span>
+                  </Button>
+                )}
+
+                {/* ENHANCED CLAIM BUTTON - Multi-token support with weighted claims, NO COUNTDOWN */}
+                {shouldShowClaimButton && (
+                  <Button
+                    onClick={handleClaimLoot}
+                    disabled={isClaimingLoot}
+                    className="w-full bg-purple-600 hover:bg-purple-700 text-white disabled:bg-gray-600 disabled:cursor-not-allowed transition-all duration-200 transform hover:scale-105 active:scale-95 disabled:transform-none py-2 sm:py-3 px-2 text-sm sm:text-base"
+                  >
+                    <span className="truncate">
+                      {isClaimingLoot
+                        ? "🎲 Rolling..."
+                        : `🎲 Claim Random Element (~$${tokenValue?.estimatedValueUSD?.toFixed(4) || "0.00"})`}
+                    </span>
+                  </Button>
+                )}
+
+                <Button
+                  onClick={() => navigateToPage("/game")}
+                  className="w-full bg-blue-600 hover:bg-blue-700 text-white transition-all duration-200 transform hover:scale-105 active:scale-95 py-2 sm:py-3 px-2 text-sm sm:text-base"
+                >
+                    <span className="truncate font-serif tracking-wide">SuperToby</span>
+                </Button>
+
+                <Button
+                  onClick={() => navigateToPage("/leaderboard")}
+                  className="w-full bg-yellow-600 hover:bg-yellow-700 text-white transition-all duration-200 transform hover:scale-105 active:scale-95 py-2 sm:py-3 px-2 text-sm sm:text-base"
+                >
+                    <span className="truncate font-serif tracking-wide">Bushid0 Toadz</span>
+                </Button>
+
+                {/* Study This Dropdown */}
+                <div className="dropdown-container">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.preventDefault()
+                      e.stopPropagation()
+                      setShowCommunityDropdown(!showCommunityDropdown)
+                      setShowMerchDropdown(false)
+                    }}
+                    className="w-full bg-red-700 hover:bg-red-600 text-white py-2 px-4 rounded-lg flex items-center justify-center gap-2 text-sm font-medium transition-colors"
+                  >
+                    <span className="font-serif tracking-wide">Study This</span>
+                    <svg
+                      className={`w-4 h-4 transition-transform duration-200 ${showCommunityDropdown ? "rotate-180" : ""}`}
+                      fill="none"
+                      stroke="currentColor"
+                      viewBox="0 0 24 24"
+                    >
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                    </svg>
+                  </button>
+
+                  {showCommunityDropdown && (
+                    <div className="mt-2 bg-gray-800/90 border border-gray-600 rounded-lg shadow-xl overflow-hidden">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.preventDefault()
+                          e.stopPropagation()
+                          handleExternalLink("https://x.com/toadgod1017")
+                          setTimeout(() => setShowCommunityDropdown(false), 100)
+                        }}
+                        className="w-full text-left px-4 py-3 text-white hover:bg-gray-700 transition-colors text-sm flex items-center gap-2"
+                      >
+                        @toadgod1017
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.preventDefault()
+                          e.stopPropagation()
+                          handleExternalLink("https://x.com/sat0ai")
+                          setTimeout(() => setShowCommunityDropdown(false), 100)
+                        }}
+                        className="w-full text-left px-4 py-3 text-white hover:bg-gray-700 transition-colors text-sm flex items-center gap-2 border-t border-gray-700"
+                      >
+                        @sat0ai
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.preventDefault()
+                          e.stopPropagation()
+                          handleExternalLink("https://warpcast.com/~/channel/toby")
+                          setTimeout(() => setShowCommunityDropdown(false), 100)
+                        }}
+                        className="w-full text-left px-4 py-3 text-white hover:bg-gray-700 transition-colors text-sm flex items-center gap-2 border-t border-gray-700"
+                      >
+                        /toby Channel
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.preventDefault()
+                          e.stopPropagation()
+                          handleExternalLink("https://t.me/toadgang")
+                          setTimeout(() => setShowCommunityDropdown(false), 100)
+                        }}
+                        className="w-full text-left px-4 py-3 text-white hover:bg-gray-700 transition-colors text-sm flex items-center gap-2 border-t border-gray-700"
+                      >
+                        ToadGang Telegram
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Toad Merch Dropdown */}
+                <div className="dropdown-container">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.preventDefault()
+                      e.stopPropagation()
+                      setShowMerchDropdown(!showMerchDropdown)
+                      setShowCommunityDropdown(false)
+                    }}
+                    className="w-full bg-green-700 hover:bg-green-600 text-white py-2 px-4 rounded-lg flex items-center justify-center gap-2 text-sm font-medium transition-colors"
+                  >
+                    <span className="font-serif tracking-wide">Toad Merch</span>
+                    <svg
+                      className={`w-4 h-4 transition-transform duration-200 ${showMerchDropdown ? "rotate-180" : ""}`}
+                      fill="none"
+                      stroke="currentColor"
+                      viewBox="0 0 24 24"
+                    >
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                    </svg>
+                  </button>
+
+                  {showMerchDropdown && (
+                    <div className="mt-2 bg-gray-800/90 border border-gray-600 rounded-lg shadow-xl overflow-hidden">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.preventDefault()
+                          e.stopPropagation()
+                          handleExternalLink("https://shop.slice.so/store/2223")
+                          setTimeout(() => setShowMerchDropdown(false), 100)
+                        }}
+                        className="w-full text-left px-4 py-3 text-white hover:bg-gray-700 transition-colors text-sm flex items-center gap-2"
+                      >
+                        Sensei Store
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.preventDefault()
+                          e.stopPropagation()
+                          handleExternalLink("https://shop.slice.so/store/2571")
+                          setTimeout(() => setShowMerchDropdown(false), 100)
+                        }}
+                        className="w-full text-left px-4 py-3 text-white hover:bg-gray-700 transition-colors text-sm flex items-center gap-2 border-t border-gray-700"
+                      >
+                        Messy Store
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.preventDefault()
+                          e.stopPropagation()
+                          handleExternalLink("https://www.etsy.com/shop/uttdesigns/?etsrc=sdt")
+                          setTimeout(() => setShowMerchDropdown(false), 100)
+                        }}
+                        className="w-full text-left px-4 py-3 text-white hover:bg-gray-700 transition-colors text-sm flex items-center gap-2 border-t border-gray-700"
+                      >
+                        Yellon Store
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {status && (
+                <div
+                  className={`mt-3 text-xs sm:text-sm transition-colors duration-200 ${
+                    status.includes("Error") || status.includes("Failed") || status.includes("❌")
+                      ? "text-red-400"
+                      : status.includes("success") ||
+                          status.includes("Connected") ||
+                          status.includes("claimed") ||
+                          status.includes("Points earned") ||
+                          status.includes("Cast shared") ||
+                          status.includes("REAL LIVE Data Verified") ||
+                          status.includes("REAL LIVE Data") ||
+                          status.includes("✅")
+                        ? "text-green-400"
+                        : status.includes("🔄")
+                          ? "text-yellow-400"
+                          : "text-blue-400"
+                  }`}
+                >
+                  {status}
+                </div>
+              )}
+            </div>
+
+            {/* Enhanced Confirmation Modal - Multi-token with weighted value, NO COUNTDOWN */}
+            {showConfirmClaim && tokenValue && (
+              <div className="fixed inset-0 bg-black bg-opacity-75 flex items-center justify-center z-50 p-4">
+                <div className="bg-[#001F3F] border-2 border-purple-500 rounded-lg p-6 max-w-sm w-full text-center">
+                  <h3 className="text-lg font-serif font-bold mb-4 tracking-wide">Claim Random Elemental Token</h3>
+                  <div className="space-y-2 text-sm mb-4">
+                    <p>
+                      Claim <strong>~${tokenValue.estimatedValueUSD.toFixed(6)} worth</strong> of Random Element
+                    </p>
+                    <p>
+                      Using <strong>{userPoints?.availablePoints} points</strong>
+                    </p>
+                    <div className="text-xs text-purple-400 space-y-1">
+                      <p>Possible tokens (25% each):</p>
+                      <div className="flex flex-wrap justify-center gap-2">
+                        <span>🔵 TOBY</span>
+                        <span>🍃 TABOSHI</span>
+                        <span>🔺 PATIENCE</span>
+                        <span>🌀 BUSHID0TOADZ7</span>
+                      </div>
+                    </div>
+                  </div>
+                  <p className="text-xs text-gray-400 mb-4">
+                    Random elemental token will be sent to your wallet automatically.
+                  </p>
+                  <div className="flex gap-3">
+                    <Button onClick={() => setShowConfirmClaim(false)} className="flex-1 bg-gray-600 hover:bg-gray-700">
+                      Cancel
+                    </Button>
+                    <Button onClick={confirmClaimLoot} className="flex-1 bg-purple-600 hover:bg-purple-700">
+                      🎲 Roll Dice
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+  {/* Edit Profile Modal */}
+  {showEditProfile && (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+      <div className="bg-gray-900 border border-gray-600 rounded-xl p-6 w-full max-w-sm">
+        <h2 className="text-lg font-bold text-white mb-2">Edit Your Profile</h2>
+        
+        {/* Profile source indicator */}
+        <div className="mb-4 text-xs">
+          {user?.fid ? (
+            <span className="inline-flex items-center gap-1 px-2 py-1 bg-purple-900/50 border border-purple-500/30 rounded-full text-purple-300">
+              <svg className="w-3 h-3" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>
+              Farcaster: @{user.username || user.displayName}
+            </span>
+          ) : wallet.baseAppProfile?.username || wallet.baseAppProfile?.baseName ? (
+            <span className="inline-flex items-center gap-1 px-2 py-1 bg-blue-900/50 border border-blue-500/30 rounded-full text-blue-300">
+              <svg className="w-3 h-3" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="10"/></svg>
+              Base: {wallet.baseAppProfile.baseName || wallet.baseAppProfile.username}
+            </span>
+          ) : wallet.isConnected ? (
+            <span className="inline-flex items-center gap-1 px-2 py-1 bg-gray-700/50 border border-gray-500/30 rounded-full text-gray-300">
+              <svg className="w-3 h-3" viewBox="0 0 24 24" fill="currentColor"><path d="M21 18v1c0 1.1-.9 2-2 2H5c-1.11 0-2-.9-2-2V5c0-1.1.89-2 2-2h14c1.1 0 2 .9 2 2v1h-9c-1.11 0-2 .9-2 2v8c0 1.1.89 2 2 2h9zm-9-2h10V8H12v8zm4-2.5c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5z"/></svg>
+              Wallet: {wallet.address?.slice(0, 6)}...{wallet.address?.slice(-4)}
+            </span>
+          ) : null}
+        </div>
+
+        {/* Info text for Farcaster users */}
+        {user?.fid && (
+          <p className="text-xs text-gray-400 mb-3">
+            Your Farcaster profile is synced. You can set a custom display name for this app.
+          </p>
+        )}
+
+        <label className="block text-xs text-gray-400 mb-1">Display Name</label>
+        <input
+          type="text"
+          value={editName}
+          onChange={(e) => setEditName(e.target.value)}
+          placeholder={user?.username || wallet.baseAppProfile?.username || "Enter your name"}
+          maxLength={50}
+          className="w-full bg-gray-800 border border-gray-600 rounded-lg px-3 py-2 text-white placeholder-gray-500 focus:outline-none focus:border-[#7B61FF] mb-4"
+        />
+
+        <label className="block text-xs text-gray-400 mb-1">Profile Picture</label>
+        <div className="flex gap-2 mb-2">
+          <input
+            type="url"
+            value={editPfpUrl}
+            onChange={(e) => setEditPfpUrl(e.target.value)}
+            placeholder="Paste image URL or upload below"
+            className="flex-1 bg-gray-800 border border-gray-600 rounded-lg px-3 py-2 text-white placeholder-gray-500 focus:outline-none focus:border-[#7B61FF] text-sm"
+          />
+        </div>
+        <label className="block w-full cursor-pointer mb-2">
+          <div className={`flex items-center justify-center gap-2 bg-gray-800 border border-dashed border-gray-500 rounded-lg px-3 py-2.5 text-sm hover:border-[#7B61FF] hover:bg-gray-750 transition-colors ${isUploadingPfp ? "opacity-50 pointer-events-none" : ""}`}>
+            <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg>
+            <span className="text-gray-400">{isUploadingPfp ? "Uploading..." : "Upload from photos"}</span>
+          </div>
+          <input
+            type="file"
+            accept="image/*"
+            onChange={handlePfpUpload}
+            className="hidden"
+            disabled={isUploadingPfp}
+          />
+        </label>
+
+        {/* Preview */}
+        <div className="flex items-center gap-3 mb-4 mt-2">
+          <img
+            src={editPfpUrl || user?.pfpUrl || wallet.baseAppProfile?.pfpUrl || `https://api.dicebear.com/7.x/identicon/svg?seed=${user?.fid || wallet.address}`}
+            alt="Preview"
+            className="w-12 h-12 rounded-full object-cover border-2 border-gray-600"
+            onError={(e) => {
+              (e.target as HTMLImageElement).src = `https://api.dicebear.com/7.x/identicon/svg?seed=${user?.fid || wallet.address}`
+            }}
+          />
+          <div>
+            <span className="text-sm text-white font-medium">{editName || user?.displayName || "Your Name"}</span>
+            <p className="text-xs text-gray-500">Preview</p>
+          </div>
+        </div>
+
+        {profileSaveMsg && (
+          <p className={`text-xs mb-3 ${profileSaveMsg.includes("Error") || profileSaveMsg.includes("Failed") || profileSaveMsg.includes("error") ? "text-red-400" : "text-green-400"}`}>
+            {profileSaveMsg}
+          </p>
+        )}
+
+        <div className="flex gap-2">
+          <Button
+            onClick={handleSaveProfile}
+            disabled={isSavingProfile || !editName.trim()}
+            className="flex-1 bg-[#7B61FF] hover:bg-[#6B51EF] disabled:opacity-50"
+          >
+            {isSavingProfile ? "Saving..." : "Save Profile"}
+          </Button>
+          <Button
+            onClick={() => { setShowEditProfile(false); setProfileSaveMsg("") }}
+            variant="outline"
+            className="flex-1 border-gray-600 text-gray-300 hover:bg-gray-800"
+          >
+            Cancel
+          </Button>
+        </div>
+      </div>
+    </div>
+  )}
+
+  {/* Enhanced Claim Success Modal - Multi-token with Live indicator, NO COUNTDOWN */}
+  {showLootModal && claimedLoot && (
+              <div className="fixed inset-0 bg-black bg-opacity-75 flex items-center justify-center z-50 p-4">
+                <div className="bg-[#001F3F] border-2 border-green-500 rounded-lg p-6 max-w-sm w-full text-center">
+                  <h3 className="text-lg font-bold mb-4 text-green-400">🎉 Elemental Claim Successful!</h3>
+                  <div className="space-y-2 text-sm mb-4">
+                    <div className="text-3xl mb-2">{claimedLoot.tokenInfo.emoji}</div>
+                    <p>
+                      Claimed{" "}
+                      <strong>
+                        {claimedLoot.tokens.toFixed(6)} {claimedLoot.tokenInfo.name}
+                      </strong>
+                    </p>
+                    <p>
+                      Value: <strong>~${claimedLoot.estimatedValueUSD.toFixed(6)}</strong>
+                    </p>
+                    {claimedLoot.recipientAddress && (
+                      <p>
+                        Sent to: <span className="font-mono text-xs">{claimedLoot.recipientAddress.slice(0, 10)}...</span>
+                      </p>
+                    )}
+                    <p className={`text-xs ${claimedLoot.live ? "text-green-400" : "text-yellow-400"}`}>
+                      {claimedLoot.live ? "✅ Live Transaction" : "⚠️ Simulation Mode"}
+                    </p>
+                    {claimedLoot.baseScanUrl && (
+                      <div className="mt-4">
+                        <Button
+                          onClick={() => handleExternalLink(claimedLoot.baseScanUrl)}
+                          className="w-full bg-blue-600 hover:bg-blue-700 text-white text-xs py-2"
+                        >
+                          🔗 View on BaseScan
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                  {claimedLoot.transactionHash && (
+                    <p className="text-xs text-gray-400 mb-3">
+                      Transaction: {claimedLoot.transactionHash.slice(0, 10)}...
+                    </p>
+                  )}
+
+                  {/* Share for +75 points */}
+                  {!hasSharedClaim ? (
+                    <Button
+                      onClick={shareClaimForPoints}
+                      disabled={sharingClaim}
+                      className="w-full bg-purple-600 hover:bg-purple-700 text-white mb-2"
+                    >
+                      {sharingClaim ? "Sharing..." : "Share Claim for +75 Points"}
+                    </Button>
+                  ) : (
+                    <p className="text-xs text-purple-400 mb-2">+75 points earned for sharing!</p>
+                  )}
+
+                  {/* Add App + Notifications prompt */}
+                  {isFarcasterEnvironment && !hasAddedApp && (
+                    <Button
+                      onClick={promptAddApp}
+                      className="w-full bg-amber-600 hover:bg-amber-700 text-white mb-2 text-xs"
+                    >
+                      Add App & Enable Daily Reminders
+                    </Button>
+                  )}
+
+                  <Button onClick={() => setShowLootModal(false)} className="w-full bg-green-600 hover:bg-green-700">
+                    Close
+                  </Button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+        </div>
+        <XHandleLink />
+        
+        {/* Notification Share Modal */}
+        <NotificationShareModal 
+          isOpen={showNotificationShare} 
+          onClose={() => setShowNotificationShare(false)} 
+        />
+      </SafeAreaWrapper>
+    </MobileOptimizedWrapper>
+  )
+}

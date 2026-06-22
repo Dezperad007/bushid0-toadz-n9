@@ -1,0 +1,51 @@
+import { type NextRequest, NextResponse } from "next/server"
+import { createClient } from "@supabase/supabase-js"
+
+const supabase = createClient(
+  process.env.NEXT_PUBLIC_SUPABASE_URL!,
+  process.env.SUPABASE_SERVICE_ROLE_KEY!
+)
+
+// Backup endpoint: saves notification token from addMiniApp() SDK response
+// The webhook is the primary path, but this ensures we capture tokens
+// even if the webhook verification fails or is delayed
+export async function POST(request: NextRequest) {
+  try {
+    const { fid, token, url, appFid } = await request.json()
+
+    if (!fid || !token || !url) {
+      return NextResponse.json({ error: "Missing fid, token, or url" }, { status: 400 })
+    }
+
+    // app_fid distinguishes the host: 9152 = Farcaster/Warpcast, 309857 = Base App.
+    // Base App forked off the Farcaster Mini App platform and is NOT relayed by
+    // Neynar, so we must store its tokens ourselves to deliver notifications.
+    // Defaults to 9152 when the client doesn't specify (legacy Farcaster path).
+    const resolvedAppFid = Number(appFid) || 9152
+
+    const { error } = await supabase
+      .from("notification_tokens")
+      .upsert(
+        {
+          fid: Number(fid),
+          token,
+          url,
+          app_fid: resolvedAppFid,
+          enabled: true,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "fid,app_fid" }
+      )
+
+    if (error) {
+      console.error("Save notification token error:", error)
+      return NextResponse.json({ error: "Failed to save token" }, { status: 500 })
+    }
+
+    console.log(`Notification token saved for FID ${fid} (app_fid ${resolvedAppFid}) via SDK response`)
+    return NextResponse.json({ success: true })
+  } catch (error) {
+    console.error("Save notification token error:", error)
+    return NextResponse.json({ error: "Failed" }, { status: 500 })
+  }
+}
