@@ -5,6 +5,10 @@ import { ethers } from "ethers"
 import { isWalletBlocked } from "@/lib/wallet-blocklist"
 import { walletToFid } from "@/lib/wallet-fid"
 
+// On-chain confirmation + internal-payment indexing can take a while (especially
+// for slower web/smart-wallet confirmations), so give the route generous headroom.
+export const maxDuration = 60
+
 // Initialize Supabase client
 const supabase = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
 
@@ -326,7 +330,12 @@ export async function POST(request: NextRequest) {
     // because Farcaster/Base wallets use smart contract wallets (account abstraction) which
     // route transactions through EntryPoint contracts, so feeTx.to won't match our wallet.
     try {
+      // Prefer Alchemy (reliable, no CORS/rate-limit issues) then fall back to
+      // public RPCs. Farcaster web uses smart-contract wallets that confirm more
+      // slowly, so a flaky public RPC was causing false "not confirmed" failures.
+      const ALCHEMY_KEY = process.env.ALCHEMY_API_KEY
       const BASE_RPCS = [
+        ...(ALCHEMY_KEY ? [`https://base-mainnet.g.alchemy.com/v2/${ALCHEMY_KEY}`] : []),
         "https://mainnet.base.org",
         "https://base.llamarpc.com",
         "https://1rpc.io/base",
@@ -342,19 +351,18 @@ export async function POST(request: NextRequest) {
             })
             const j = await r.json()
             if (j.error) continue // try next RPC
-            return j.result
+            if (j.result) return j.result // only accept a non-null result
           } catch { continue }
         }
-        throw new Error("All RPCs failed")
+        return null
       }
 
-      // Retry receipt fetch with backoff (tx may still be pending)
+      // Retry receipt fetch with backoff (tx may still be pending). Wider window
+      // (~24s) so slower web/smart-wallet confirmations have time to land.
       let feeReceipt = null
-      for (let attempt = 0; attempt < 5; attempt++) {
-        try {
-          feeReceipt = await rpc("eth_getTransactionReceipt", [feeTxHash])
-          if (feeReceipt) break
-        } catch { /* retry */ }
+      for (let attempt = 0; attempt < 12; attempt++) {
+        feeReceipt = await rpc("eth_getTransactionReceipt", [feeTxHash])
+        if (feeReceipt) break
         await new Promise((r) => setTimeout(r, 2000))
       }
 
@@ -416,7 +424,7 @@ export async function POST(request: NextRequest) {
         // internal-transactions API, which records these internal ETH transfers.
         let hasInternalPayment = false
         const txHashStr = String(feeTxHash)
-        const ALCHEMY_KEY = process.env.ALCHEMY_API_KEY
+        // Reuses the outer ALCHEMY_KEY declared above for the RPC list.
         const ALCHEMY_URL = ALCHEMY_KEY ? `https://base-mainnet.g.alchemy.com/v2/${ALCHEMY_KEY}` : null
 
         // PRIMARY (NO INDEXER, ZERO LAG): decode the transaction calldata we already
