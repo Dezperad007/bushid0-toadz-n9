@@ -299,16 +299,18 @@ export async function POST(request: NextRequest) {
       updates.games_played = (user.games_played || 0) + 1
     }
 
-    if (gameData.score) {
+    // Use Number.isFinite checks so a legitimate score/treasure value of 0 is still
+    // recorded (a plain truthy check would silently drop 0).
+    if (Number.isFinite(gameData.score)) {
       updates.total_score = (user.total_score || 0) + gameData.score
       updates.high_score = Math.max(user.high_score || 0, gameData.score)
     }
 
-    if (gameData.playTime) {
+    if (Number.isFinite(gameData.playTime) && gameData.playTime > 0) {
       updates.time_played_minutes = (user.time_played_minutes || 0) + gameData.playTime
     }
 
-    if (gameData.treasures) {
+    if (Number.isFinite(gameData.treasures) && gameData.treasures > 0) {
       updates.treasures_found = (user.treasures_found || 0) + gameData.treasures
     }
 

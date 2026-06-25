@@ -43,6 +43,7 @@ export default function GamePage() {
   const [isMuted, setIsMuted] = useState(false)
   const [sessionSaved, setSessionSaved] = useState(false)
   const [lastSaveTime, setLastSaveTime] = useState<number>(0)
+  const [lastReceivedScore, setLastReceivedScore] = useState<number | null>(null)
 
   const fetchGameStats = useCallback(async () => {
     if (!userFid && !wallet.address) return
@@ -159,15 +160,45 @@ export default function GamePage() {
     return () => document.removeEventListener("visibilitychange", handleVisibility)
   }, [sessionStartTime, sessionSaved, userFid, wallet.address])
 
-  // Listen for postMessage from the Remix.gg game iframe for automatic score syncing
+  // Listen for postMessage from the SuperToby game (inside the Remix.gg iframe) for
+  // automatic score syncing. The game itself must post a message when a run ends —
+  // see the snippet to paste into the SuperToby game code. We accept several common
+  // shapes/field names so it works regardless of exactly how the game emits it.
   useEffect(() => {
     const handleGameMessage = (event: MessageEvent) => {
-      if (!event.origin.includes("remix.gg")) return
-      const { type, data } = event.data || {}
-      if (type === "game_end" && data?.score) {
-        updateGameStats({ score: data.score, treasures: data.treasures || 0 })
+      const payload = event.data
+      if (!payload || typeof payload !== "object") return
+
+      // Support both flat ({type, score}) and nested ({type, data:{score}}) shapes,
+      // and a range of type names / field names the game might use.
+      const type = String(payload.type || payload.event || "").toLowerCase()
+      const body = payload.data && typeof payload.data === "object" ? payload.data : payload
+
+      const isScoreMessage =
+        type === "supertoby_score" ||
+        type === "game_end" ||
+        type === "game_over" ||
+        type === "gameover" ||
+        type === "score"
+      if (!isScoreMessage) return
+
+      // Parse score/treasures defensively. Use Number() (handles 0 correctly) and
+      // accept a few likely field names.
+      const rawScore = body.score ?? body.points ?? body.finalScore
+      const rawTreasures = body.treasures ?? body.coins ?? body.collected ?? 0
+      const score = Number(rawScore)
+      const treasures = Number(rawTreasures) || 0
+
+      if (!Number.isFinite(score) || score < 0) {
+        console.log("[v0] Game message received but score invalid:", payload)
+        return
       }
+
+      console.log(`[v0] SuperToby score received: score=${score}, treasures=${treasures} (origin=${event.origin})`)
+      setLastReceivedScore(score)
+      updateGameStats({ score, treasures })
     }
+
     window.addEventListener("message", handleGameMessage)
     return () => window.removeEventListener("message", handleGameMessage)
   }, [updateGameStats])
@@ -210,6 +241,14 @@ export default function GamePage() {
             <div className="inline-flex items-center gap-2 px-4 py-2 bg-green-500/20 border border-green-500 rounded-lg">
               <div className="w-2 h-2 bg-green-500 rounded-full animate-pulse" />
               <span className="text-green-400 text-sm font-semibold">Game Active</span>
+            </div>
+          )}
+          {lastReceivedScore !== null && (
+            <div className="inline-flex items-center gap-2 px-4 py-2 bg-yellow-500/20 border border-yellow-500 rounded-lg">
+              <Trophy className="w-4 h-4 text-yellow-400" />
+              <span className="text-yellow-300 text-sm font-semibold">
+                Score saved: {lastReceivedScore.toLocaleString()}
+              </span>
             </div>
           )}
         </div>
