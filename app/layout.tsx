@@ -8,15 +8,11 @@ import { ErrorBoundary } from "@/components/error-boundary"
 import { MobileErrorBoundary } from "@/components/mobile-error-boundary"
 import { Providers } from "./providers"
 import { ToadAgentChat } from "@/components/toad-agent-chat"
-import { DISPLAY_URL, FRAME_URL } from "@/lib/app-urls"
 
 const raleway = Raleway({ subsets: ["latin"], variable: "--font-raleway" })
 const cinzel = Cinzel({ subsets: ["latin"], variable: "--font-cinzel" })
 
-// Pretty branded domain shown in posts/casts/OG/canonical (bushidøtoadtracker.world).
-const baseUrl = DISPLAY_URL
-// Signed Mini App / Frame domain used only for launch actions (toadtracker.vercel.app).
-const frameUrl = FRAME_URL
+const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || "https://toadtracker.vercel.app"
 const logoUrl = `${baseUrl}/bushido-toad-tracker-logo.png`
 
 export const metadata: Metadata = {
@@ -100,18 +96,17 @@ export const metadata: Metadata = {
     google: "your-google-verification-code",
   },
   other: {
-    // Farcaster Mini App embed (JSON format per latest spec).
-    // Launch action URL MUST stay on the signed frame domain (frameUrl).
+    // Farcaster Mini App embed (JSON format per latest spec)
     "fc:miniapp": JSON.stringify({
       version: "1",
-      imageUrl: `${frameUrl}/api/app-icon`,
+      imageUrl: `${baseUrl}/api/app-icon`,
       button: {
         title: "Open Toad Tracker",
         action: {
           type: "launch_miniapp",
           name: "Bushido Toad Tracker",
-          url: frameUrl,
-          splashImageUrl: `${frameUrl}/api/app-icon`,
+          url: baseUrl,
+          splashImageUrl: `${baseUrl}/api/app-icon`,
           splashBackgroundColor: "#001F3F",
         },
       },
@@ -119,27 +114,27 @@ export const metadata: Metadata = {
     // Farcaster Frame embed (JSON format, backward compat)
     "fc:frame": JSON.stringify({
       version: "1",
-      imageUrl: `${frameUrl}/api/app-icon`,
+      imageUrl: `${baseUrl}/api/app-icon`,
       button: {
         title: "Open Toad Tracker",
         action: {
           type: "launch_frame",
           name: "Bushido Toad Tracker",
-          url: frameUrl,
-          splashImageUrl: `${frameUrl}/api/app-icon`,
+          url: baseUrl,
+          splashImageUrl: `${baseUrl}/api/app-icon`,
           splashBackgroundColor: "#001F3F",
         },
       },
     }),
     // Flat meta tags for clients that parse individual tags (Android/Base)
-    "fc:frame:image": `${frameUrl}/api/app-icon`,
+    "fc:frame:image": `${baseUrl}/api/app-icon`,
     "fc:frame:button:1": "Open Toad Tracker",
     "fc:frame:button:1:action": "launch_frame",
     "fc:frame:button:1:target": JSON.stringify({
       type: "launch_frame",
       name: "Bushido Toad Tracker",
-      url: frameUrl,
-      splashImageUrl: `${frameUrl}/api/app-icon`,
+      url: baseUrl,
+      splashImageUrl: `${baseUrl}/api/app-icon`,
       splashBackgroundColor: "#001F3F",
     }),
 
