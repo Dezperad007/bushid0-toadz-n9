@@ -326,11 +326,18 @@ export async function POST(request: NextRequest) {
     // because Farcaster/Base wallets use smart contract wallets (account abstraction) which
     // route transactions through EntryPoint contracts, so feeTx.to won't match our wallet.
     try {
+      // Put Alchemy FIRST (reliable, authenticated, no public rate limits). This is
+      // critical for the Farcaster WEB browser, where the client can't pre-confirm
+      // the tx (public RPCs are CORS-blocked) and the EOA tx can take longer to
+      // propagate, so the server must reliably find the receipt itself.
       const BASE_RPCS = [
+        process.env.ALCHEMY_API_KEY
+          ? `https://base-mainnet.g.alchemy.com/v2/${process.env.ALCHEMY_API_KEY}`
+          : null,
         "https://mainnet.base.org",
         "https://base.llamarpc.com",
         "https://1rpc.io/base",
-      ]
+      ].filter((u): u is string => !!u)
 
       const rpc = async (method: string, params: any[]) => {
         for (const rpcUrl of BASE_RPCS) {
@@ -348,19 +355,28 @@ export async function POST(request: NextRequest) {
         throw new Error("All RPCs failed")
       }
 
-      // Retry receipt fetch with backoff (tx may still be pending)
+      // Retry receipt fetch with backoff. Widen the window to ~30s because in the
+      // Farcaster web browser the EOA fee tx can take longer to be mined/indexed.
       let feeReceipt = null
-      for (let attempt = 0; attempt < 5; attempt++) {
+      for (let attempt = 0; attempt < 12; attempt++) {
         try {
           feeReceipt = await rpc("eth_getTransactionReceipt", [feeTxHash])
           if (feeReceipt) break
         } catch { /* retry */ }
-        await new Promise((r) => setTimeout(r, 2000))
+        await new Promise((r) => setTimeout(r, 2500))
       }
 
-      if (!feeReceipt || feeReceipt.status !== "0x1") {
+      if (!feeReceipt) {
+        console.error(`[v0] Receipt never found for fee tx ${feeTxHash} after retries`)
         return NextResponse.json(
-          { error: "Fee transaction not confirmed or failed." },
+          { error: "Fee transaction not confirmed yet. Please wait a moment and try claiming again." },
+          { status: 400 },
+        )
+      }
+      if (feeReceipt.status !== "0x1") {
+        console.error(`[v0] Fee tx ${feeTxHash} reverted (status ${feeReceipt.status})`)
+        return NextResponse.json(
+          { error: "Fee transaction failed on-chain. Please try again." },
           { status: 400 },
         )
       }
