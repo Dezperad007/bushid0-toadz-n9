@@ -1,5 +1,6 @@
 import { type NextRequest, NextResponse } from "next/server"
 import { db, TOKEN_CONVERSION, calculateTokenValue } from "../../../lib/database"
+import { DISPLAY_URL } from "@/lib/app-urls"
 
 // Activity point values
 // 100 points = $0.01 worth of random element at current market price
@@ -40,7 +41,8 @@ export async function GET(request: NextRequest) {
     // Handle special actions
     if (action === "generate-referral") {
       const referralCode = `TOAD${userFid}${Date.now().toString(36).toUpperCase()}`
-      const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || "https://toadtracker.vercel.app"
+      // Branded domain for the shareable referral link (bushidøtoadtracker.world).
+      const baseUrl = DISPLAY_URL
 
       return NextResponse.json({
         referralCode,

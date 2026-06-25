@@ -14,6 +14,7 @@ import { useCoinbaseMarketData } from "@/hooks/use-coinbase-market-data"
 import { baseAppProfileService } from "@/lib/base-app-profile"
 import { XHandleLink } from "@/components/x-handle-link"
 import { getTimeUntilSundayReset } from "@/lib/weekly-reset"
+import { DISPLAY_URL } from "@/lib/app-urls"
 import { ethers } from "ethers" // Import ethers
 import { NotificationShareModal } from "@/components/notification-share-modal"
 
@@ -1099,7 +1100,8 @@ export default function ToadTracker() {
     try {
       await triggerHaptic("medium")
 
-      const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || (typeof window !== "undefined" ? window.location.origin : "")
+      // Branded domain shown in the cast/share (bushidøtoadtracker.world).
+      const baseUrl = DISPLAY_URL
 
       // Mystical Toad Lore Share Text
       const shareText = `🌀 Ancient Toad Wisdom Flows Through The Elements 🌀
@@ -1224,7 +1226,8 @@ Seek the mystical tracker: ${baseUrl}`
     setSharingClaim(true)
 
     try {
-      const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || "https://toadtracker.vercel.app"
+      // Branded domain shown in the cast/share (bushidøtoadtracker.world).
+      const baseUrl = DISPLAY_URL
       const shareText = `The elemental dice have spoken. I claimed ${claimedLoot.tokens.toFixed(2)} ${claimedLoot.tokenInfo.name} from the sacred Bushido Toad Tracker. The elements await you.\n\n${baseUrl}`
 
       // Compose cast if in Farcaster environment
