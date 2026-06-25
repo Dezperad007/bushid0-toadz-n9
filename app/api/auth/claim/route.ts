@@ -356,18 +356,36 @@ export async function POST(request: NextRequest) {
 
       // Retry receipt fetch with backoff (tx may still be pending). Widen the window
       // to ~24s so slower confirmations (e.g. EOA wallets in Farcaster web) are caught.
-      let feeReceipt = null
+      // We poll BOTH the receipt and the tx so RPC flakiness on one call doesn't block.
+      let feeReceipt: any = null
+      let feeTx: any = null
       for (let attempt = 0; attempt < 8; attempt++) {
         try {
-          feeReceipt = await rpc("eth_getTransactionReceipt", [feeTxHash])
-          if (feeReceipt) break
+          if (!feeReceipt) feeReceipt = await rpc("eth_getTransactionReceipt", [feeTxHash])
         } catch { /* retry */ }
+        try {
+          if (!feeTx) feeTx = await rpc("eth_getTransactionByHash", [feeTxHash])
+        } catch { /* retry */ }
+        // Best case: we have a receipt. Stop early.
+        if (feeReceipt) break
         await new Promise((r) => setTimeout(r, 3000))
       }
 
-      if (!feeReceipt || feeReceipt.status !== "0x1") {
+      // A receipt with status 0x0 means the tx genuinely reverted — always reject.
+      if (feeReceipt && feeReceipt.status === "0x0") {
+        console.error(`[v0] Fee tx ${feeTxHash} reverted (status 0x0)`)
+        return NextResponse.json({ error: "Fee transaction failed (reverted)." }, { status: 400 })
+      }
+
+      // Whether we positively confirmed success via the receipt. When false (RPCs
+      // couldn't return a receipt), we still proceed if the tx is at least MINED,
+      // but the downstream check then REQUIRES a revert-safe verification source.
+      const receiptConfirmed = !!feeReceipt && feeReceipt.status === "0x1"
+      const txMined = !!feeTx && feeTx.blockNumber != null && feeTx.blockNumber !== "0x0"
+
+      if (!receiptConfirmed && !txMined) {
         console.error(
-          `[v0] Fee receipt check failed for ${feeTxHash}: found=${!!feeReceipt} status=${feeReceipt?.status}`,
+          `[v0] Fee tx not confirmed for ${feeTxHash}: receipt=${!!feeReceipt} txMined=${txMined}`,
         )
         return NextResponse.json(
           { error: "Fee transaction not confirmed or failed." },
@@ -375,11 +393,11 @@ export async function POST(request: NextRequest) {
         )
       }
 
-      // SECURITY: Verify the fee transaction details
-      let feeTx = null
-      try {
-        feeTx = await rpc("eth_getTransactionByHash", [feeTxHash])
-      } catch { /* continue */ }
+      if (!receiptConfirmed) {
+        console.log(
+          `[v0] Receipt unavailable for ${feeTxHash} but tx is mined — will require a revert-safe payment proof.`,
+        )
+      }
 
       // CRITICAL: the client sends the fee to the DISTRIBUTION WALLET returned by
       // /api/claim-config (derived from DISTRIBUTION_WALLET_PRIVATE_KEY). We must
@@ -425,6 +443,10 @@ export async function POST(request: NextRequest) {
         // a plain ETH transfer emits no logs. So we verify against Blockscout's
         // internal-transactions API, which records these internal ETH transfers.
         let hasInternalPayment = false
+        // Revert-safe proofs only: on-chain trace + indexers reflect ACTUAL execution
+        // (a reverted tx would not show the transfer). Used when we couldn't read the
+        // receipt's success status, so we never accept a reverted tx in that case.
+        let hasRevertSafeInternal = false
         const txHashStr = String(feeTxHash)
         const ALCHEMY_KEY = process.env.ALCHEMY_API_KEY
         const ALCHEMY_URL = ALCHEMY_KEY ? `https://base-mainnet.g.alchemy.com/v2/${ALCHEMY_KEY}` : null
@@ -692,39 +714,52 @@ export async function POST(request: NextRequest) {
           }
         }
 
-        if (!isDirectPayment) {
-          // FIRST: decode the calldata (instant, no indexer). This alone should
-          // verify Base App smart-wallet payments without any network round-trips.
+        // Are we satisfied the fee was paid? When the receipt confirmed success we
+        // accept any proof (direct value, calldata, trace, indexer). When the receipt
+        // could NOT be read, we require a revert-safe proof (trace/indexer) so a
+        // reverted tx can never be accepted on the basis of calldata or raw tx value.
+        const satisfied = () =>
+          receiptConfirmed ? isDirectPayment || hasInternalPayment : hasRevertSafeInternal
+
+        if (!isDirectPayment && receiptConfirmed) {
+          // FIRST: decode the calldata (instant, no indexer). This alone verifies
+          // Base App smart-wallet payments without any network round-trips. Only used
+          // when the receipt confirmed success (calldata reflects intent, not outcome).
           if (checkCalldata()) {
             hasInternalPayment = true
           }
         }
 
-        if (!isDirectPayment && !hasInternalPayment) {
+        if (!satisfied()) {
           // Account-abstraction + indexing genuinely takes time, so use a generous
           // window (~30s). Try the real-time trace first, then indexed sources.
-          for (let attempt = 0; attempt < 10 && !hasInternalPayment; attempt++) {
+          for (let attempt = 0; attempt < 10 && !satisfied(); attempt++) {
             if (await checkTrace()) {
               hasInternalPayment = true
+              hasRevertSafeInternal = true
               console.log("[v0] Internal payment verified via trace")
               break
             }
             if (await checkAlchemyTransfers()) {
               hasInternalPayment = true
+              hasRevertSafeInternal = true
               break
             }
             if (await checkEtherscanInternal()) {
               hasInternalPayment = true
+              hasRevertSafeInternal = true
               console.log("[v0] Internal payment verified via Etherscan")
               break
             }
             if (await checkBlockscout()) {
               hasInternalPayment = true
+              hasRevertSafeInternal = true
               console.log("[v0] Internal payment verified via Blockscout (tx)")
               break
             }
             if (await checkBlockscoutAddress()) {
               hasInternalPayment = true
+              hasRevertSafeInternal = true
               console.log("[v0] Internal payment verified via Blockscout (address)")
               break
             }
@@ -733,9 +768,10 @@ export async function POST(request: NextRequest) {
           }
         }
 
-        // SECURITY: Block if neither direct nor internal payment to our address
-        if (!isDirectPayment && !hasInternalPayment) {
+        // SECURITY: Block unless the payment is satisfactorily proven.
+        if (!satisfied()) {
           console.error(`[v0] SECURITY BLOCK: Fee tx ${feeTxHash} did not pay any accepted recipient`)
+          console.error(`[v0] receiptConfirmed=${receiptConfirmed} revertSafeProof=${hasRevertSafeInternal}`)
           console.error(`[v0] Accepted recipients: ${JSON.stringify(ACCEPTED_RECIPIENTS)}`)
           console.error(`[v0] Tx details: to=${txTo}, value=${txValue.toString()}, from=${feeTx.from}`)
           console.error(`[v0] Tx input (first 200): ${String(feeTx.input || feeTx.data || "").slice(0, 200)}`)
@@ -774,7 +810,11 @@ export async function POST(request: NextRequest) {
         )
       }
 
-      console.log(`[v0] Fee verified: ${feeTxHash} confirmed in block ${Number(feeReceipt.blockNumber)}`)
+      const confirmedBlock = feeReceipt?.blockNumber ?? feeTx?.blockNumber
+      console.log(
+        `[v0] Fee verified: ${feeTxHash}` +
+          (confirmedBlock ? ` confirmed in block ${Number(confirmedBlock)}` : " (receipt pending, proof revert-safe)"),
+      )
     } catch (feeErr: any) {
       console.error("[v0] Fee verification error:", feeErr)
       // SECURITY: Do NOT proceed without verified fee transaction
