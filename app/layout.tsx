@@ -196,6 +196,7 @@ export default function RootLayout({
           data-base-builder-id="bc_t3g7mv1a"
           strategy="afterInteractive"
         />
+        {/* app shell */}
         <ErrorBoundary>
           <MobileErrorBoundary>
             <Providers>
