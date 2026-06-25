@@ -326,7 +326,12 @@ export async function POST(request: NextRequest) {
     // because Farcaster/Base wallets use smart contract wallets (account abstraction) which
     // route transactions through EntryPoint contracts, so feeTx.to won't match our wallet.
     try {
+      // Prefer the reliable Alchemy RPC (we have an API key) first — the public RPCs
+      // below are frequently rate-limited from serverless, which caused intermittent
+      // "Fee transaction not confirmed" failures (notably in the Farcaster web client).
+      const ALCHEMY_RPC_KEY = process.env.ALCHEMY_API_KEY
       const BASE_RPCS = [
+        ...(ALCHEMY_RPC_KEY ? [`https://base-mainnet.g.alchemy.com/v2/${ALCHEMY_RPC_KEY}`] : []),
         "https://mainnet.base.org",
         "https://base.llamarpc.com",
         "https://1rpc.io/base",
@@ -340,6 +345,7 @@ export async function POST(request: NextRequest) {
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
             })
+            if (!r.ok) continue // rate-limited / unavailable — try next RPC
             const j = await r.json()
             if (j.error) continue // try next RPC
             return j.result
@@ -348,17 +354,21 @@ export async function POST(request: NextRequest) {
         throw new Error("All RPCs failed")
       }
 
-      // Retry receipt fetch with backoff (tx may still be pending)
+      // Retry receipt fetch with backoff (tx may still be pending). Widen the window
+      // to ~24s so slower confirmations (e.g. EOA wallets in Farcaster web) are caught.
       let feeReceipt = null
-      for (let attempt = 0; attempt < 5; attempt++) {
+      for (let attempt = 0; attempt < 8; attempt++) {
         try {
           feeReceipt = await rpc("eth_getTransactionReceipt", [feeTxHash])
           if (feeReceipt) break
         } catch { /* retry */ }
-        await new Promise((r) => setTimeout(r, 2000))
+        await new Promise((r) => setTimeout(r, 3000))
       }
 
       if (!feeReceipt || feeReceipt.status !== "0x1") {
+        console.error(
+          `[v0] Fee receipt check failed for ${feeTxHash}: found=${!!feeReceipt} status=${feeReceipt?.status}`,
+        )
         return NextResponse.json(
           { error: "Fee transaction not confirmed or failed." },
           { status: 400 },
