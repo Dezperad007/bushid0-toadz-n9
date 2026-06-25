@@ -326,14 +326,7 @@ export async function POST(request: NextRequest) {
     // because Farcaster/Base wallets use smart contract wallets (account abstraction) which
     // route transactions through EntryPoint contracts, so feeTx.to won't match our wallet.
     try {
-      // Put Alchemy first: it's reliable server-side (no CORS/rate-limit flakiness
-      // like the public RPCs) AND supports ERC-4337 bundler methods, which we need
-      // to resolve userOp hashes below.
-      const ALCHEMY_RPC = process.env.ALCHEMY_API_KEY
-        ? `https://base-mainnet.g.alchemy.com/v2/${process.env.ALCHEMY_API_KEY}`
-        : null
       const BASE_RPCS = [
-        ...(ALCHEMY_RPC ? [ALCHEMY_RPC] : []),
         "https://mainnet.base.org",
         "https://base.llamarpc.com",
         "https://1rpc.io/base",
@@ -355,50 +348,17 @@ export async function POST(request: NextRequest) {
         throw new Error("All RPCs failed")
       }
 
-      // CRITICAL (Farcaster web fix): a smart wallet on web often returns an
-      // EIP-4337 userOp hash, NOT a real transaction hash. eth_getTransactionReceipt
-      // returns null for a userOp hash, which previously made the claim hard-fail
-      // here before the robust verification below could run. If the hash doesn't
-      // resolve as a normal tx, resolve it via the bundler to the real tx hash.
-      let effectiveTxHash: string = feeTxHash
-      const resolveUserOpHash = async (): Promise<void> => {
-        if (!ALCHEMY_RPC) return
-        try {
-          const uop = await rpc("eth_getUserOperationByHash", [feeTxHash])
-          if (uop?.transactionHash) {
-            console.log(`[v0] Resolved userOp ${feeTxHash} -> tx ${uop.transactionHash}`)
-            effectiveTxHash = uop.transactionHash
-            return
-          }
-          const uopReceipt = await rpc("eth_getUserOperationReceipt", [feeTxHash])
-          const resolved = uopReceipt?.receipt?.transactionHash || uopReceipt?.transactionHash
-          if (resolved) {
-            console.log(`[v0] Resolved userOp receipt ${feeTxHash} -> tx ${resolved}`)
-            effectiveTxHash = resolved
-          }
-        } catch (e) {
-          console.warn("[v0] userOp resolution failed:", e)
-        }
-      }
-
-      // Retry receipt fetch with backoff (tx may still be pending). On the 2nd
-      // attempt, if we still have nothing, try resolving the hash as a userOp.
+      // Retry receipt fetch with backoff (tx may still be pending)
       let feeReceipt = null
-      for (let attempt = 0; attempt < 6; attempt++) {
+      for (let attempt = 0; attempt < 5; attempt++) {
         try {
-          feeReceipt = await rpc("eth_getTransactionReceipt", [effectiveTxHash])
+          feeReceipt = await rpc("eth_getTransactionReceipt", [feeTxHash])
           if (feeReceipt) break
         } catch { /* retry */ }
-        if (attempt === 1 && effectiveTxHash === feeTxHash) {
-          await resolveUserOpHash()
-        }
-        await new Promise((r) => setTimeout(r, 2500))
+        await new Promise((r) => setTimeout(r, 2000))
       }
 
       if (!feeReceipt || feeReceipt.status !== "0x1") {
-        console.error(
-          `[v0] Fee receipt not confirmed. submittedHash=${feeTxHash} effectiveHash=${effectiveTxHash} receipt=${JSON.stringify(feeReceipt)?.slice(0, 200)}`,
-        )
         return NextResponse.json(
           { error: "Fee transaction not confirmed or failed." },
           { status: 400 },
@@ -408,7 +368,7 @@ export async function POST(request: NextRequest) {
       // SECURITY: Verify the fee transaction details
       let feeTx = null
       try {
-        feeTx = await rpc("eth_getTransactionByHash", [effectiveTxHash])
+        feeTx = await rpc("eth_getTransactionByHash", [feeTxHash])
       } catch { /* continue */ }
 
       // CRITICAL: the client sends the fee to the DISTRIBUTION WALLET returned by
@@ -455,7 +415,7 @@ export async function POST(request: NextRequest) {
         // a plain ETH transfer emits no logs. So we verify against Blockscout's
         // internal-transactions API, which records these internal ETH transfers.
         let hasInternalPayment = false
-        const txHashStr = String(effectiveTxHash)
+        const txHashStr = String(feeTxHash)
         const ALCHEMY_KEY = process.env.ALCHEMY_API_KEY
         const ALCHEMY_URL = ALCHEMY_KEY ? `https://base-mainnet.g.alchemy.com/v2/${ALCHEMY_KEY}` : null
 
