@@ -180,7 +180,7 @@ export async function POST(request: NextRequest) {
         {
           error: "Recipient address required",
           debug: {
-            headerFid,
+            userFid,
             bodyFid: body.fid,
             bodyWalletAddress: body.walletAddress,
             bodyRecipientAddress: body.recipientAddress,
