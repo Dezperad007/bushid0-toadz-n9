@@ -1633,6 +1633,16 @@ Seek the mystical tracker: ${baseUrl}`
           return
         }
 
+        // Distribution submitted but not yet confirmed. The server PRESERVED the
+        // user's points (no deduction), so reassure them and let them retry.
+        if (errorData.pending || response.status === 503) {
+          setStatus("Transfer pending - your points are safe. Please try claiming again in a minute.")
+          await triggerHaptic("heavy")
+          setTimeout(() => setStatus("Ready to track toads!"), 6000)
+          setIsClaimingLoot(false)
+          return
+        }
+
         throw new Error(errMsg || `HTTP ${response.status}`)
       }
 
