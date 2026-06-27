@@ -192,12 +192,10 @@ export default function GamePage() {
       const payload = event.data
       if (!payload || typeof payload !== "object") return
 
-      // The game runs in the remix.gg iframe. Log EVERY message from that origin so
-      // we can see exactly what SuperToby emits (invaluable for diagnosing capture).
+      // The game runs in the remix.gg iframe. NOTE: do not JSON.stringify/log every
+      // message here -- the game can post messages very frequently during play, and
+      // doing work on each one stalls the main thread and makes gameplay feel laggy.
       const fromGame = event.origin.includes("remix.gg")
-      if (fromGame) {
-        console.log("[v0] Message from remix.gg game:", JSON.stringify(payload).slice(0, 300))
-      }
 
       // Support both flat ({type, score}) and nested ({type, data:{score}}) shapes,
       // and a range of type names / field names the game might use.
@@ -364,7 +362,7 @@ export default function GamePage() {
         </div>
 
         {/* Game Embed or Placeholder Video */}
-        <Card className="bg-white/10 backdrop-blur-lg border-white/20 overflow-hidden">
+          <Card className="bg-slate-900/80 border-white/20 overflow-hidden">
           <CardContent className="p-0">
             {!showGame ? (
               <div 
@@ -421,8 +419,8 @@ export default function GamePage() {
                     height: "100%",
                     border: "none",
                   }}
-                  allow="gamepad; fullscreen"
-                  loading="lazy"
+                  allow="gamepad; autoplay"
+                  loading="eager"
                   title="SuperToby Game"
                 />
               </div>
@@ -432,38 +430,13 @@ export default function GamePage() {
 
         {/* Play Button */}
         <div className="flex flex-col gap-4">
-          {!showGame ? (
+          {!showGame && (
             <Button
               onClick={() => setShowGame(true)}
               className="w-full bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 text-white transition-all duration-200 py-6 text-lg font-bold shadow-lg"
             >
               Play SuperToby Now
             </Button>
-          ) : (
-            <div className="flex gap-3">
-              <Button
-                onClick={() => {
-                  const iframe = document.querySelector("iframe")
-                  if (iframe?.requestFullscreen) {
-                    iframe.requestFullscreen()
-                  }
-                }}
-                className="flex-1 bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 text-white transition-all duration-200 py-6 text-lg font-bold shadow-lg"
-              >
-                Play Fullscreen
-              </Button>
-              <Button
-                onClick={() => {
-                  if (document.fullscreenElement) {
-                    document.exitFullscreen()
-                  }
-                }}
-                variant="outline"
-                className="flex-1 border-white/30 text-white hover:bg-white/10 transition-all duration-200 py-6 text-lg font-bold"
-              >
-                Exit Fullscreen
-              </Button>
-            </div>
           )}
 
           <Link href="/" className="w-full">
