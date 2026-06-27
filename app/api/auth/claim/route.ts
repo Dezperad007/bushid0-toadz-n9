@@ -5,6 +5,18 @@ import { ethers } from "ethers"
 import { isWalletBlocked } from "@/lib/wallet-blocklist"
 import { walletToFid } from "@/lib/wallet-fid"
 
+// CRITICAL: This route does on-chain work in two slow phases -- (1) verifying the
+// user's fee transaction (which for Base App smart wallets requires internal-tx /
+// indexer lookups that can take 20-30s) and (2) broadcasting + confirming the
+// token distribution. With the default ~10s serverless limit, the function was
+// being KILLED mid-distribution on mobile: the user was charged the fee client-side
+// but the function died before tokens were sent. Give it the full window.
+// 60s is the max allowed on Vercel's Hobby plan and is plenty: with Alchemy + the
+// instant calldata decode, fee verification is fast, leaving ample time to broadcast
+// and confirm the distribution tx.
+export const maxDuration = 60
+export const dynamic = "force-dynamic"
+
 // Initialize Supabase client
 const supabase = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
 
@@ -92,6 +104,14 @@ async function getCurrentTokenPrice(tokenSymbol: string): Promise<number> {
 }
 
 export async function POST(request: NextRequest) {
+  // Track wall-clock time so the slow on-chain phases (fee verification + token
+  // distribution) never run past the 60s function limit and get HARD-KILLED. A hard
+  // kill skips our graceful "points preserved" path and can strand a user (lost fee,
+  // or double tokens on retry). We bail gracefully a few seconds before the limit.
+  const claimStart = Date.now()
+  const HARD_LIMIT_MS = 60_000
+  const SAFE_BAIL_MS = HARD_LIMIT_MS - 8_000 // leave 8s headroom for cleanup/response
+
   try {
     const body = await request.json()
 
@@ -180,7 +200,7 @@ export async function POST(request: NextRequest) {
         {
           error: "Recipient address required",
           debug: {
-            headerFid,
+            userFid,
             bodyFid: body.fid,
             bodyWalletAddress: body.walletAddress,
             bodyRecipientAddress: body.recipientAddress,
@@ -326,11 +346,18 @@ export async function POST(request: NextRequest) {
     // because Farcaster/Base wallets use smart contract wallets (account abstraction) which
     // route transactions through EntryPoint contracts, so feeTx.to won't match our wallet.
     try {
+      // Put Alchemy FIRST (reliable, authenticated, no public rate limits). This is
+      // critical for the Farcaster WEB browser, where the client can't pre-confirm
+      // the tx (public RPCs are CORS-blocked) and the EOA tx can take longer to
+      // propagate, so the server must reliably find the receipt itself.
       const BASE_RPCS = [
+        process.env.ALCHEMY_API_KEY
+          ? `https://base-mainnet.g.alchemy.com/v2/${process.env.ALCHEMY_API_KEY}`
+          : null,
         "https://mainnet.base.org",
         "https://base.llamarpc.com",
         "https://1rpc.io/base",
-      ]
+      ].filter((u): u is string => !!u)
 
       const rpc = async (method: string, params: any[]) => {
         for (const rpcUrl of BASE_RPCS) {
@@ -348,19 +375,28 @@ export async function POST(request: NextRequest) {
         throw new Error("All RPCs failed")
       }
 
-      // Retry receipt fetch with backoff (tx may still be pending)
+      // Retry receipt fetch with backoff. Widen the window to ~30s because in the
+      // Farcaster web browser the EOA fee tx can take longer to be mined/indexed.
       let feeReceipt = null
-      for (let attempt = 0; attempt < 5; attempt++) {
+      for (let attempt = 0; attempt < 12; attempt++) {
         try {
           feeReceipt = await rpc("eth_getTransactionReceipt", [feeTxHash])
           if (feeReceipt) break
         } catch { /* retry */ }
-        await new Promise((r) => setTimeout(r, 2000))
+        await new Promise((r) => setTimeout(r, 2500))
       }
 
-      if (!feeReceipt || feeReceipt.status !== "0x1") {
+      if (!feeReceipt) {
+        console.error(`[v0] Receipt never found for fee tx ${feeTxHash} after retries`)
         return NextResponse.json(
-          { error: "Fee transaction not confirmed or failed." },
+          { error: "Fee transaction not confirmed yet. Please wait a moment and try claiming again." },
+          { status: 400 },
+        )
+      }
+      if (feeReceipt.status !== "0x1") {
+        console.error(`[v0] Fee tx ${feeTxHash} reverted (status ${feeReceipt.status})`)
+        return NextResponse.json(
+          { error: "Fee transaction failed on-chain. Please try again." },
           { status: 400 },
         )
       }
@@ -692,8 +728,14 @@ export async function POST(request: NextRequest) {
 
         if (!isDirectPayment && !hasInternalPayment) {
           // Account-abstraction + indexing genuinely takes time, so use a generous
-          // window (~30s). Try the real-time trace first, then indexed sources.
+          // window. But cap it so distribution still has time to run within the
+          // function limit -- bail out of indexing once we've used ~40s of budget.
+          const FEE_VERIFY_DEADLINE_MS = 40_000
           for (let attempt = 0; attempt < 10 && !hasInternalPayment; attempt++) {
+            if (Date.now() - claimStart > FEE_VERIFY_DEADLINE_MS) {
+              console.warn("[v0] Fee verification approaching deadline; stopping indexer retries")
+              break
+            }
             if (await checkTrace()) {
               hasInternalPayment = true
               console.log("[v0] Internal payment verified via trace")
@@ -825,7 +867,17 @@ export async function POST(request: NextRequest) {
       // Use raw fetch JSON-RPC calls instead of ethers JsonRpcProvider
       // (ethers v6 JsonRpcProvider fails in Vercel serverless with "e.getAll is not a function")
       const { ethers: ethersLib } = await import("ethers")
-      const RPCS = ["https://mainnet.base.org", "https://base.llamarpc.com", "https://1rpc.io/base"]
+      // Alchemy FIRST: broadcasting and receipt polling over the flaky public RPCs
+      // was a major cause of dropped/unconfirmed distribution txs. Authenticated
+      // Alchemy is far more reliable for eth_sendRawTransaction + receipts.
+      const RPCS = [
+        process.env.ALCHEMY_API_KEY
+          ? `https://base-mainnet.g.alchemy.com/v2/${process.env.ALCHEMY_API_KEY}`
+          : null,
+        "https://mainnet.base.org",
+        "https://base.llamarpc.com",
+        "https://1rpc.io/base",
+      ].filter((u): u is string => !!u)
 
       // Helper: raw JSON-RPC call with fallback RPCs
       async function rpcCall(method: string, params: any[]): Promise<any> {
@@ -906,7 +958,12 @@ export async function POST(request: NextRequest) {
       // Encode transfer call data
       const transferData = iface.encodeFunctionData("transfer", [recipientAddress, tokenAmountWei])
 
-      // Build and sign EIP-1559 transaction
+      // Build and sign EIP-1559 transaction. Use generous gas headroom so the tx
+      // lands promptly and doesn't get stuck (a stuck tx = no receipt = the failure
+      // path above). Base gas is extremely cheap, so over-paying costs fractions of
+      // a cent but greatly improves reliability.
+      const MIN_PRIORITY = 1_000_000_000n // 1 gwei floor
+      const priorityFee = gasPrice / 2n > MIN_PRIORITY ? gasPrice / 2n : MIN_PRIORITY
       const tx = ethersLib.Transaction.from({
         type: 2,
         chainId: 8453, // Base mainnet
@@ -914,9 +971,9 @@ export async function POST(request: NextRequest) {
         to: selectedToken.contractAddress,
         data: transferData,
         value: 0n,
-        gasLimit: 100000n,
-        maxFeePerGas: gasPrice * 2n, // 2x current gas price for safety
-        maxPriorityFeePerGas: gasPrice > 1000000n ? gasPrice / 2n : 1000000n,
+        gasLimit: 120000n,
+        maxFeePerGas: gasPrice * 3n + priorityFee, // 3x base + priority for safety
+        maxPriorityFeePerGas: priorityFee,
       })
 
       const signedTx = await wallet.signTransaction(tx)
@@ -926,9 +983,18 @@ export async function POST(request: NextRequest) {
       const txHash = await rpcCall("eth_sendRawTransaction", [signedTx])
       console.log(`[v0] Tx sent: ${txHash}`)
 
-      // Wait for receipt (poll every 2s, max 30s)
+      // Wait for receipt (poll every 2s, up to ~36s). Base mines ~every 2s, so this
+      // covers ~18 blocks -- plenty for a properly-priced tx to land, while leaving
+      // headroom under the 60s function limit for the earlier fee-verification phase.
       let receipt = null
-      for (let i = 0; i < 15; i++) {
+      for (let i = 0; i < 18; i++) {
+        // Stop polling if we're about to hit the function time limit -- fall through
+        // to the graceful "unconfirmed / points preserved" 503 below instead of being
+        // hard-killed mid-loop (which would skip points-preservation entirely).
+        if (Date.now() - claimStart > SAFE_BAIL_MS) {
+          console.warn(`[v0] Approaching time limit; stopping receipt poll for ${txHash}`)
+          break
+        }
         await new Promise((r) => setTimeout(r, 2000))
         try {
           receipt = await rpcCall("eth_getTransactionReceipt", [txHash])
@@ -938,8 +1004,40 @@ export async function POST(request: NextRequest) {
         }
       }
 
-      const txSuccess = receipt ? receipt.status === "0x1" : true // assume success if no receipt yet
-      console.log(`[v0] Tx result: ${txSuccess ? "confirmed" : "failed"}${receipt ? ` in block ${Number(receipt.blockNumber)}` : " (pending)"}`)
+      // CRITICAL: NEVER assume success without a confirmed receipt. The old code
+      // defaulted to `true` when no receipt arrived, which zeroed the user's points
+      // and logged a successful claim even when the tokens were never delivered --
+      // exactly the "charged but didn't receive" bug. Now:
+      //   - receipt status 0x1 -> confirmed success
+      //   - receipt status 0x0 -> reverted (failure, points preserved)
+      //   - no receipt          -> treat as NOT successful, preserve points so the
+      //                            user can retry and is never robbed.
+      const txConfirmed = !!receipt
+      const txSuccess = receipt ? receipt.status === "0x1" : false
+      console.log(
+        `[v0] Tx result: ${
+          txConfirmed ? (txSuccess ? "confirmed" : "reverted") : "NO RECEIPT (pending/stuck)"
+        }${receipt ? ` in block ${Number(receipt.blockNumber)}` : ""} hash=${txHash}`,
+      )
+
+      // If the distribution tx never confirmed, do NOT deduct points and do NOT log
+      // a successful claim. Return an explicit retry response so the user keeps their
+      // points. Log loudly for reconciliation against the recorded tx hash.
+      if (!txConfirmed) {
+        console.error(
+          `[v0] DISTRIBUTION UNCONFIRMED -- points PRESERVED for FID ${userFid}. tx=${txHash} recipient=${recipientAddress} token=${selectedToken.symbol} amount=${tokensToDistribute.toFixed(8)}`,
+        )
+        return NextResponse.json(
+          {
+            success: false,
+            pending: true,
+            transactionHash: txHash,
+            error:
+              "Your token transfer was submitted but hasn't confirmed yet. Your points are safe -- please try claiming again in a minute.",
+          },
+          { status: 503 },
+        )
+      }
 
       const distributionResult = {
         success: txSuccess,
