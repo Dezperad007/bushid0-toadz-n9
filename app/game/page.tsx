@@ -47,6 +47,10 @@ export default function GamePage() {
   // Buffers a score that arrives BEFORE the user's identity (fid/wallet) is resolved,
   // so it isn't silently dropped. Flushed by an effect once identity is available.
   const pendingScoreRef = useRef<{ score: number; treasures: number } | null>(null)
+  // Tracks how many whole minutes of the CURRENT session we've already persisted.
+  // Playtime saves are additive in the DB, so we only ever send the *delta* since the
+  // last save -- this prevents the old double/6x over-counting bug.
+  const savedPlayMinutesRef = useRef(0)
 
   const fetchGameStats = useCallback(async () => {
     if (!userFid && !wallet.address) return
@@ -107,20 +111,27 @@ export default function GamePage() {
       setSessionStartTime(Date.now())
       setIsPlaying(true)
       setSessionSaved(false)
+      savedPlayMinutesRef.current = 0 // fresh session, nothing saved yet
       // Count a new game session
       updateGameStats({ newSession: true })
     }
   }, [showGame, sessionStartTime, updateGameStats])
 
-  // Auto-save playtime every 10 seconds while playing (games are short)
+  // Periodically persist playtime while playing, sending only the NEW whole minutes
+  // since the last save (additive in the DB). Checking every 15s keeps long sessions
+  // safe without over-counting -- short sub-minute sessions are captured by endSession.
   useEffect(() => {
     if (!showGame || !sessionStartTime) return
 
     const interval = setInterval(() => {
-      const elapsedMinutes = Math.max(1, Math.round((Date.now() - sessionStartTime) / 60000))
-      updateGameStats({ playTime: 1 })
-      setLastSaveTime(Date.now())
-    }, 10000) // Every 10 seconds
+      const elapsedMinutes = Math.floor((Date.now() - sessionStartTime) / 60000)
+      const delta = elapsedMinutes - savedPlayMinutesRef.current
+      if (delta > 0) {
+        savedPlayMinutesRef.current = elapsedMinutes
+        updateGameStats({ playTime: delta })
+        setLastSaveTime(Date.now())
+      }
+    }, 15000)
 
     return () => clearInterval(interval)
   }, [showGame, sessionStartTime, updateGameStats])
@@ -129,8 +140,14 @@ export default function GamePage() {
   const endSession = useCallback(() => {
     if (!sessionStartTime || sessionSaved) return
 
-    const playTimeMinutes = Math.max(1, Math.floor((Date.now() - sessionStartTime) / 60000))
-    updateGameStats({ playTime: playTimeMinutes })
+    // Total elapsed (at least 1 min so a quick play still counts) minus whatever the
+    // periodic saver already persisted -> only the remaining delta is sent.
+    const elapsedMinutes = Math.max(1, Math.floor((Date.now() - sessionStartTime) / 60000))
+    const delta = Math.max(0, elapsedMinutes - savedPlayMinutesRef.current)
+    if (delta > 0) {
+      savedPlayMinutesRef.current = elapsedMinutes
+      updateGameStats({ playTime: delta })
+    }
     setSessionSaved(true)
     setIsPlaying(false)
     setShowGame(false)
@@ -142,7 +159,10 @@ export default function GamePage() {
   useEffect(() => {
     const handleVisibility = () => {
       if (document.visibilityState === "hidden" && sessionStartTime && !sessionSaved) {
-        const playTimeMinutes = Math.max(1, Math.floor((Date.now() - sessionStartTime) / 60000))
+        const elapsedMinutes = Math.max(1, Math.floor((Date.now() - sessionStartTime) / 60000))
+        const delta = Math.max(0, elapsedMinutes - savedPlayMinutesRef.current)
+        if (delta <= 0) return
+        savedPlayMinutesRef.current = elapsedMinutes
         // Use sendBeacon for reliability during page unload
         navigator.sendBeacon(
           "/api/game-stats",
@@ -151,7 +171,7 @@ export default function GamePage() {
               fid: userFid || undefined,
               walletAddress: wallet.address || undefined,
               action: "update",
-              gameData: { playTime: playTimeMinutes },
+              gameData: { playTime: delta },
             })],
             { type: "application/json" }
           )
@@ -325,7 +345,11 @@ export default function GamePage() {
           <Card className="bg-white/10 backdrop-blur-lg border-white/20">
             <CardContent className="p-2 text-center">
               <Clock className="w-5 h-5 mx-auto mb-1 text-orange-400" />
-              <p className="text-lg font-bold">{Math.round(gameStats.totalPlayTime / 60)}m</p>
+              <p className="text-lg font-bold">
+                {gameStats.totalPlayTime >= 60
+                  ? `${Math.floor(gameStats.totalPlayTime / 60)}h ${gameStats.totalPlayTime % 60}m`
+                  : `${gameStats.totalPlayTime}m`}
+              </p>
               <p className="text-[10px] text-gray-300">Play Time</p>
             </CardContent>
           </Card>
