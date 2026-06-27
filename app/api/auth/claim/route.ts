@@ -104,6 +104,14 @@ async function getCurrentTokenPrice(tokenSymbol: string): Promise<number> {
 }
 
 export async function POST(request: NextRequest) {
+  // Track wall-clock time so the slow on-chain phases (fee verification + token
+  // distribution) never run past the 60s function limit and get HARD-KILLED. A hard
+  // kill skips our graceful "points preserved" path and can strand a user (lost fee,
+  // or double tokens on retry). We bail gracefully a few seconds before the limit.
+  const claimStart = Date.now()
+  const HARD_LIMIT_MS = 60_000
+  const SAFE_BAIL_MS = HARD_LIMIT_MS - 8_000 // leave 8s headroom for cleanup/response
+
   try {
     const body = await request.json()
 
@@ -720,8 +728,14 @@ export async function POST(request: NextRequest) {
 
         if (!isDirectPayment && !hasInternalPayment) {
           // Account-abstraction + indexing genuinely takes time, so use a generous
-          // window (~30s). Try the real-time trace first, then indexed sources.
+          // window. But cap it so distribution still has time to run within the
+          // function limit -- bail out of indexing once we've used ~40s of budget.
+          const FEE_VERIFY_DEADLINE_MS = 40_000
           for (let attempt = 0; attempt < 10 && !hasInternalPayment; attempt++) {
+            if (Date.now() - claimStart > FEE_VERIFY_DEADLINE_MS) {
+              console.warn("[v0] Fee verification approaching deadline; stopping indexer retries")
+              break
+            }
             if (await checkTrace()) {
               hasInternalPayment = true
               console.log("[v0] Internal payment verified via trace")
@@ -974,6 +988,13 @@ export async function POST(request: NextRequest) {
       // headroom under the 60s function limit for the earlier fee-verification phase.
       let receipt = null
       for (let i = 0; i < 18; i++) {
+        // Stop polling if we're about to hit the function time limit -- fall through
+        // to the graceful "unconfirmed / points preserved" 503 below instead of being
+        // hard-killed mid-loop (which would skip points-preservation entirely).
+        if (Date.now() - claimStart > SAFE_BAIL_MS) {
+          console.warn(`[v0] Approaching time limit; stopping receipt poll for ${txHash}`)
+          break
+        }
         await new Promise((r) => setTimeout(r, 2000))
         try {
           receipt = await rpcCall("eth_getTransactionReceipt", [txHash])
