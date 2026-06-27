@@ -594,6 +594,16 @@ function LeaderboardContent() {
                         <div className="text-xs text-gray-400">High Score</div>
                       </div>
                       <div className="text-center">
+                        <div className="font-semibold text-cyan-400">
+                          {(user.gamesPlayed > 0 ? Math.round(user.totalScore / user.gamesPlayed) : 0).toLocaleString()}
+                        </div>
+                        <div className="text-xs text-gray-400">Avg Score</div>
+                      </div>
+                      <div className="text-center">
+                        <div className="font-semibold text-green-400">{user.treasuresFound.toLocaleString()}</div>
+                        <div className="text-xs text-gray-400">Treasures</div>
+                      </div>
+                      <div className="text-center">
                         <div className="font-semibold text-purple-400">{user.gamesPlayed}</div>
                         <div className="text-xs text-gray-400">Games</div>
                       </div>
@@ -601,13 +611,16 @@ function LeaderboardContent() {
                         <div className="font-semibold text-orange-400">{formatTime(user.timePlayedMinutes)}</div>
                         <div className="text-xs text-gray-400">Play Time</div>
                       </div>
+                      <div className="text-center">
+                        <div className="font-semibold text-yellow-400">{user.totalScore.toLocaleString()}</div>
+                        <div className="text-xs text-gray-400">Total Score</div>
+                      </div>
                     </div>
 
                     {/* Additional Stats */}
                     <div className="mt-3 flex justify-between text-xs text-gray-500">
                       <span>{"🔥"} {user.streakDays} day streak</span>
                       <span>{"🏆"} {user.claimedTokens} claimed</span>
-                      <span>{"⚡"} {user.totalScore.toLocaleString()} score</span>
                     </div>
                   </div>
                 )
