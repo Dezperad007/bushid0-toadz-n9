@@ -1474,13 +1474,18 @@ Seek the mystical tracker: ${baseUrl}`
           // mangle addresses or fail on iOS).
           const farcasterProvider = await sdk.wallet.getEthereumProvider()
 
+          // IMPORTANT: do NOT hardcode gas here. Farcaster mobile uses a SMART
+          // CONTRACT wallet (account abstraction), so the fee transfer executes
+          // through contract code and needs far more than the 21000 gas a plain
+          // EOA transfer uses. Hardcoding 0x5208 caused the tx to be mined but
+          // run OUT OF GAS and revert (receipt status 0x0) -> "Fee transaction
+          // failed on-chain." Omitting `gas` lets the wallet estimate correctly.
           const txHash = await farcasterProvider.request({
             method: "eth_sendTransaction",
             params: [{
               from: recipientAddr,
               to: distributionWalletAddress,
               value: feeValueHex,
-              gas: "0x5208", // 21000
             }],
           })
 
@@ -1490,13 +1495,14 @@ Seek the mystical tracker: ${baseUrl}`
           const accounts = await window.ethereum.request({ method: "eth_requestAccounts" }) as string[]
           const fromAddr = accounts[0]
 
+          // Omit gas so the wallet estimates it -- a smart contract wallet
+          // (e.g. Coinbase Smart Wallet) needs more than the 21000 an EOA uses.
           const txHash = await window.ethereum.request({
             method: "eth_sendTransaction",
             params: [{
               from: fromAddr,
               to: distributionWalletAddress,
               value: feeValueHex,
-              gas: "0x5208", // 21000
             }],
           })
 
