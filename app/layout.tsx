@@ -99,9 +99,9 @@ export const metadata: Metadata = {
     // Farcaster Mini App embed (JSON format per latest spec)
     "fc:miniapp": JSON.stringify({
       version: "1",
-      imageUrl: `${baseUrl}/api/app-icon`,
+      imageUrl: `${baseUrl}/bushido-toad-tracker-og.jpg`,
       button: {
-        title: "Open Toad Tracker",
+        title: "bushidØ toadz may enter",
         action: {
           type: "launch_miniapp",
           name: "Bushido Toad Tracker",
@@ -114,9 +114,9 @@ export const metadata: Metadata = {
     // Farcaster Frame embed (JSON format, backward compat)
     "fc:frame": JSON.stringify({
       version: "1",
-      imageUrl: `${baseUrl}/api/app-icon`,
+      imageUrl: `${baseUrl}/bushido-toad-tracker-og.jpg`,
       button: {
-        title: "Open Toad Tracker",
+        title: "bushidØ toadz may enter",
         action: {
           type: "launch_frame",
           name: "Bushido Toad Tracker",
@@ -127,8 +127,8 @@ export const metadata: Metadata = {
       },
     }),
     // Flat meta tags for clients that parse individual tags (Android/Base)
-    "fc:frame:image": `${baseUrl}/api/app-icon`,
-    "fc:frame:button:1": "Open Toad Tracker",
+    "fc:frame:image": `${baseUrl}/bushido-toad-tracker-og.jpg`,
+    "fc:frame:button:1": "bushidØ toadz may enter",
     "fc:frame:button:1:action": "launch_frame",
     "fc:frame:button:1:target": JSON.stringify({
       type: "launch_frame",
