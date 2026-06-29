@@ -369,8 +369,10 @@ export function ToadAgentChat() {
                       {[
                         "What's TOBY worth?",
                         "Show my wallet",
+                        "My portfolio breakdown",
+                        "My recent transactions",
+                        "Is gas high right now?",
                         "My points & rank",
-                        "TOBY vs TABOSHI vs PATIENCE",
                         "Quote: $50 ETH to TOBY",
                       ].map((suggestion) => (
                         <button
