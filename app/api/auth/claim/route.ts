@@ -376,19 +376,70 @@ export async function POST(request: NextRequest) {
         throw new Error("All RPCs failed")
       }
 
+      // `onchainTxHash` is what we actually verify on-chain. For plain EOAs this is
+      // identical to feeTxHash. For SMART WALLETS (Farcaster mobile, Coinbase Smart
+      // Wallet, EIP-7702 upgraded EOAs), the client may hand us a UserOperation hash
+      // instead of a real tx hash -- that hash never resolves via
+      // eth_getTransactionReceipt, which is the root cause of claims failing for
+      // those users. We resolve it to the real tx hash via the bundler below.
+      let onchainTxHash: string = feeTxHash
+
+      // Resolve a userOp hash -> real transaction hash via the ERC-4337 bundler.
+      // Alchemy serves bundler methods on the same Base mainnet endpoint.
+      const resolveUserOpHash = async (): Promise<string | null> => {
+        const bundlerUrl = process.env.ALCHEMY_API_KEY
+          ? `https://base-mainnet.g.alchemy.com/v2/${process.env.ALCHEMY_API_KEY}`
+          : null
+        if (!bundlerUrl) return null
+        const call = async (method: string, params: any[]) => {
+          try {
+            const r = await fetch(bundlerUrl, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+            })
+            const j = await r.json()
+            return j.error ? null : j.result
+          } catch {
+            return null
+          }
+        }
+        // Prefer the receipt (also tells us success), fall back to byHash.
+        const opReceipt = await call("eth_getUserOperationReceipt", [feeTxHash])
+        if (opReceipt?.receipt?.transactionHash) return opReceipt.receipt.transactionHash
+        const opByHash = await call("eth_getUserOperationByHash", [feeTxHash])
+        if (opByHash?.transactionHash) return opByHash.transactionHash
+        return null
+      }
+
       // Retry receipt fetch with backoff. Widen the window to ~30s because in the
-      // Farcaster web browser the EOA fee tx can take longer to be mined/indexed.
+      // Farcaster web browser the fee tx can take longer to be mined/indexed.
       let feeReceipt = null
       for (let attempt = 0; attempt < 12; attempt++) {
         try {
-          feeReceipt = await rpc("eth_getTransactionReceipt", [feeTxHash])
+          feeReceipt = await rpc("eth_getTransactionReceipt", [onchainTxHash])
           if (feeReceipt) break
         } catch { /* retry */ }
+
+        // After a few misses, the hash may be a userOp hash (smart wallet). Try to
+        // resolve it to the real tx hash, then continue polling with that hash.
+        if (!feeReceipt && attempt === 3 && onchainTxHash === feeTxHash) {
+          const resolved = await resolveUserOpHash()
+          if (resolved && resolved !== feeTxHash) {
+            console.log(`[v0] Resolved userOp ${feeTxHash} -> real tx ${resolved}`)
+            onchainTxHash = resolved
+            // Immediately try the real hash before sleeping.
+            try {
+              feeReceipt = await rpc("eth_getTransactionReceipt", [onchainTxHash])
+              if (feeReceipt) break
+            } catch { /* retry */ }
+          }
+        }
         await new Promise((r) => setTimeout(r, 2500))
       }
 
       if (!feeReceipt) {
-        console.error(`[v0] Receipt never found for fee tx ${feeTxHash} after retries`)
+        console.error(`[v0] Receipt never found for fee tx ${feeTxHash} (onchain ${onchainTxHash}) after retries`)
         return NextResponse.json(
           { error: "Fee transaction not confirmed yet. Please wait a moment and try claiming again." },
           { status: 400 },
@@ -402,10 +453,11 @@ export async function POST(request: NextRequest) {
         )
       }
 
-      // SECURITY: Verify the fee transaction details
+      // SECURITY: Verify the fee transaction details. Use the resolved on-chain hash
+      // (may differ from feeTxHash when the wallet handed us a userOp hash).
       let feeTx = null
       try {
-        feeTx = await rpc("eth_getTransactionByHash", [feeTxHash])
+        feeTx = await rpc("eth_getTransactionByHash", [onchainTxHash])
       } catch { /* continue */ }
 
       // CRITICAL: the client sends the fee to the DISTRIBUTION WALLET returned by
@@ -452,7 +504,9 @@ export async function POST(request: NextRequest) {
         // a plain ETH transfer emits no logs. So we verify against Blockscout's
         // internal-transactions API, which records these internal ETH transfers.
         let hasInternalPayment = false
-        const txHashStr = String(feeTxHash)
+        // Use the resolved on-chain hash so trace / internal-tx lookups work for
+        // smart wallets (the userOp hash would return nothing here).
+        const txHashStr = String(onchainTxHash)
         const ALCHEMY_KEY = process.env.ALCHEMY_API_KEY
         const ALCHEMY_URL = ALCHEMY_KEY ? `https://base-mainnet.g.alchemy.com/v2/${ALCHEMY_KEY}` : null
 
