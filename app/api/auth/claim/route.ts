@@ -4,6 +4,7 @@ import { pointsDatabase } from "@/lib/database"
 import { ethers } from "ethers"
 import { isWalletBlocked } from "@/lib/wallet-blocklist"
 import { walletToFid } from "@/lib/wallet-fid"
+import { track } from "@/lib/activity-tracker"
 
 // CRITICAL: This route does on-chain work in two slow phases -- (1) verifying the
 // user's fee transaction (which for Base App smart wallets requires internal-tx /
@@ -1070,6 +1071,14 @@ export async function POST(request: NextRequest) {
         } else {
           console.log(`[v0] Claim logged to DB for FID ${userFid}`)
         }
+
+        // Unified activity tracking (fire-and-forget).
+        void track.claim(userFid, recipientAddress!.toLowerCase(), {
+          tokenSymbol: selectedToken.symbol,
+          amount: Math.round(tokensToDistribute),
+          pointsUsed: pointsToUse,
+          txHash: distributionResult.transactionHash,
+        })
 
         // Deduct points after successful distribution
         await pointsDatabase.updateUser(userFid, {

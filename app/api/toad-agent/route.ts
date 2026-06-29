@@ -10,6 +10,7 @@ import { z } from 'zod'
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { walletToFid } from '@/lib/wallet-fid'
+import { track } from '@/lib/activity-tracker'
 
 export const maxDuration = 30
 
@@ -450,6 +451,13 @@ export async function POST(req: NextRequest) {
 
     console.log('[v0] Subscription verified, starting streamText')
 
+    // Track agent usage (fire-and-forget; never blocks the response).
+    const actorFid: number | null = subscription?.fid ?? null
+    void track.agentMessage(actorFid, walletAddress, {
+      messageCount: messages?.length ?? 0,
+      subscribed: true,
+    })
+
     // Get base URL for internal API calls - use the request's origin
     const requestUrl = new URL(req.url)
     const internalBaseUrl = `${requestUrl.protocol}//${requestUrl.host}`
@@ -884,6 +892,32 @@ This is the connected user's wallet. For getWalletBalances and getMyStats, use t
       // Without this, the model stops right after a tool call and never produces a
       // final text answer incorporating the tool result (chat appears to stall).
       stopWhen: stepCountIs(6),
+      // Track every tool the agent invokes (fire-and-forget analytics).
+      onStepFinish: (step) => {
+        try {
+          for (const call of step.toolCalls ?? []) {
+            void track.agentToolCall(actorFid, walletAddress, call.toolName, {
+              args: call.input ?? {},
+            })
+            // Mirror swap-intent tool calls into the swap category for clean funnels.
+            if (call.toolName === 'getTradeQuote') {
+              void track.swapQuote(actorFid, walletAddress, { source: 'agent', ...(call.input as object) })
+            } else if (call.toolName === 'prepareSwap') {
+              void track.swapPrepared(actorFid, walletAddress, { ...(call.input as object) })
+            } else if (call.toolName === 'getTransactionHistory') {
+              void track.walletView(actorFid, walletAddress, 'tx_history_viewed')
+            } else if (call.toolName === 'getGasStatus') {
+              void track.walletView(actorFid, walletAddress, 'gas_checked')
+            } else if (call.toolName === 'getPortfolioBreakdown') {
+              void track.walletView(actorFid, walletAddress, 'portfolio_viewed')
+            } else if (call.toolName === 'getWalletBalances') {
+              void track.walletView(actorFid, walletAddress, 'balances_viewed')
+            }
+          }
+        } catch (e) {
+          console.warn('[v0] onStepFinish tracking error:', e instanceof Error ? e.message : e)
+        }
+      },
     })
 
     return result.toUIMessageStreamResponse({
