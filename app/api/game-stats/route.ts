@@ -246,6 +246,7 @@ export async function POST(request: NextRequest) {
           highScore: user.high_score || 0,
           gamesPlayed: user.games_played || 0,
           totalPlayTime: user.time_played_minutes || 0,
+          totalPlaySeconds: user.time_played_seconds || 0,
           treasuresCollected: user.treasures_found || 0,
           averageScore: (user.games_played || 0) > 0 ? Math.round((user.total_score || 0) / user.games_played) : 0,
         },
@@ -295,19 +296,31 @@ export async function POST(request: NextRequest) {
       updated_at: new Date().toISOString(),
     }
 
-    if (gameData.newSession) {
-      updates.games_played = (user.games_played || 0) + 1
-    }
+    // NOTE: games_played is intentionally NOT incremented on newSession anymore.
+    // It now increments together with a recorded score (below) so that
+    // games_played always equals the number of games that contributed to
+    // total_score -- making Avg Score = total_score / games_played consistent.
 
     // Use Number.isFinite checks so a legitimate score/treasure value of 0 is still
-    // recorded (a plain truthy check would silently drop 0).
+    // recorded (a plain truthy check would silently drop 0). A score message marks a
+    // COMPLETED game, so this is also where we count the game.
     if (Number.isFinite(gameData.score)) {
       updates.total_score = (user.total_score || 0) + gameData.score
       updates.high_score = Math.max(user.high_score || 0, gameData.score)
+      updates.games_played = (user.games_played || 0) + 1
     }
 
-    if (Number.isFinite(gameData.playTime) && gameData.playTime > 0) {
-      updates.time_played_minutes = (user.time_played_minutes || 0) + gameData.playTime
+    // Playtime is now tracked in SECONDS for accuracy; minutes is derived from the
+    // running total so existing minute-based displays keep working.
+    if (Number.isFinite(gameData.playSeconds) && gameData.playSeconds > 0) {
+      const totalSeconds = (user.time_played_seconds || 0) + Math.round(gameData.playSeconds)
+      updates.time_played_seconds = totalSeconds
+      updates.time_played_minutes = Math.floor(totalSeconds / 60)
+    } else if (Number.isFinite(gameData.playTime) && gameData.playTime > 0) {
+      // Backward compat: older clients still send whole minutes.
+      const totalSeconds = (user.time_played_seconds || 0) + gameData.playTime * 60
+      updates.time_played_seconds = totalSeconds
+      updates.time_played_minutes = Math.floor(totalSeconds / 60)
     }
 
     if (Number.isFinite(gameData.treasures) && gameData.treasures > 0) {
@@ -365,6 +378,7 @@ export async function POST(request: NextRequest) {
         totalScore: updatedUser.total_score,
         highScore: updatedUser.high_score,
         totalPlayTime: updatedUser.time_played_minutes,
+        totalPlaySeconds: updatedUser.time_played_seconds,
         treasuresFound: updatedUser.treasures_found,
         itemsCollected: updatedUser.items_collected,
       },
