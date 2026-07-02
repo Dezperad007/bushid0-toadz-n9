@@ -1,4 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server"
+import { internalOrigin } from "@/lib/internal-url"
 
 // Enhanced Farcaster data fetching with proper error handling
 export async function GET(request: NextRequest) {
@@ -20,6 +21,10 @@ export async function GET(request: NextRequest) {
   try {
     console.log(`🔍 Fetching Farcaster data for FID ${fid}, action: ${action}`)
 
+    // Server-side fetch() requires an ABSOLUTE URL -- relative "/api/..." throws
+    // "Failed to parse URL" in Node. Build the origin once for all proxy calls.
+    const origin = internalOrigin(request.nextUrl)
+
     const results: any = {
       success: true,
       fid: Number.parseInt(fid),
@@ -30,7 +35,7 @@ export async function GET(request: NextRequest) {
     switch (action) {
       case "profile":
         // Get user profile data
-        const profileResponse = await fetch(`/api/hubble-proxy?endpoint=userDataByFid&fid=${fid}`)
+        const profileResponse = await fetch(`${origin}/api/hubble-proxy?endpoint=userDataByFid&fid=${fid}`)
         if (profileResponse.ok) {
           const profileData = await profileResponse.json()
           results.profile = profileData
@@ -39,7 +44,7 @@ export async function GET(request: NextRequest) {
 
       case "casts":
         // Get recent casts
-        const castsResponse = await fetch(`/api/hubble-proxy?endpoint=castsByFid&fid=${fid}&pageSize=10&reverse=1`)
+        const castsResponse = await fetch(`${origin}/api/hubble-proxy?endpoint=castsByFid&fid=${fid}&pageSize=10&reverse=1`)
         if (castsResponse.ok) {
           const castsData = await castsResponse.json()
           results.casts = castsData
@@ -48,7 +53,7 @@ export async function GET(request: NextRequest) {
 
       case "followers":
         // Get follower count
-        const followersResponse = await fetch(`/api/hubble-proxy?endpoint=linksByFid&fid=${fid}&linkType=follow`)
+        const followersResponse = await fetch(`${origin}/api/hubble-proxy?endpoint=linksByFid&fid=${fid}&linkType=follow`)
         if (followersResponse.ok) {
           const followersData = await followersResponse.json()
           results.followers = followersData
@@ -58,9 +63,9 @@ export async function GET(request: NextRequest) {
       case "all":
         // Get comprehensive data
         const [profileRes, castsRes, followersRes] = await Promise.allSettled([
-          fetch(`/api/hubble-proxy?endpoint=userDataByFid&fid=${fid}`),
-          fetch(`/api/hubble-proxy?endpoint=castsByFid&fid=${fid}&pageSize=5&reverse=1`),
-          fetch(`/api/hubble-proxy?endpoint=linksByFid&fid=${fid}&linkType=follow`),
+          fetch(`${origin}/api/hubble-proxy?endpoint=userDataByFid&fid=${fid}`),
+          fetch(`${origin}/api/hubble-proxy?endpoint=castsByFid&fid=${fid}&pageSize=5&reverse=1`),
+          fetch(`${origin}/api/hubble-proxy?endpoint=linksByFid&fid=${fid}&linkType=follow`),
         ])
 
         if (profileRes.status === "fulfilled" && profileRes.value.ok) {
@@ -130,7 +135,7 @@ export async function POST(request: NextRequest) {
 
     const results = await Promise.allSettled(
       fids.map(async (fid) => {
-        const response = await fetch(`${request.nextUrl.origin}/api/farcaster-data?fid=${fid}&action=${action}`)
+        const response = await fetch(`${internalOrigin(request.nextUrl)}/api/farcaster-data?fid=${fid}&action=${action}`)
         if (response.ok) {
           return await response.json()
         }

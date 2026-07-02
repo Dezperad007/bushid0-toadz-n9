@@ -1461,6 +1461,95 @@ Seek the mystical tracker: ${baseUrl}`
         const feeValueWei = ethers.parseEther(CLAIM_FEE)
         const feeValueHex = "0x" + feeValueWei.toString(16)
 
+        // Wallet-agnostic fee sender. CRITICAL: smart contract wallets (Farcaster
+        // mobile, Coinbase Smart Wallet, EIP-7702 "upgraded" EOAs) return a
+        // UserOperation hash from `eth_sendTransaction` -- NOT a real tx hash -- so
+        // the server can never find the receipt and the claim fails. The EIP-5792
+        // `wallet_sendCalls` flow is supported by those wallets and yields the REAL
+        // on-chain transaction hash via `wallet_getCallsStatus`. We try it first and
+        // fall back to `eth_sendTransaction` for plain EOAs that don't support 5792
+        // (which already return a real tx hash).
+        let feeAlreadyConfirmed = false
+        const sendFeeViaProvider = async (
+          provider: any,
+          fromAddr: string,
+        ): Promise<string> => {
+          const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+          try {
+            const sendCallsResult = await provider.request({
+              method: "wallet_sendCalls",
+              params: [
+                {
+                  version: "1.0",
+                  chainId: "0x2105", // Base mainnet (8453)
+                  from: fromAddr,
+                  atomicRequired: true,
+                  calls: [{ to: distributionWalletAddress, value: feeValueHex }],
+                },
+              ],
+            })
+            // Result may be a string id (older) or { id } (newer spec).
+            const callsId =
+              typeof sendCallsResult === "string" ? sendCallsResult : sendCallsResult?.id
+            if (!callsId) throw new Error("wallet_sendCalls returned no id")
+
+            // Poll for the real transaction hash (up to ~60s).
+            for (let i = 0; i < 30; i++) {
+              await sleep(2000)
+              let statusRes: any
+              try {
+                statusRes = await provider.request({
+                  method: "wallet_getCallsStatus",
+                  params: [callsId],
+                })
+              } catch {
+                continue
+              }
+              const receipts = statusRes?.receipts
+              if (receipts && receipts.length > 0 && receipts[0]?.transactionHash) {
+                // A receipt with a real tx hash exists -> the batch landed on-chain,
+                // so no need for the (CORS-prone) client-side receipt poll below.
+                feeAlreadyConfirmed = true
+                return receipts[0].transactionHash as string
+              }
+            }
+            throw new Error("Fee confirmation timed out. Please try again.")
+          } catch (err: any) {
+            const m = (err?.message || "").toLowerCase()
+            const code = err?.code
+            const unsupported =
+              code === 4200 ||
+              code === -32601 ||
+              code === -32602 ||
+              m.includes("unsupported") ||
+              m.includes("not support") ||
+              m.includes("method not found") ||
+              m.includes("does not exist")
+            if (!unsupported) throw err
+            // Fallback for plain EOA wallets without EIP-5792 support.
+            // CRITICAL: set an explicit gas limit. The fee recipient is an
+            // EIP-7702 UPGRADED smart account (it has contract code), so receiving
+            // ETH executes code and needs more than the bare 21,000 gas. Wallets
+            // like Farcaster's default a "simple transfer" to 21,000 without
+            // simulating -> the transfer REVERTS out-of-gas on-chain (verified:
+            // failed fee txs had gas=21000, status=0x0). 100k is plenty; unused
+            // gas is refunded, so this costs the user nothing extra.
+            console.log("[v0] wallet_sendCalls unsupported, falling back to eth_sendTransaction")
+            const txHash = await provider.request({
+              method: "eth_sendTransaction",
+              params: [
+                {
+                  from: fromAddr,
+                  to: distributionWalletAddress,
+                  value: feeValueHex,
+                  gas: "0x186a0", // 100,000 gas
+                },
+              ],
+            })
+            return txHash as string
+          }
+        }
+
         if (isBaseApp) {
           // Base App forked off the Farcaster Mini App SDK and now uses the
           // standard wagmi/viem stack (Coinbase Smart Wallet). Sending through
@@ -1473,34 +1562,13 @@ Seek the mystical tracker: ${baseUrl}`
           // provider directly; do NOT wrap in ethers.BrowserProvider (it can
           // mangle addresses or fail on iOS).
           const farcasterProvider = await sdk.wallet.getEthereumProvider()
-
-          const txHash = await farcasterProvider.request({
-            method: "eth_sendTransaction",
-            params: [{
-              from: recipientAddr,
-              to: distributionWalletAddress,
-              value: feeValueHex,
-              gas: "0x5208", // 21000
-            }],
-          })
-
-          feeTxHash = txHash as string
+          // Uses wallet_sendCalls (EIP-5792) so smart wallets return a REAL tx hash.
+          feeTxHash = await sendFeeViaProvider(farcasterProvider, recipientAddr)
         } else if (window.ethereum) {
-          // Standard browser wallet
+          // Standard browser wallet (handles both EOAs and smart wallets).
           const accounts = await window.ethereum.request({ method: "eth_requestAccounts" }) as string[]
           const fromAddr = accounts[0]
-
-          const txHash = await window.ethereum.request({
-            method: "eth_sendTransaction",
-            params: [{
-              from: fromAddr,
-              to: distributionWalletAddress,
-              value: feeValueHex,
-              gas: "0x5208", // 21000
-            }],
-          })
-
-          feeTxHash = txHash as string
+          feeTxHash = await sendFeeViaProvider(window.ethereum, fromAddr)
         } else {
           throw new Error("No wallet provider available")
         }
@@ -1508,39 +1576,43 @@ Seek the mystical tracker: ${baseUrl}`
         console.log("[v0] Fee tx hash:", feeTxHash)
         setStatus("Fee sent! Waiting for confirmation...")
 
-        // Poll for receipt via multiple RPCs (handles rate limiting)
-        const rpcUrls = [
-          "https://mainnet.base.org",
-          "https://base.llamarpc.com",
-          "https://1rpc.io/base",
-        ]
-        let feeConfirmed = false
-        for (let i = 0; i < 15; i++) {
-          const rpcUrl = rpcUrls[i % rpcUrls.length]
-          try {
-            const res = await fetch(rpcUrl, {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                jsonrpc: "2.0", id: 1,
-                method: "eth_getTransactionReceipt",
-                params: [feeTxHash],
-              }),
-            })
-            const json = await res.json()
-            if (json.result && json.result.status === "0x1") {
-              feeConfirmed = true
-              break
+        // If wallet_sendCalls already returned a mined receipt, skip the redundant
+        // client poll (public RPCs are CORS-blocked in the Farcaster web browser and
+        // would just waste ~30s). The server verifies authoritatively via Alchemy.
+        if (!feeAlreadyConfirmed) {
+          const rpcUrls = [
+            "https://mainnet.base.org",
+            "https://base.llamarpc.com",
+            "https://1rpc.io/base",
+          ]
+          let feeConfirmed = false
+          for (let i = 0; i < 15; i++) {
+            const rpcUrl = rpcUrls[i % rpcUrls.length]
+            try {
+              const res = await fetch(rpcUrl, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  jsonrpc: "2.0", id: 1,
+                  method: "eth_getTransactionReceipt",
+                  params: [feeTxHash],
+                }),
+              })
+              const json = await res.json()
+              if (json.result && json.result.status === "0x1") {
+                feeConfirmed = true
+                break
+              }
+            } catch {
+              // poll error, try next RPC
             }
-          } catch {
-            // poll error, try next RPC
+            await new Promise((r) => setTimeout(r, 2000))
           }
-          await new Promise((r) => setTimeout(r, 2000))
-        }
 
-        if (!feeConfirmed) {
-          // Even if we can't confirm locally, proceed -- the server will verify
-          console.log("[v0] Fee receipt not confirmed locally, proceeding anyway")
+          if (!feeConfirmed) {
+            // Even if we can't confirm locally, proceed -- the server will verify
+            console.log("[v0] Fee receipt not confirmed locally, proceeding anyway")
+          }
         }
       } catch (feeError: any) {
         const msg = (feeError?.message || "").toLowerCase()

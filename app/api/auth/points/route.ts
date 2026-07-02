@@ -1,5 +1,6 @@
 import { type NextRequest, NextResponse } from "next/server"
 import { walletToFid } from "@/lib/wallet-fid"
+import { internalOrigin } from "@/lib/internal-url"
 
 export async function GET(request: NextRequest) {
   try {
@@ -41,7 +42,7 @@ export async function GET(request: NextRequest) {
     // points-system always lives in this same app, so we must NOT forward to a
     // hardcoded production URL (NEXT_PUBLIC_BASE_URL) — doing so makes preview
     // deployments hit stale production code and vice-versa.
-    const baseUrl = request.nextUrl.origin
+    const baseUrl = internalOrigin(request.nextUrl)
     const pointsUrl = new URL(`${baseUrl}/api/points-system`)
     pointsUrl.searchParams.set("fid", userFid.toString())
     if (action) {
@@ -118,7 +119,7 @@ export async function POST(request: NextRequest) {
     console.log(`🎯 Processing activity: ${activityType} for FID ${userFid}`)
 
     // Forward to main points system with proper URL construction
-    const baseUrl = request.nextUrl.origin
+    const baseUrl = internalOrigin(request.nextUrl)
     const pointsUrl = `${baseUrl}/api/points-system`
 
     console.log(`[v0] Auth/points forwarding POST to: ${pointsUrl}`)
@@ -209,7 +210,7 @@ export async function PATCH(request: NextRequest) {
       console.log(`Points used: ${body.pointsUsed}, Tokens received: ${body.tokensReceived}`)
 
       // Forward to main points system
-      const baseUrl = request.nextUrl.origin
+      const baseUrl = internalOrigin(request.nextUrl)
       const pointsUrl = `${baseUrl}/api/points-system`
 
       const response = await fetch(pointsUrl, {
@@ -242,7 +243,7 @@ export async function PATCH(request: NextRequest) {
     if (body.baseAppProfile) {
       console.log(`🎯 Updating Base App profile for user ${userFid}`)
       
-      const baseUrl = request.nextUrl.origin
+      const baseUrl = internalOrigin(request.nextUrl)
       const pointsUrl = `${baseUrl}/api/points-system`
 
       const response = await fetch(pointsUrl, {

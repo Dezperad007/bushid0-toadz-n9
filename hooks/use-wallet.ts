@@ -241,15 +241,16 @@ export function useWallet(sdk: SDK | null, isFarcasterEnv = false) {
         }
       }
       
-      // If we had a stored address but couldn't verify, clear it
+      // IMPORTANT: Do NOT clear a persisted wallet just because auto-connect
+      // couldn't verify it here. In the v0 preview (and any plain browser tab)
+      // there is no injected provider, so `eth_accounts` returns nothing -- but
+      // that does NOT mean the user disconnected. Wiping it here was the regression
+      // that made "Available Points" show "---" on reload. Genuine disconnects are
+      // handled by the `disconnectWallet` button and the `accountsChanged` listener
+      // (both of which fire on a real provider event). So we simply keep the stored
+      // address and just mark hydration complete.
       if (storedAddress && mounted) {
-        setState(prev => ({
-          ...prev,
-          address: null,
-          isConnected: false,
-          chainId: null,
-          walletType: null,
-        }))
+        setState((prev) => ({ ...prev, isHydrated: true }))
       }
     }
 

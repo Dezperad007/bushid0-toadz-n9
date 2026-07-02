@@ -14,8 +14,20 @@ interface GameStats {
   highScore: number
   gamesPlayed: number
   totalPlayTime: number
+  totalPlaySeconds: number
   treasuresCollected: number
   averageScore: number
+}
+
+// Format total seconds into a compact, accurate label: 45s, 3m 12s, 1h 5m.
+function formatPlayTime(totalSeconds: number): string {
+  const s = Math.max(0, Math.floor(totalSeconds || 0))
+  if (s < 60) return `${s}s`
+  const h = Math.floor(s / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  if (h > 0) return `${h}h ${m}m`
+  const secs = s % 60
+  return `${m}m ${secs}s`
 }
 
 export default function GamePage() {
@@ -33,6 +45,7 @@ export default function GamePage() {
     highScore: 0,
     gamesPlayed: 0,
     totalPlayTime: 0,
+    totalPlaySeconds: 0,
     treasuresCollected: 0,
     averageScore: 0,
   })
@@ -47,6 +60,10 @@ export default function GamePage() {
   // Buffers a score that arrives BEFORE the user's identity (fid/wallet) is resolved,
   // so it isn't silently dropped. Flushed by an effect once identity is available.
   const pendingScoreRef = useRef<{ score: number; treasures: number } | null>(null)
+  // Tracks how many whole SECONDS of the CURRENT session we've already persisted.
+  // Playtime saves are additive in the DB, so we only ever send the *delta* since the
+  // last save -- this prevents double-counting and keeps playtime accurate.
+  const savedPlaySecondsRef = useRef(0)
 
   const fetchGameStats = useCallback(async () => {
     if (!userFid && !wallet.address) return
@@ -76,7 +93,7 @@ export default function GamePage() {
   }, [userFid, wallet.address])
 
   const updateGameStats = useCallback(
-    async (gameData: { score?: number; playTime?: number; treasures?: number; newSession?: boolean }) => {
+    async (gameData: { score?: number; playTime?: number; playSeconds?: number; treasures?: number; newSession?: boolean }) => {
       if (!userFid && !wallet.address) return
 
       try {
@@ -101,26 +118,33 @@ export default function GamePage() {
     [userFid, wallet.address, fetchGameStats],
   )
 
-  // Auto-start session when game iframe loads
+  // Auto-start session when game iframe loads. NOTE: we no longer count a game here
+  // (games_played now increments on the server when a SCORE is recorded), so the
+  // game count stays consistent with total score / avg.
   useEffect(() => {
     if (showGame && !sessionStartTime) {
       setSessionStartTime(Date.now())
       setIsPlaying(true)
       setSessionSaved(false)
-      // Count a new game session
-      updateGameStats({ newSession: true })
+      savedPlaySecondsRef.current = 0 // fresh session, nothing saved yet
     }
-  }, [showGame, sessionStartTime, updateGameStats])
+  }, [showGame, sessionStartTime])
 
-  // Auto-save playtime every 10 seconds while playing (games are short)
+  // Periodically persist playtime while playing, sending only the NEW whole seconds
+  // since the last save (additive in the DB). Every 15s keeps long sessions safe;
+  // sub-interval remainders are captured by endSession.
   useEffect(() => {
     if (!showGame || !sessionStartTime) return
 
     const interval = setInterval(() => {
-      const elapsedMinutes = Math.max(1, Math.round((Date.now() - sessionStartTime) / 60000))
-      updateGameStats({ playTime: 1 })
-      setLastSaveTime(Date.now())
-    }, 10000) // Every 10 seconds
+      const elapsedSeconds = Math.floor((Date.now() - sessionStartTime) / 1000)
+      const delta = elapsedSeconds - savedPlaySecondsRef.current
+      if (delta > 0) {
+        savedPlaySecondsRef.current = elapsedSeconds
+        updateGameStats({ playSeconds: delta })
+        setLastSaveTime(Date.now())
+      }
+    }, 15000)
 
     return () => clearInterval(interval)
   }, [showGame, sessionStartTime, updateGameStats])
@@ -129,8 +153,14 @@ export default function GamePage() {
   const endSession = useCallback(() => {
     if (!sessionStartTime || sessionSaved) return
 
-    const playTimeMinutes = Math.max(1, Math.floor((Date.now() - sessionStartTime) / 60000))
-    updateGameStats({ playTime: playTimeMinutes })
+    // Total elapsed seconds minus whatever the periodic saver already persisted ->
+    // only the remaining delta is sent (so playtime is accurate to the second).
+    const elapsedSeconds = Math.floor((Date.now() - sessionStartTime) / 1000)
+    const delta = Math.max(0, elapsedSeconds - savedPlaySecondsRef.current)
+    if (delta > 0) {
+      savedPlaySecondsRef.current = elapsedSeconds
+      updateGameStats({ playSeconds: delta })
+    }
     setSessionSaved(true)
     setIsPlaying(false)
     setShowGame(false)
@@ -142,7 +172,10 @@ export default function GamePage() {
   useEffect(() => {
     const handleVisibility = () => {
       if (document.visibilityState === "hidden" && sessionStartTime && !sessionSaved) {
-        const playTimeMinutes = Math.max(1, Math.floor((Date.now() - sessionStartTime) / 60000))
+        const elapsedSeconds = Math.floor((Date.now() - sessionStartTime) / 1000)
+        const delta = Math.max(0, elapsedSeconds - savedPlaySecondsRef.current)
+        if (delta <= 0) return
+        savedPlaySecondsRef.current = elapsedSeconds
         // Use sendBeacon for reliability during page unload
         navigator.sendBeacon(
           "/api/game-stats",
@@ -151,7 +184,7 @@ export default function GamePage() {
               fid: userFid || undefined,
               walletAddress: wallet.address || undefined,
               action: "update",
-              gameData: { playTime: playTimeMinutes },
+              gameData: { playSeconds: delta },
             })],
             { type: "application/json" }
           )
@@ -172,12 +205,10 @@ export default function GamePage() {
       const payload = event.data
       if (!payload || typeof payload !== "object") return
 
-      // The game runs in the remix.gg iframe. Log EVERY message from that origin so
-      // we can see exactly what SuperToby emits (invaluable for diagnosing capture).
+      // The game runs in the remix.gg iframe. NOTE: do not JSON.stringify/log every
+      // message here -- the game can post messages very frequently during play, and
+      // doing work on each one stalls the main thread and makes gameplay feel laggy.
       const fromGame = event.origin.includes("remix.gg")
-      if (fromGame) {
-        console.log("[v0] Message from remix.gg game:", JSON.stringify(payload).slice(0, 300))
-      }
 
       // Support both flat ({type, score}) and nested ({type, data:{score}}) shapes,
       // and a range of type names / field names the game might use.
@@ -325,7 +356,7 @@ export default function GamePage() {
           <Card className="bg-white/10 backdrop-blur-lg border-white/20">
             <CardContent className="p-2 text-center">
               <Clock className="w-5 h-5 mx-auto mb-1 text-orange-400" />
-              <p className="text-lg font-bold">{Math.round(gameStats.totalPlayTime / 60)}m</p>
+              <p className="text-lg font-bold">{formatPlayTime(gameStats.totalPlaySeconds)}</p>
               <p className="text-[10px] text-gray-300">Play Time</p>
             </CardContent>
           </Card>
@@ -340,7 +371,7 @@ export default function GamePage() {
         </div>
 
         {/* Game Embed or Placeholder Video */}
-        <Card className="bg-white/10 backdrop-blur-lg border-white/20 overflow-hidden">
+          <Card className="bg-slate-900/80 border-white/20 overflow-hidden">
           <CardContent className="p-0">
             {!showGame ? (
               <div 
@@ -397,8 +428,8 @@ export default function GamePage() {
                     height: "100%",
                     border: "none",
                   }}
-                  allow="gamepad; fullscreen"
-                  loading="lazy"
+                  allow="gamepad; autoplay"
+                  loading="eager"
                   title="SuperToby Game"
                 />
               </div>
@@ -408,38 +439,13 @@ export default function GamePage() {
 
         {/* Play Button */}
         <div className="flex flex-col gap-4">
-          {!showGame ? (
+          {!showGame && (
             <Button
               onClick={() => setShowGame(true)}
               className="w-full bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 text-white transition-all duration-200 py-6 text-lg font-bold shadow-lg"
             >
               Play SuperToby Now
             </Button>
-          ) : (
-            <div className="flex gap-3">
-              <Button
-                onClick={() => {
-                  const iframe = document.querySelector("iframe")
-                  if (iframe?.requestFullscreen) {
-                    iframe.requestFullscreen()
-                  }
-                }}
-                className="flex-1 bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 text-white transition-all duration-200 py-6 text-lg font-bold shadow-lg"
-              >
-                Play Fullscreen
-              </Button>
-              <Button
-                onClick={() => {
-                  if (document.fullscreenElement) {
-                    document.exitFullscreen()
-                  }
-                }}
-                variant="outline"
-                className="flex-1 border-white/30 text-white hover:bg-white/10 transition-all duration-200 py-6 text-lg font-bold"
-              >
-                Exit Fullscreen
-              </Button>
-            </div>
           )}
 
           <Link href="/" className="w-full">
