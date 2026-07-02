@@ -11,6 +11,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { walletToFid } from '@/lib/wallet-fid'
 import { track } from '@/lib/activity-tracker'
+import { internalOrigin } from '@/lib/internal-url'
 
 export const maxDuration = 30
 
@@ -458,9 +459,10 @@ export async function POST(req: NextRequest) {
       subscribed: true,
     })
 
-    // Get base URL for internal API calls - use the request's origin
-    const requestUrl = new URL(req.url)
-    const internalBaseUrl = `${requestUrl.protocol}//${requestUrl.host}`
+  // Get base URL for internal API calls - use the request's origin, corrected
+  // for proxied localhost (https -> http) so self-fetches don't fail with
+  // ERR_SSL_PACKET_LENGTH_TOO_LONG in the preview environment.
+  const internalBaseUrl = internalOrigin(req.url)
     console.log('[v0] Internal base URL:', internalBaseUrl)
 
     // Inject the user's wallet address into the system prompt

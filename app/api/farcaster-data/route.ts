@@ -1,4 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server"
+import { internalOrigin } from "@/lib/internal-url"
 
 // Enhanced Farcaster data fetching with proper error handling
 export async function GET(request: NextRequest) {
@@ -130,7 +131,7 @@ export async function POST(request: NextRequest) {
 
     const results = await Promise.allSettled(
       fids.map(async (fid) => {
-        const response = await fetch(`${request.nextUrl.origin}/api/farcaster-data?fid=${fid}&action=${action}`)
+        const response = await fetch(`${internalOrigin(request.nextUrl)}/api/farcaster-data?fid=${fid}&action=${action}`)
         if (response.ok) {
           return await response.json()
         }
