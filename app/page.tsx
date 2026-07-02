@@ -1483,7 +1483,10 @@ Seek the mystical tracker: ${baseUrl}`
                   version: "1.0",
                   chainId: "0x2105", // Base mainnet (8453)
                   from: fromAddr,
-                  atomicRequired: true,
+                  // NOT atomicRequired: we send a single call, so atomicity is
+                  // irrelevant -- and hosts like Base App / Farcaster mobile reject
+                  // atomicRequired with "Atomic batch execution is not supported".
+                  atomicRequired: false,
                   calls: [{ to: distributionWalletAddress, value: feeValueHex }],
                 },
               ],
