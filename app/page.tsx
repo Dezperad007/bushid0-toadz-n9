@@ -1527,10 +1527,24 @@ Seek the mystical tracker: ${baseUrl}`
               m.includes("does not exist")
             if (!unsupported) throw err
             // Fallback for plain EOA wallets without EIP-5792 support.
+            // CRITICAL: set an explicit gas limit. The fee recipient is an
+            // EIP-7702 UPGRADED smart account (it has contract code), so receiving
+            // ETH executes code and needs more than the bare 21,000 gas. Wallets
+            // like Farcaster's default a "simple transfer" to 21,000 without
+            // simulating -> the transfer REVERTS out-of-gas on-chain (verified:
+            // failed fee txs had gas=21000, status=0x0). 100k is plenty; unused
+            // gas is refunded, so this costs the user nothing extra.
             console.log("[v0] wallet_sendCalls unsupported, falling back to eth_sendTransaction")
             const txHash = await provider.request({
               method: "eth_sendTransaction",
-              params: [{ from: fromAddr, to: distributionWalletAddress, value: feeValueHex }],
+              params: [
+                {
+                  from: fromAddr,
+                  to: distributionWalletAddress,
+                  value: feeValueHex,
+                  gas: "0x186a0", // 100,000 gas
+                },
+              ],
             })
             return txHash as string
           }
