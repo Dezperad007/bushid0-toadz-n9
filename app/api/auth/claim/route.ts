@@ -1013,12 +1013,32 @@ export async function POST(request: NextRequest) {
       // Encode transfer call data
       const transferData = iface.encodeFunctionData("transfer", [recipientAddress, tokenAmountWei])
 
-      // Build and sign EIP-1559 transaction. Use generous gas headroom so the tx
-      // lands promptly and doesn't get stuck (a stuck tx = no receipt = the failure
-      // path above). Base gas is extremely cheap, so over-paying costs fractions of
-      // a cent but greatly improves reliability.
-      const MIN_PRIORITY = 1_000_000_000n // 1 gwei floor
+      // Build and sign EIP-1559 transaction with moderate gas headroom.
+      // IMPORTANT: the old 1-gwei priority floor was ~100x Base's typical priority
+      // fee and made the node reserve gasLimit x maxFeePerGas ~= 0.00018 ETH
+      // upfront -- MORE than the wallet held, so eth_sendRawTransaction rejected
+      // with "insufficient funds" and every claim failed with
+      // "Failed to distribute tokens". Base priority fees are typically
+      // 0.001-0.05 gwei; a 0.01 gwei floor still lands promptly.
+      const MIN_PRIORITY = 10_000_000n // 0.01 gwei floor (Base typical: ~0.001-0.05)
       const priorityFee = gasPrice / 2n > MIN_PRIORITY ? gasPrice / 2n : MIN_PRIORITY
+      const GAS_LIMIT = 120000n
+      const maxFeePerGas = gasPrice * 3n + priorityFee // 3x base + priority for safety
+
+      // Verify the wallet can cover the UPFRONT cost (gasLimit x maxFeePerGas),
+      // which is what the node checks at broadcast -- not just actual usage.
+      const upfrontCost = GAS_LIMIT * maxFeePerGas
+      if (ethBalance < upfrontCost) {
+        console.error(
+          `[v0] Distribution wallet cannot cover upfront gas: has ${ethersLib.formatEther(ethBalance)} ETH, ` +
+            `needs ${ethersLib.formatEther(upfrontCost)} ETH reserved (gasLimit x maxFeePerGas)`,
+        )
+        return NextResponse.json(
+          { success: false, error: "Distribution wallet needs an ETH top-up for gas. Contact the team." },
+          { status: 500 },
+        )
+      }
+
       const tx = ethersLib.Transaction.from({
         type: 2,
         chainId: 8453, // Base mainnet
@@ -1026,8 +1046,8 @@ export async function POST(request: NextRequest) {
         to: selectedToken.contractAddress,
         data: transferData,
         value: 0n,
-        gasLimit: 120000n,
-        maxFeePerGas: gasPrice * 3n + priorityFee, // 3x base + priority for safety
+        gasLimit: GAS_LIMIT,
+        maxFeePerGas,
         maxPriorityFeePerGas: priorityFee,
       })
 
