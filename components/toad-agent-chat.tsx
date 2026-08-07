@@ -392,24 +392,36 @@ export function ToadAgentChat() {
                   </div>
                 )}
 
-                {messages.map((message) => (
-                  <div
-                    key={message.id}
-                    className={`flex ${message.role === "user" ? "justify-end" : "justify-start"}`}
-                  >
-                    <div
-                      className={`max-w-[85%] rounded-2xl px-4 py-2.5 ${
-                        message.role === "user"
-                          ? "bg-emerald-600 text-white rounded-br-md"
-                          : "bg-zinc-800 text-zinc-100 rounded-bl-md"
-                      }`}
-                    >
-                      <p className="text-sm whitespace-pre-wrap leading-relaxed">
-                        {getMessageText(message)}
-                      </p>
+                {messages.map((message) => {
+                  const text = getMessageText(message)
+                  // Tool parts render as rich cards (quotes, swap confirm, etc).
+                  const toolParts = (message.parts ?? []).filter((p: any) =>
+                    typeof p?.type === "string" && p.type.startsWith("tool-"),
+                  )
+
+                  if (message.role === "user") {
+                    return (
+                      <div key={message.id} className="flex justify-end">
+                        <div className="max-w-[85%] rounded-2xl rounded-br-md bg-emerald-600 px-4 py-2.5 text-white">
+                          <p className="whitespace-pre-wrap text-sm leading-relaxed">{text}</p>
+                        </div>
+                      </div>
+                    )
+                  }
+
+                  return (
+                    <div key={message.id} className={isExpanded ? "max-w-[80%]" : "w-full"}>
+                      {text && (
+                        <div className="mb-1 inline-block max-w-full rounded-2xl rounded-bl-md bg-zinc-800 px-4 py-2.5 text-zinc-100">
+                          <p className="whitespace-pre-wrap text-sm leading-relaxed">{text}</p>
+                        </div>
+                      )}
+                      {toolParts.map((p: any, i: number) => (
+                        <ToolResult key={`${message.id}-${i}`} part={p} />
+                      ))}
                     </div>
-                  </div>
-                ))}
+                  )
+                })}
 
                 {isLoading && messages.length > 0 && messages[messages.length - 1].role === "user" && (
                   <div className="flex justify-start">

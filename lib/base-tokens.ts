@@ -116,8 +116,21 @@ export const BASE_TOKENS: Record<string, TokenMeta> = {
   rETH: { symbol: 'rETH', name: 'Rocket Pool ETH', address: '0xB6fe221Fe9EeF5aBa221c348bA20A1Bf5e73624c', decimals: 18 },
   VIRTUAL: { symbol: 'VIRTUAL', name: 'Virtuals Protocol', address: '0x0b3e328455c4059EEb9e3f84b5543F74E24e7E1b', decimals: 18 },
   MIGGLES: { symbol: 'MIGGLES', name: 'Mister Miggles', address: '0xB1a03EdA10342529bBF8EB700a06C60441fEf25d', decimals: 18 },
-  KEYCAT: { symbol: 'KEYCAT', name: 'Keyboard Cat', address: '0x9a26F5433671751C3276a065f57e5a02D2817773', decimals: 18 },
+  // Verified on-chain: ...2817973, NOT ...2817773 (that address has no code).
+  KEYCAT: { symbol: 'KEYCAT', name: 'Keyboard Cat', address: '0x9a26F5433671751C3276a065f57e5a02D2817973', decimals: 18 },
 }
+
+/**
+ * Seed universe for "trending on Base".
+ *
+ * DexScreener has no trending-by-chain endpoint, and `search?q=WETH` returns
+ * zero Base pairs (results are dominated by other chains). So we query this
+ * known set in bulk via /latest/dex/tokens/{a,b,c} and rank by real 24h volume.
+ */
+export const TRENDING_SEED_SYMBOLS = [
+  'AERO', 'BRETT', 'DEGEN', 'TOSHI', 'HIGHER', 'KEYCAT', 'MIGGLES',
+  'VIRTUAL', 'WELL', 'cbBTC', 'cbETH', 'TOBY', 'TABOSHI', 'PATIENCE',
+] as const
 
 /** Symbols pinned to the top of pickers / search results. */
 export const FAVORITE_SYMBOLS = ['ETH', 'USDC', 'TOBY', 'TABOSHI', 'PATIENCE', 'BUSHID0TOADZ7'] as const

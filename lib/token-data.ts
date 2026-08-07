@@ -9,7 +9,14 @@
 
 import { createPublicClient, http, erc20Abi, type Address } from 'viem'
 import { base } from 'viem/chains'
-import { BASE_TOKENS, FAVORITE_SYMBOLS, isAddress, getTokenByAddress, type TokenMeta } from './base-tokens'
+import {
+  BASE_TOKENS,
+  FAVORITE_SYMBOLS,
+  TRENDING_SEED_SYMBOLS,
+  isAddress,
+  getTokenByAddress,
+  type TokenMeta,
+} from './base-tokens'
 
 const DEX_BASE = 'https://api.dexscreener.com/latest/dex'
 
@@ -253,38 +260,59 @@ export async function searchTokens(query: string, limit = 8): Promise<TokenInfo[
   return results.slice(0, limit)
 }
 
-/** Trending Base tokens by 24h volume, drawn from DexScreener search seeds. */
+/**
+ * Trending Base tokens ranked by real 24h volume.
+ *
+ * NOTE: DexScreener has no trending-by-chain endpoint, and `search?q=WETH`
+ * returns ZERO Base pairs (results are dominated by other chains), which is why
+ * the earlier seed-search approach silently returned an empty list. Instead we
+ * query the known Base universe in bulk via /latest/dex/tokens/{a,b,c,...},
+ * which does return Base pairs, then rank by 24h volume.
+ */
 export async function getTrendingTokens(limit = 8): Promise<TokenInfo[]> {
-  const collected = new Map<string, { pair: DexPair; count: number }>()
-  // DexScreener has no "trending on Base" endpoint; sample the deepest quote
-  // pairs and rank what comes back by real 24h volume.
-  const seeds = ['WETH', 'USDC']
-  for (const seed of seeds) {
+  const seeds = TRENDING_SEED_SYMBOLS.map((s) => BASE_TOKENS[s]).filter(
+    (t): t is NonNullable<typeof t> => Boolean(t) && !t.isNative,
+  )
+  if (seeds.length === 0) return []
+
+  // Keep the best (highest-volume) pair per token, and count pairs per token.
+  const best = new Map<string, DexPair>()
+  const pairCounts = new Map<string, number>()
+
+  // The bulk endpoint accepts up to 30 comma-separated addresses.
+  for (let i = 0; i < seeds.length; i += 30) {
+    const batch = seeds.slice(i, i + 30)
     try {
-      const res = await fetch(`${DEX_BASE}/search?q=${seed}`, { cache: 'no-store' })
+      const res = await fetch(
+        `${DEX_BASE}/tokens/${batch.map((t) => t.address.toLowerCase()).join(',')}`,
+        { cache: 'no-store' },
+      )
       if (!res.ok) continue
       const json = await res.json()
       for (const p of basePairsFor(json?.pairs)) {
         const addr = p.baseToken?.address?.toLowerCase()
         if (!addr) continue
-        const sym = p.baseToken.symbol?.toUpperCase()
-        if (sym === 'WETH' || sym === 'USDC') continue
-        const prev = collected.get(addr)
-        if (!prev || (p.liquidity?.usd ?? 0) > (prev.pair.liquidity?.usd ?? 0)) {
-          collected.set(addr, { pair: p, count: (prev?.count ?? 0) + 1 })
-        }
+        pairCounts.set(addr, (pairCounts.get(addr) ?? 0) + 1)
+        const prev = best.get(addr)
+        if (!prev || (p.volume?.h24 ?? 0) > (prev.volume?.h24 ?? 0)) best.set(addr, p)
       }
     } catch {
-      // ignore seed failure
+      // A failed batch shouldn't kill the whole list.
     }
   }
 
-  return [...collected.values()]
-    .sort((a, b) => (b.pair.volume?.h24 ?? 0) - (a.pair.volume?.h24 ?? 0))
+  return [...best.values()]
+    .sort((a, b) => (b.volume?.h24 ?? 0) - (a.volume?.h24 ?? 0))
     .slice(0, limit)
-    .map(({ pair, count }) =>
-      buildInfo(pair, { address: pair.baseToken.address }, count, getTokenByAddress(pair.baseToken.address)),
-    )
+    .map((pair) => {
+      const addr = pair.baseToken.address
+      return buildInfo(
+        pair,
+        { address: addr },
+        pairCounts.get(addr.toLowerCase()) ?? 1,
+        getTokenByAddress(addr),
+      )
+    })
 }
 
 /** Favorites, resolved with live market data, for pickers. */
