@@ -17,8 +17,12 @@ const POPULAR_TOKENS = [
   { symbol: "DAI", name: "Dai", address: "0x50c5725949A6F0c72E6C4a641F24049A917DB0Cb", decimals: 18, logo: "https://assets.coingecko.com/coins/images/9956/small/dai-multi-collateral-mcd.png" },
   // Bushido Toadz Ecosystem
   { symbol: "TOBY", name: "Toby", address: "0xb8d98a102b0079b69ffbc760c8d857a31653e56e", decimals: 18, logo: "/toby-logo.png" },
-  { symbol: "TABOSHI", name: "Taboshi", address: "0x0c03ce270b4826ec62e7dd007f0b716068639f7b", decimals: 18, logo: "/taboshi-logo.png" },
-  { symbol: "PATIENCE", name: "Patience", address: "0xc7ed5c24f254bfde1e03c6fb1904cad5e8aaa50a", decimals: 18, logo: "/patience-logo.png" },
+  // NOTE: these two were previously WRONG. 0x0c03ce…639f7b is the TIG token,
+  // and 0xc7ed5c…aaa50a has no tradeable Base pair at all — selecting
+  // "TABOSHI" here used to buy a completely different asset. Addresses below
+  // are verified on-chain and match the claim/registry contracts.
+  { symbol: "TABOSHI", name: "Taboshi", address: "0x3a1a33cf4553db61f0db2c1e1721cd480b02789f", decimals: 18, logo: "/taboshi-logo.png" },
+  { symbol: "PATIENCE", name: "Patience", address: "0x6D96f18F00B815B2109A3766E79F6A7aD7785624", decimals: 18, logo: "/patience-logo.png" },
   // Popular Base Memecoins
   { symbol: "BRETT", name: "Brett", address: "0x532f27101965dd16442E59d40670FaF5eBB142E4", decimals: 18, logo: "https://assets.coingecko.com/coins/images/35529/small/brett.png" },
   { symbol: "DEGEN", name: "Degen", address: "0x4ed4E862860beD51a9570b96d89aF5E1B0Efefed", decimals: 18, logo: "https://assets.coingecko.com/coins/images/34515/small/degen.png" },
@@ -92,33 +96,27 @@ export function ToadAgentTrade({ walletAddress }: ToadAgentTradeProps) {
       setError(null)
       
       try {
-        // Using 0x API for quotes (free tier available)
+        // Real routed quote (KyberSwap) — the old /api/swap/quote only returned
+        // a DexScreener price *estimate* with no router calldata, so the swap
+        // could never actually execute.
         const params = new URLSearchParams({
-          sellToken: fromToken.address === "0x0000000000000000000000000000000000000000" ? "ETH" : fromToken.address,
-          buyToken: toToken.address === "0x0000000000000000000000000000000000000000" ? "ETH" : toToken.address,
-          sellAmount: (parseFloat(fromAmount) * 10 ** fromToken.decimals).toString(),
-          chainId: "8453", // Base
+          sellToken: fromToken.symbol,
+          buyToken: toToken.symbol,
+          amount: fromAmount,
         })
 
-        const response = await fetch(`/api/swap/quote?${params}`)
+        const response = await fetch(`/api/swap/route-quote?${params}`)
         const data = await response.json()
-        
-        if (data.error && !data.buyAmount) {
-          setError(data.error)
-          setToAmount("")
-          setSwapProvider(null)
-        } else if (data.buyAmount) {
-          const buyAmount = parseFloat(data.buyAmount) / 10 ** toToken.decimals
-          setToAmount(buyAmount.toFixed(6))
-          setQuote(data)
-          setSwapProvider(data.provider)
-          
-          // Show warning if it's an estimate
-          if (data.warning) {
-            console.log('[v0] Quote warning:', data.warning)
-          }
-          
 
+        if (!response.ok || data.error || !data.quote) {
+          setError(data.error || "No route found for this pair")
+          setToAmount("")
+          setQuote(null)
+          setSwapProvider(null)
+        } else {
+          setToAmount(Number(data.quote.buy.amount).toFixed(6))
+          setQuote(data.quote)
+          setSwapProvider("kyberswap")
         }
       } catch (err) {
         console.error("Quote error:", err)
@@ -148,24 +146,24 @@ export function ToadAgentTrade({ walletAddress }: ToadAgentTradeProps) {
     setError(null)
     
     try {
-      // Execute swap via API
-      const response = await fetch("/api/swap/execute", {
+      // Build the real router calldata (handles ERC-20 approval first when needed)
+      const response = await fetch("/api/swap/build", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          walletAddress,
-          quote,
-          fromToken: fromToken.address,
-          toToken: toToken.address,
-          fromAmount,
+          wallet: walletAddress,
+          routeSummary: quote.routeSummary,
+          sellToken: fromToken.symbol,
+          buyToken: toToken.symbol,
+          amount: fromAmount,
         }),
       })
-      
+
       const data = await response.json()
-      
-      if (data.error) {
-        setError(data.error)
-      } else if (data.txData) {
+
+      if (!response.ok || data.error) {
+        setError(data.error || "Could not build this swap")
+      } else if (Array.isArray(data.txs) && data.txs.length > 0) {
         // Send transaction via wallet
         let provider
         if (sdk?.wallet?.getEthereumProvider) {
@@ -173,21 +171,23 @@ export function ToadAgentTrade({ walletAddress }: ToadAgentTradeProps) {
         } else if (typeof window !== "undefined" && (window as any).ethereum) {
           provider = (window as any).ethereum
         }
-        
+
         if (provider) {
-          const txHash = await provider.request({
-            method: "eth_sendTransaction",
-            params: [{
-              from: walletAddress,
-              to: data.txData.to,
-              data: data.txData.data,
-              value: data.txData.value || "0x0",
-              gas: data.txData.gas,
-              maxFeePerGas: data.txData.maxFeePerGas,
-              maxPriorityFeePerGas: data.txData.maxPriorityFeePerGas,
-            }],
-          })
-          
+          // Approval (if present) must land before the swap
+          let txHash: string = ""
+          for (const tx of data.txs) {
+            txHash = await provider.request({
+              method: "eth_sendTransaction",
+              params: [{
+                from: walletAddress,
+                to: tx.to,
+                data: tx.data,
+                value: tx.value ?? "0x0",
+              }],
+            })
+            console.log("[v0] Sent", tx.kind ?? "tx", txHash)
+          }
+
           console.log('[v0] Transaction submitted:', txHash)
           setTxHash(txHash)
           setTxStatus('pending')

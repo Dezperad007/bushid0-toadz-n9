@@ -5,16 +5,18 @@ import { useChat } from "@ai-sdk/react"
 import { DefaultChatTransport } from "ai"
 import { useAccount } from "wagmi"
 import { Button } from "@/components/ui/button"
-import { X, Send, Bot, Sparkles, MessageCircle, ArrowLeftRight, Zap } from "lucide-react"
+import { X, Send, Bot, Sparkles, MessageCircle, ArrowLeftRight, Zap, Maximize2, Minimize2 } from "lucide-react"
 import { ToadAgentPaywall } from "./toad-agent-paywall"
 import { ToadAgentTrade } from "./toad-agent-trade"
 import { ToadAgentArmySwap } from "./toad-agent-army-swap"
+import { ToolResult } from "./agent/tool-result"
 import { useFarcasterSDK } from "@/hooks/use-farcaster-sdk"
 
 type TabType = "chat" | "trade" | "army"
 
 export function ToadAgentChat() {
   const [isOpen, setIsOpen] = useState(false)
+  const [isExpanded, setIsExpanded] = useState(false)
   const [activeTab, setActiveTab] = useState<TabType>("chat")
   const [input, setInput] = useState("")
   const [hasSubscription, setHasSubscription] = useState(false)
@@ -253,13 +255,19 @@ export function ToadAgentChat() {
 
       {/* Chat Panel */}
       <div
-        className={`fixed bottom-24 left-6 z-50 w-[360px] max-w-[calc(100vw-24px)] transition-all duration-300 ${
+        className={`fixed bottom-24 left-6 z-50 max-w-[calc(100vw-24px)] transition-all duration-300 ${
+          isExpanded ? "w-[min(760px,calc(100vw-24px))]" : "w-[360px]"
+        } ${
           isOpen
             ? "opacity-100 translate-y-0 pointer-events-auto"
             : "opacity-0 translate-y-4 pointer-events-none"
         }`}
       >
-        <div className="bg-zinc-900 border border-zinc-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col h-[500px] max-h-[70vh]">
+        <div
+          className={`bg-zinc-900 border border-zinc-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col transition-all duration-300 ${
+            isExpanded ? "h-[min(820px,calc(100vh-140px))]" : "h-[500px] max-h-[70vh]"
+          }`}
+        >
           {/* Header */}
           <div className="bg-gradient-to-r from-emerald-900/50 to-green-900/50 border-b border-zinc-800 px-4 py-3">
             <div className="flex items-center gap-3">
@@ -283,7 +291,16 @@ export function ToadAgentChat() {
                 </div>
               </div>
               <button
+                onClick={() => setIsExpanded((v) => !v)}
+                aria-label={isExpanded ? "Shrink the pond" : "Expand the pond"}
+                title={isExpanded ? "Shrink" : "Expand"}
+                className="hidden text-zinc-500 transition-colors hover:text-emerald-300 sm:block p-1"
+              >
+                {isExpanded ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+              </button>
+              <button
                 onClick={() => setIsOpen(false)}
+                aria-label="Close the toad agent"
                 className="text-zinc-500 hover:text-white transition-colors p-1"
               >
                 <X className="w-5 h-5" />
@@ -392,24 +409,36 @@ export function ToadAgentChat() {
                   </div>
                 )}
 
-                {messages.map((message) => (
-                  <div
-                    key={message.id}
-                    className={`flex ${message.role === "user" ? "justify-end" : "justify-start"}`}
-                  >
-                    <div
-                      className={`max-w-[85%] rounded-2xl px-4 py-2.5 ${
-                        message.role === "user"
-                          ? "bg-emerald-600 text-white rounded-br-md"
-                          : "bg-zinc-800 text-zinc-100 rounded-bl-md"
-                      }`}
-                    >
-                      <p className="text-sm whitespace-pre-wrap leading-relaxed">
-                        {getMessageText(message)}
-                      </p>
+                {messages.map((message) => {
+                  const text = getMessageText(message)
+                  // Tool parts render as rich cards (quotes, swap confirm, etc).
+                  const toolParts = (message.parts ?? []).filter((p: any) =>
+                    typeof p?.type === "string" && p.type.startsWith("tool-"),
+                  )
+
+                  if (message.role === "user") {
+                    return (
+                      <div key={message.id} className="flex justify-end">
+                        <div className="max-w-[85%] rounded-2xl rounded-br-md bg-emerald-600 px-4 py-2.5 text-white">
+                          <p className="whitespace-pre-wrap text-sm leading-relaxed">{text}</p>
+                        </div>
+                      </div>
+                    )
+                  }
+
+                  return (
+                    <div key={message.id} className={isExpanded ? "max-w-[80%]" : "w-full"}>
+                      {text && (
+                        <div className="mb-1 inline-block max-w-full rounded-2xl rounded-bl-md bg-zinc-800 px-4 py-2.5 text-zinc-100">
+                          <p className="whitespace-pre-wrap text-sm leading-relaxed">{text}</p>
+                        </div>
+                      )}
+                      {toolParts.map((p: any, i: number) => (
+                        <ToolResult key={`${message.id}-${i}`} part={p} />
+                      ))}
                     </div>
-                  </div>
-                ))}
+                  )
+                })}
 
                 {isLoading && messages.length > 0 && messages[messages.length - 1].role === "user" && (
                   <div className="flex justify-start">

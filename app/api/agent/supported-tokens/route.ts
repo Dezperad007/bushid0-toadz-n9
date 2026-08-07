@@ -26,14 +26,16 @@ export const SUPPORTED_TOKENS = {
   TABOSHI: {
     symbol: 'TABOSHI',
     name: 'Taboshi',
-    address: '0x0c03ce270b4826ec62e7dd007f0b716068639f7b',
+    // Verified on-chain; 0x0c03ce…639f7b (previous value) is actually TIG.
+    address: '0x3a1a33cf4553db61f0db2c1e1721cd480b02789f',
     decimals: 18,
     chain: 'base',
   },
   PATIENCE: {
     symbol: 'PATIENCE',
     name: 'Patience',
-    address: '0xc7ed5c24f254bfde1e03c6fb1904cad5e8aaa50a',
+    // Verified on-chain; 0xc7ed5c…aaa50a (previous value) has no contract code.
+    address: '0x6D96f18F00B815B2109A3766E79F6A7aD7785624',
     decimals: 18,
     chain: 'base',
   },
