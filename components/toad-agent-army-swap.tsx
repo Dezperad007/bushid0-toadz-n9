@@ -122,52 +122,49 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
         const token = selectedTokens[i]
         setTxStatus(`Swapping ${token.symbol} (${i + 1}/${selectedTokens.length})...`)
 
-        // Get swap quote and transaction data
-        const response = await fetch("/api/swap/execute", {
+        // Build real router calldata. The previous implementation called
+        // /api/swap/execute, which hit the sunset 0x v1 endpoint (now 404) with
+        // an API key that was never configured — so every swap here failed.
+        const response = await fetch("/api/swap/build", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            walletAddress,
-            fromToken: token.address,
-            toToken: outputToken === "USDC" 
+            wallet: walletAddress,
+            sellToken: token.address,
+            buyToken: outputToken === "USDC"
               ? "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
-              : "0x0000000000000000000000000000000000000000",
-            fromAmount: token.balance,
-            fromDecimals: token.decimals,
+              : "ETH",
+            amount: token.balance,
           }),
         })
 
         const data = await response.json()
 
-        if (data.error) {
+        if (!response.ok || data.error) {
           console.error(`Swap error for ${token.symbol}:`, data.error)
           continue // Skip failed tokens
         }
 
-        if (data.txData) {
+        if (Array.isArray(data.txs) && data.txs.length > 0) {
           try {
-            // First approve if needed
-            if (data.approvalTx) {
-              setTxStatus(`Approving ${token.symbol}...`)
+            // data.txs is ordered: approval (when needed) then the swap
+            for (const tx of data.txs) {
+              if (tx.kind === "approve") {
+                setTxStatus(`Approving ${token.symbol}...`)
+              }
               await provider.request({
                 method: "eth_sendTransaction",
-                params: [data.approvalTx],
+                params: [{
+                  from: walletAddress,
+                  to: tx.to,
+                  data: tx.data,
+                  value: tx.value ?? "0x0",
+                }],
               })
-              // Wait a bit for approval to confirm
-              await new Promise(r => setTimeout(r, 2000))
+              if (tx.kind === "approve") {
+                await new Promise(r => setTimeout(r, 2000))
+              }
             }
-
-            // Execute swap
-            await provider.request({
-              method: "eth_sendTransaction",
-              params: [{
-                from: walletAddress,
-                to: data.txData.to,
-                data: data.txData.data,
-                value: data.txData.value || "0x0",
-                gas: data.txData.gas,
-              }],
-            })
           } catch (txErr: any) {
             console.error(`Tx error for ${token.symbol}:`, txErr.message)
             // Continue with next token
