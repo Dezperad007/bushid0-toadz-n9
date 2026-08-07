@@ -91,7 +91,21 @@ export function useFarcasterSdk() {
       // Warpcast/Farcaster and the Base App by detecting the host channel.
       const ua = typeof navigator !== "undefined" ? navigator.userAgent.toLowerCase() : ""
 
-      {
+      // Skip Mini App detection entirely when we are STRUCTURALLY incapable of
+      // being in a Mini App host, so a plain browser tab doesn't pay for the SDK
+      // import + host handshake before rendering.
+      //
+      // This is deliberately the SAME condition the SDK itself uses internally
+      // (see isInMiniApp in @farcaster/miniapp-sdk/src/sdk.ts: `if
+      // (!window.ReactNativeWebView && window === window.parent) return false`),
+      // so it cannot disagree with the SDK. That matters because an EARLIER
+      // user-agent-based shortcut here DID break the Base App -- native Base App
+      // runs in a webview and its UA omits "base". A webview sets
+      // ReactNativeWebView and Farcaster web runs in an iframe, so both real
+      // hosts still fall through to full detection below.
+      const cannotBeMiniApp = !(window as any).ReactNativeWebView && window === window.parent
+
+      if (!cannotBeMiniApp) {
         try {
           const sdkModule = await Promise.race([
             import("@farcaster/miniapp-sdk").catch(() => import("@farcaster/frame-sdk")),
@@ -101,7 +115,12 @@ export function useFarcasterSdk() {
 
           let isMiniApp = false
           if (realSdk && typeof realSdk.isInMiniApp === "function") {
-            // isInMiniApp() must be called with NO arguments.
+            // NOTE: isInMiniApp(timeoutMs = 1000) applies its OWN 1s timeout, so it
+            // always settles well before the 3s guard below -- the guard is just a
+            // belt-and-braces net if a future SDK version changes that default.
+            // Do NOT lower this below the SDK's default: misjudging a real host
+            // would send Farcaster users down the non-Mini-App path and break
+            // claims, which costs far more than saving a few hundred ms here.
             isMiniApp = await Promise.race([
               realSdk.isInMiniApp(),
               new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 3000)),
@@ -369,9 +388,11 @@ export function useFarcasterSdk() {
   }, [detectEnvironment])
 
   useEffect(() => {
-    // Shorter delay to prevent splash screen hanging
-    const timer = setTimeout(initializeSDK, 500)
-    return () => clearTimeout(timer)
+    // Start immediately. The whole page is gated behind `isLoading`, so any delay
+    // here is spinner time for EVERY host. This used to wait 500ms "to prevent
+    // splash screen hanging", but hanging is already prevented by the timeouts
+    // around each SDK call below -- the delay only ever added latency.
+    initializeSDK()
   }, [initializeSDK])
 
   return sdkState
