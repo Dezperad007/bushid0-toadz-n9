@@ -1,5 +1,14 @@
 import { type NextRequest, NextResponse } from "next/server"
 
+/**
+ * DEPRECATED — do not use for swaps.
+ *
+ * This route only returns a DexScreener *price estimate*; it never returns
+ * router calldata, so a quote from here cannot be executed. All swap UI now
+ * uses /api/swap/route-quote (KyberSwap) for pricing and /api/swap/build for
+ * transactions. Kept only so any external caller keeps getting a price.
+ */
+
 // Extended token address mappings for Base (popular tokens)
 const TOKEN_ADDRESSES: Record<string, string> = {
   // Native & Wrapped
@@ -11,8 +20,10 @@ const TOKEN_ADDRESSES: Record<string, string> = {
   DAI: "0x50c5725949A6F0c72E6C4a641F24049A917DB0Cb",
   // Bushido Toadz Ecosystem
   TOBY: "0xb8d98a102b0079b69ffbc760c8d857a31653e56e",
-  TABOSHI: "0x0c03ce270b4826ec62e7dd007f0b716068639f7b",
-  PATIENCE: "0xc7ed5c24f254bfde1e03c6fb1904cad5e8aaa50a",
+  // Verified on-chain. Previous values were wrong: ...639f7b is the TIG token
+  // and ...aaa50a has no contract code.
+  TABOSHI: "0x3a1a33cf4553db61f0db2c1e1721cd480b02789f",
+  PATIENCE: "0x6D96f18F00B815B2109A3766E79F6A7aD7785624",
   // Popular Base Tokens
   BRETT: "0x532f27101965dd16442E59d40670FaF5eBB142E4",
   DEGEN: "0x4ed4E862860beD51a9570b96d89aF5E1B0Efefed",

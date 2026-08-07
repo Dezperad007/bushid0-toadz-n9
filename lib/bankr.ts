@@ -260,8 +260,8 @@ export function shouldUseBankr(
   // Check if it's a small token (like TOBY)
   const isSmallToken = [
     "0xb8d98a102b0079b69ffbc760c8d857a31653e56e", // TOBY
-    "0x0c03ce270b4826ec62e7dd007f0b716068639f7b", // TABOSHI
-    "0xc7ed5c24f254bfde1e03c6fb1904cad5e8aaa50a", // PATIENCE
+    "0x3a1a33cf4553db61f0db2c1e1721cd480b02789f", // TABOSHI (verified on-chain)
+    "0x6d96f18f00b815b2109a3766e79f6a7ad7785624", // PATIENCE (verified on-chain)
   ].includes(fromToken.toLowerCase() || toToken.toLowerCase())
 
   // Check if amount is small (gas sponsorship more valuable)

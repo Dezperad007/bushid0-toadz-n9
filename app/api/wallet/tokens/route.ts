@@ -12,8 +12,11 @@ const KNOWN_PRICES: Record<string, number> = {
 const BASE_TOKENS = [
   // Bushido Toadz Ecosystem
   { address: '0xb8d98a102b0079b69ffbc760c8d857a31653e56e', symbol: 'TOBY', name: 'Toby', decimals: 18, logo: '/toby-logo.png' },
-  { address: '0x0c03ce270b4826ec62e7dd007f0b716068639f7b', symbol: 'TABOSHI', name: 'Taboshi', decimals: 18, logo: '/taboshi-logo.png' },
-  { address: '0xc7ed5c24f254bfde1e03c6fb1904cad5e8aaa50a', symbol: 'PATIENCE', name: 'Patience', decimals: 18, logo: '/patience-logo.png' },
+  // Verified on-chain. The previous values were wrong: 0x0c03ce…639f7b is the
+  // TIG token (unrelated project) and 0xc7ed5c…aaa50a has no code at all, so
+  // balances here were reported under the wrong names.
+  { address: '0x3a1a33cf4553db61f0db2c1e1721cd480b02789f', symbol: 'TABOSHI', name: 'Taboshi', decimals: 18, logo: '/taboshi-logo.png' },
+  { address: '0x6D96f18F00B815B2109A3766E79F6A7aD7785624', symbol: 'PATIENCE', name: 'Patience', decimals: 18, logo: '/patience-logo.png' },
   // Stablecoins
   { address: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913', symbol: 'USDC', name: 'USD Coin', decimals: 6, logo: 'https://assets.coingecko.com/coins/images/6319/small/usdc.png' },
   { address: '0xd9aAEc86B65D86f6A7B5B1b0c42FFA531710b6CA', symbol: 'USDbC', name: 'USD Base Coin', decimals: 6, logo: 'https://assets.coingecko.com/coins/images/6319/small/usdc.png' },
