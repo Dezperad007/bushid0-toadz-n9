@@ -16,6 +16,8 @@ import { XHandleLink } from "@/components/x-handle-link"
 import { getTimeUntilSundayReset } from "@/lib/weekly-reset"
 import { ethers } from "ethers" // Import ethers
 import { NotificationShareModal } from "@/components/notification-share-modal"
+import { TokenClaimReveal } from "@/components/token-claim-reveal"
+import { getTokenVisual, formatTokenAmount, formatUsd } from "@/lib/token-visuals"
 
 interface HolderCounts {
   tobyHolders: string | number
@@ -1225,23 +1227,32 @@ Seek the mystical tracker: ${baseUrl}`
 
     try {
       const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || "https://toadtracker.vercel.app"
-      const shareText = `The elemental dice have spoken. I claimed ${claimedLoot.tokens.toFixed(2)} ${claimedLoot.tokenInfo.name} from the sacred Bushido Toad Tracker. The elements await you.\n\n${baseUrl}`
+
+      // Embed the animated per-token reveal page. It carries OG + fc:frame meta,
+      // so the cast preview shows this token's artwork card with the amount and
+      // USD value, and opening it plays the same animation the claimer saw.
+      const visual = getTokenVisual(claimedLoot.tokenInfo.symbol)
+      const amount = Number(claimedLoot.tokens) || 0
+      const usd = Number(claimedLoot.estimatedValueUSD) || 0
+      const shareUrl = `${baseUrl}/share/claim?symbol=${encodeURIComponent(visual.symbol)}&amount=${amount}&usd=${usd}`
+
+      const shareText = `The elemental dice have spoken. I claimed ${formatTokenAmount(amount)} ${visual.displayName} (${formatUsd(usd)}) from the sacred Bushido Toad Tracker. The elements await you.`
 
       // Compose cast if in Farcaster environment
       if (sdk?.actions?.composeCast && isFarcasterEnvironment) {
         try {
           await sdk.actions.composeCast({
             text: shareText,
-            embeds: [`${baseUrl}`],
+            embeds: [shareUrl],
           })
         } catch {
           // Fallback to clipboard
-          await navigator.clipboard.writeText(shareText)
+          await navigator.clipboard.writeText(`${shareText}\n\n${shareUrl}`)
         }
       } else if (typeof navigator !== "undefined" && navigator.share) {
-        await navigator.share({ title: "Elemental Claim", text: shareText, url: baseUrl })
+        await navigator.share({ title: "Elemental Claim", text: shareText, url: shareUrl })
       } else {
-        await navigator.clipboard.writeText(shareText)
+        await navigator.clipboard.writeText(`${shareText}\n\n${shareUrl}`)
       }
 
       // Award points via API
@@ -2645,19 +2656,20 @@ Seek the mystical tracker: ${baseUrl}`
   {/* Enhanced Claim Success Modal - Multi-token with Live indicator, NO COUNTDOWN */}
   {showLootModal && claimedLoot && (
               <div className="fixed inset-0 bg-black bg-opacity-75 flex items-center justify-center z-50 p-4">
-                <div className="bg-[#001F3F] border-2 border-green-500 rounded-lg p-6 max-w-sm w-full text-center">
-                  <h3 className="text-lg font-bold mb-4 text-green-400">🎉 Elemental Claim Successful!</h3>
-                  <div className="space-y-2 text-sm mb-4">
-                    <div className="text-3xl mb-2">{claimedLoot.tokenInfo.emoji}</div>
-                    <p>
-                      Claimed{" "}
-                      <strong>
-                        {claimedLoot.tokens.toFixed(6)} {claimedLoot.tokenInfo.name}
-                      </strong>
-                    </p>
-                    <p>
-                      Value: <strong>~${claimedLoot.estimatedValueUSD.toFixed(6)}</strong>
-                    </p>
+                <div
+                  className="bg-[#001F3F] border-2 rounded-lg p-6 max-w-sm w-full text-center"
+                  style={{ borderColor: getTokenVisual(claimedLoot.tokenInfo.symbol).accent }}
+                >
+                  <h3 className="text-lg font-bold mb-2 text-green-400">Elemental Claim Successful!</h3>
+
+                  {/* Per-token animated reveal (artwork, motion, amount + USD) */}
+                  <TokenClaimReveal
+                    symbol={claimedLoot.tokenInfo.symbol}
+                    amount={claimedLoot.tokens}
+                    usdValue={claimedLoot.estimatedValueUSD}
+                  />
+
+                  <div className="space-y-2 text-sm mb-4 mt-4">
                     {claimedLoot.recipientAddress && (
                       <p>
                         Sent to: <span className="font-mono text-xs">{claimedLoot.recipientAddress.slice(0, 10)}...</span>

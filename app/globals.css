@@ -230,6 +230,170 @@ iframe[src*="vercel.com/badge"] {
   z-index: -9999 !important;
 }
 
+/* ==========================================================================
+   Claim reveal animations - one signature motion per token
+   ========================================================================== */
+
+/* Shared: the artwork lands from above with an overshoot, then its
+   token-specific idle motion takes over (see .reveal-* classes below). */
+@keyframes reveal-drop {
+  0% {
+    opacity: 0;
+    transform: translateY(-60px) scale(0.4);
+  }
+  60% {
+    opacity: 1;
+    transform: translateY(6px) scale(1.12);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* TOBY - a springy hop with a squish on landing. */
+@keyframes reveal-hop {
+  0%,
+  100% {
+    transform: translateY(0) scaleY(1) scaleX(1);
+  }
+  20% {
+    transform: translateY(0) scaleY(0.86) scaleX(1.12);
+  }
+  50% {
+    transform: translateY(-22px) scaleY(1.08) scaleX(0.94);
+  }
+  80% {
+    transform: translateY(0) scaleY(0.92) scaleX(1.06);
+  }
+}
+
+/* TABOSHI - a leaf drifting on a breeze. */
+@keyframes reveal-sway {
+  0%,
+  100% {
+    transform: rotate(-7deg) translateX(-5px) translateY(0);
+  }
+  50% {
+    transform: rotate(7deg) translateX(5px) translateY(-9px);
+  }
+}
+
+/* PATIENCE - the impossible triangle turning slowly in space. */
+@keyframes reveal-rotate {
+  0% {
+    transform: rotate(0deg) scale(1);
+  }
+  50% {
+    transform: rotate(180deg) scale(1.06);
+  }
+  100% {
+    transform: rotate(360deg) scale(1);
+  }
+}
+
+/* BUSHID0TOADZ - the sigil rising and breathing. */
+@keyframes reveal-ascend {
+  0%,
+  100% {
+    transform: translateY(0) scale(1);
+  }
+  50% {
+    transform: translateY(-14px) scale(1.05);
+  }
+}
+
+.reveal-hop {
+  animation: reveal-hop 1.5s cubic-bezier(0.34, 1.56, 0.64, 1) infinite;
+}
+.reveal-sway {
+  animation: reveal-sway 3.4s ease-in-out infinite;
+}
+.reveal-rotate {
+  animation: reveal-rotate 7s linear infinite;
+}
+.reveal-ascend {
+  animation: reveal-ascend 2.8s ease-in-out infinite;
+}
+
+/* Expanding rings that pulse outward from the artwork on reveal. */
+@keyframes reveal-ring {
+  0% {
+    opacity: 0.75;
+    transform: scale(0.5);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(2.1);
+  }
+}
+.reveal-ring {
+  animation: reveal-ring 2.2s ease-out infinite;
+}
+
+/* Particles burst outward using per-particle --tx/--ty custom properties. */
+@keyframes reveal-particle {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0) scale(0.3) rotate(0deg);
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--tx), var(--ty)) scale(1.05) rotate(180deg);
+  }
+}
+.reveal-particle {
+  animation: reveal-particle 2.4s ease-out infinite;
+}
+
+/* Rotating conic shimmer behind the artwork. */
+@keyframes reveal-shimmer {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+.reveal-shimmer {
+  animation: reveal-shimmer 9s linear infinite;
+}
+
+/* Amount/value text sliding up after the artwork lands. */
+@keyframes reveal-rise {
+  0% {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.reveal-rise {
+  animation: reveal-rise 0.55s ease-out both;
+}
+
+.reveal-drop {
+  animation: reveal-drop 0.75s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+/* Respect reduced-motion: keep the reveal readable, drop the looping motion. */
+@media (prefers-reduced-motion: reduce) {
+  .reveal-hop,
+  .reveal-sway,
+  .reveal-rotate,
+  .reveal-ascend,
+  .reveal-ring,
+  .reveal-particle,
+  .reveal-shimmer {
+    animation: none !important;
+  }
+}
+
 /* Fixed CSS syntax - removed broken :contains() selectors that were causing build errors */
 /* Hide any div or button with "Built with" or "v0" text in bottom right corner */
 div[style*="position: fixed"][style*="bottom"],
