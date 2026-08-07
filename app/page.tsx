@@ -1549,6 +1549,7 @@ Seek the mystical tracker: ${baseUrl}`
             const id = typeof sendCallsResult === "string" ? sendCallsResult : sendCallsResult?.id
             if (!id) throw new Error("wallet_sendCalls returned no id")
             callsId = id
+            console.log("[v0] wallet_sendCalls accepted, id:", id, "-> polling for tx hash")
           } catch (err: any) {
             if (isUserRejection(err)) throw err
             // Anything else means the batch was never accepted, so falling back is
@@ -1588,6 +1589,21 @@ Seek the mystical tracker: ${baseUrl}`
           throw new Error("Fee confirmation timed out. Please try again.")
         }
 
+        // TEMP DIAGNOSTICS (claim fee) -- remove once the Farcaster web claim is
+        // confirmed working. Shows which of the three provider branches runs.
+        console.log("[v0] claim-fee host state:", {
+          isBaseApp,
+          isMiniAppEnvironment,
+          isFarcasterEnvironment,
+          isCoinbaseEnvironment,
+          hasSdkWallet: !!sdk?.wallet,
+          hasWindowEthereum: typeof window !== "undefined" && !!window.ethereum,
+          inIframe: typeof window !== "undefined" && window.parent !== window,
+          isReactNativeWebView: typeof window !== "undefined" && !!(window as any).ReactNativeWebView,
+          recipientAddr,
+          feeValueWei: String(feeValueWei),
+        })
+
         if (isBaseApp) {
           // Base App forked off the Farcaster Mini App SDK and now uses the
           // standard wagmi/viem stack (Coinbase Smart Wallet). Sending through
@@ -1611,9 +1627,11 @@ Seek the mystical tracker: ${baseUrl}`
               method: "eth_requestAccounts",
             })) as string[]
             if (fcAccounts?.[0]) farcasterFrom = fcAccounts[0]
-          } catch {
+          } catch (e: any) {
             // Host refused account enumeration -- fall back to recipientAddr.
+            console.log("[v0] eth_requestAccounts failed on Farcaster provider:", e?.code, e?.message)
           }
+          console.log("[v0] branch=farcaster-sdk from:", farcasterFrom, "recipient:", recipientAddr)
           if (!farcasterFrom) {
             // Sending with a null `from` fails deep inside the provider as an
             // opaque RPC error, so surface something actionable instead.
@@ -1625,6 +1643,7 @@ Seek the mystical tracker: ${baseUrl}`
           // Standard browser wallet (handles both EOAs and smart wallets).
           const accounts = await window.ethereum.request({ method: "eth_requestAccounts" }) as string[]
           const fromAddr = accounts[0]
+          console.log("[v0] branch=window.ethereum from:", fromAddr)
           feeTxHash = await sendFeeViaProvider(window.ethereum, fromAddr)
         } else {
           throw new Error("No wallet provider available")
@@ -1923,20 +1942,25 @@ Seek the mystical tracker: ${baseUrl}`
                 <p className="text-xs text-blue-200 mb-2">For the best experience, open in an app</p>
                 <div className="flex gap-2 justify-center">
                   <a
-                    href={
-                      typeof navigator !== "undefined" && /android/i.test(navigator.userAgent)
-                        ? // Android: the go.cb-w.com universal link reliably opens the
-                          // Base/Coinbase app's dapp browser (intent:// with a package
-                          // name does not). Falls back to the web if the app is absent.
-                          "https://go.cb-w.com/dapp?cb_url=https%3A%2F%2Ftoadtracker.vercel.app"
-                        : "cbwallet://dapp?url=https://toadtracker.vercel.app"
-                    }
+                    // Use the go.cb-w.com UNIVERSAL link on every platform. iOS
+                    // previously got the raw `cbwallet://dapp?url=` custom scheme,
+                    // which fails SILENTLY (nothing happens) whenever the scheme
+                    // isn't registered -- that's the "doesn't open our app" report.
+                    // The universal link opens the Base App's in-app browser when
+                    // installed and otherwise falls back to its App Store page
+                    // (verified: it resolves to the Base App listing).
+                    // NOTE: Base App has no documented deeplink for launching an
+                    // arbitrary app, so this is the reliable mechanism; in-app
+                    // DISCOVERY additionally requires registering on Base.dev.
+                    href="https://go.cb-w.com/dapp?cb_url=https%3A%2F%2Ftoadtracker.vercel.app"
                     className="inline-block px-4 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-md transition-colors"
                   >
                     Open in Base App
                   </a>
                   <a
-                    href="https://warpcast.com/~/frames/launch?domain=toadtracker.vercel.app"
+                    // farcaster.xyz is the current domain; warpcast.com only 301s
+                    // here, so link directly and skip the redirect hop.
+                    href="https://farcaster.xyz/~/frames/launch?domain=toadtracker.vercel.app"
                     className="inline-block px-4 py-1.5 bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold rounded-md transition-colors"
                   >
                     Open in Farcaster
