@@ -1486,6 +1486,49 @@ Seek the mystical tracker: ${baseUrl}`
           fromAddr: string,
         ): Promise<string> => {
           const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+          // A user rejection must NEVER trigger a fallback -- re-prompting would
+          // nag the user to pay a fee they just declined.
+          const isUserRejection = (err: any) => {
+            const m = (err?.message || "").toLowerCase()
+            return (
+              err?.code === 4001 ||
+              m.includes("user rejected") ||
+              m.includes("user denied") ||
+              m.includes("rejected the request") ||
+              m.includes("cancelled") ||
+              m.includes("canceled")
+            )
+          }
+
+          // Fallback for wallets without EIP-5792 support.
+          // CRITICAL: set an explicit gas limit. The fee recipient is an
+          // EIP-7702 UPGRADED smart account (it has contract code), so receiving
+          // ETH executes code and needs more than the bare 21,000 gas. Wallets
+          // like Farcaster's default a "simple transfer" to 21,000 without
+          // simulating -> the transfer REVERTS out-of-gas on-chain (verified:
+          // failed fee txs had gas=21000, status=0x0). 100k is plenty; unused
+          // gas is refunded, so this costs the user nothing extra.
+          const sendViaLegacyTx = async (): Promise<string> => {
+            const txHash = await provider.request({
+              method: "eth_sendTransaction",
+              params: [
+                {
+                  from: fromAddr,
+                  to: distributionWalletAddress,
+                  value: feeValueHex,
+                  gas: "0x186a0", // 100,000 gas
+                },
+              ],
+            })
+            return txHash as string
+          }
+
+          // --- Phase 1: submit via EIP-5792 ---------------------------------
+          // ONLY a failure of the submit call itself is safe to retry with
+          // eth_sendTransaction. Once wallet_sendCalls returns an id the fee may
+          // already be in flight, so any later failure must never re-send.
+          let callsId: string | undefined
           try {
             const sendCallsResult = await provider.request({
               method: "wallet_sendCalls",
@@ -1503,65 +1546,46 @@ Seek the mystical tracker: ${baseUrl}`
               ],
             })
             // Result may be a string id (older) or { id } (newer spec).
-            const callsId =
-              typeof sendCallsResult === "string" ? sendCallsResult : sendCallsResult?.id
-            if (!callsId) throw new Error("wallet_sendCalls returned no id")
-
-            // Poll for the real transaction hash (up to ~60s).
-            for (let i = 0; i < 30; i++) {
-              await sleep(2000)
-              let statusRes: any
-              try {
-                statusRes = await provider.request({
-                  method: "wallet_getCallsStatus",
-                  params: [callsId],
-                })
-              } catch {
-                continue
-              }
-              const receipts = statusRes?.receipts
-              if (receipts && receipts.length > 0 && receipts[0]?.transactionHash) {
-                // A receipt with a real tx hash exists -> the batch landed on-chain,
-                // so no need for the (CORS-prone) client-side receipt poll below.
-                feeAlreadyConfirmed = true
-                return receipts[0].transactionHash as string
-              }
-            }
-            throw new Error("Fee confirmation timed out. Please try again.")
+            const id = typeof sendCallsResult === "string" ? sendCallsResult : sendCallsResult?.id
+            if (!id) throw new Error("wallet_sendCalls returned no id")
+            callsId = id
           } catch (err: any) {
-            const m = (err?.message || "").toLowerCase()
-            const code = err?.code
-            const unsupported =
-              code === 4200 ||
-              code === -32601 ||
-              code === -32602 ||
-              m.includes("unsupported") ||
-              m.includes("not support") ||
-              m.includes("method not found") ||
-              m.includes("does not exist")
-            if (!unsupported) throw err
-            // Fallback for plain EOA wallets without EIP-5792 support.
-            // CRITICAL: set an explicit gas limit. The fee recipient is an
-            // EIP-7702 UPGRADED smart account (it has contract code), so receiving
-            // ETH executes code and needs more than the bare 21,000 gas. Wallets
-            // like Farcaster's default a "simple transfer" to 21,000 without
-            // simulating -> the transfer REVERTS out-of-gas on-chain (verified:
-            // failed fee txs had gas=21000, status=0x0). 100k is plenty; unused
-            // gas is refunded, so this costs the user nothing extra.
-            console.log("[v0] wallet_sendCalls unsupported, falling back to eth_sendTransaction")
-            const txHash = await provider.request({
-              method: "eth_sendTransaction",
-              params: [
-                {
-                  from: fromAddr,
-                  to: distributionWalletAddress,
-                  value: feeValueHex,
-                  gas: "0x186a0", // 100,000 gas
-                },
-              ],
-            })
-            return txHash as string
+            if (isUserRejection(err)) throw err
+            // Anything else means the batch was never accepted, so falling back is
+            // safe. Do NOT allowlist specific codes/messages here: the Farcaster
+            // WEB client proxies to wallets that lack EIP-5792 and surfaces the
+            // refusal as viem's UnknownRpcError -- code -1, "An unknown RPC error
+            // occurred." -- which matches no method-specific check and previously
+            // aborted the whole claim instead of falling back.
+            console.log(
+              "[v0] wallet_sendCalls submit failed, falling back to eth_sendTransaction:",
+              err?.code,
+              err?.message,
+            )
+            return await sendViaLegacyTx()
           }
+
+          // --- Phase 2: submitted -> poll for the real tx hash (up to ~60s) ---
+          for (let i = 0; i < 30; i++) {
+            await sleep(2000)
+            let statusRes: any
+            try {
+              statusRes = await provider.request({
+                method: "wallet_getCallsStatus",
+                params: [callsId],
+              })
+            } catch {
+              continue
+            }
+            const receipts = statusRes?.receipts
+            if (receipts && receipts.length > 0 && receipts[0]?.transactionHash) {
+              // A receipt with a real tx hash exists -> the batch landed on-chain,
+              // so no need for the (CORS-prone) client-side receipt poll below.
+              feeAlreadyConfirmed = true
+              return receipts[0].transactionHash as string
+            }
+          }
+          throw new Error("Fee confirmation timed out. Please try again.")
         }
 
         if (isBaseApp) {
@@ -1576,8 +1600,27 @@ Seek the mystical tracker: ${baseUrl}`
           // provider directly; do NOT wrap in ethers.BrowserProvider (it can
           // mangle addresses or fail on iOS).
           const farcasterProvider = await sdk.wallet.getEthereumProvider()
+          // The fee must be sent FROM an account the provider actually controls.
+          // `recipientAddr` is the token DESTINATION -- often a Farcaster verified
+          // address (e.g. a hardware wallet) that this provider does not hold --
+          // and passing it as `from` makes the host reject the request. Resolve
+          // the live account instead, matching the window.ethereum branch below.
+          let farcasterFrom = recipientAddr
+          try {
+            const fcAccounts = (await farcasterProvider.request({
+              method: "eth_requestAccounts",
+            })) as string[]
+            if (fcAccounts?.[0]) farcasterFrom = fcAccounts[0]
+          } catch {
+            // Host refused account enumeration -- fall back to recipientAddr.
+          }
+          if (!farcasterFrom) {
+            // Sending with a null `from` fails deep inside the provider as an
+            // opaque RPC error, so surface something actionable instead.
+            throw new Error("Could not determine your wallet address. Please reconnect and try again.")
+          }
           // Uses wallet_sendCalls (EIP-5792) so smart wallets return a REAL tx hash.
-          feeTxHash = await sendFeeViaProvider(farcasterProvider, recipientAddr)
+          feeTxHash = await sendFeeViaProvider(farcasterProvider, farcasterFrom)
         } else if (window.ethereum) {
           // Standard browser wallet (handles both EOAs and smart wallets).
           const accounts = await window.ethereum.request({ method: "eth_requestAccounts" }) as string[]
