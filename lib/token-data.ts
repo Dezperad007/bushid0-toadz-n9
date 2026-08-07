@@ -39,15 +39,15 @@ export type TokenInfo = {
   warnings: string[]
 }
 
-let rpcClient: ReturnType<typeof createPublicClient> | null = null
-function getRpc() {
-  if (rpcClient) return rpcClient
-  const urls = [
-    process.env.BASE_RPC_URL,
-    process.env.BASE_RPC_URL_2,
-    'https://mainnet.base.org',
-  ].filter(Boolean) as string[]
-  rpcClient = createPublicClient({ chain: base, transport: http(urls[0]) })
+function makeRpc() {
+  const url =
+    process.env.BASE_RPC_URL || process.env.BASE_RPC_URL_2 || 'https://mainnet.base.org'
+  return createPublicClient({ chain: base, transport: http(url) })
+}
+
+let rpcClient: ReturnType<typeof makeRpc> | undefined
+function getRpc(): ReturnType<typeof makeRpc> {
+  if (!rpcClient) rpcClient = makeRpc()
   return rpcClient
 }
 
@@ -173,7 +173,8 @@ export async function getTokenInfo(address: string): Promise<TokenInfo | null> {
 
   // Not indexed. Confirm it's at least a real ERC-20 before offering it.
   if (curated) {
-    return buildInfo(undefined, { address, ...curated }, 0, curated)
+    // Spread curated first: its address is canonical, so pin it explicitly.
+    return buildInfo(undefined, { ...curated, address: curated.address }, 0, curated)
   }
   try {
     const client = getRpc()

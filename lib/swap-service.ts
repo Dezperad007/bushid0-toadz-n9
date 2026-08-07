@@ -22,13 +22,15 @@ export const ETH_GAS_BUFFER = parseUnits('0.00003', 18)
 
 export type ResolvedToken = TokenMeta & { info?: TokenInfo | null }
 
-let client: ReturnType<typeof createPublicClient> | null = null
-function rpc() {
-  if (!client) {
-    const url = process.env.BASE_RPC_URL || process.env.BASE_RPC_URL_2 || 'https://mainnet.base.org'
-    client = createPublicClient({ chain: base, transport: http(url) })
-  }
-  return client
+function makeClient() {
+  const url = process.env.BASE_RPC_URL || process.env.BASE_RPC_URL_2 || 'https://mainnet.base.org'
+  return createPublicClient({ chain: base, transport: http(url) })
+}
+
+let cachedClient: ReturnType<typeof makeClient> | undefined
+function rpc(): ReturnType<typeof makeClient> {
+  if (!cachedClient) cachedClient = makeClient()
+  return cachedClient
 }
 
 /**
