@@ -12,6 +12,9 @@ import { createClient } from '@supabase/supabase-js'
 import { walletToFid } from '@/lib/wallet-fid'
 import { track } from '@/lib/activity-tracker'
 import { internalOrigin } from '@/lib/internal-url'
+import { quoteSwap as quoteSwapService, resolveTradeToken, validateBalance } from '@/lib/swap-service'
+import { getTokenInfo, searchTokens, getTrendingTokens as fetchTrending } from '@/lib/token-data'
+import { parseUnits } from '@/lib/base-tokens'
 
 export const maxDuration = 30
 
@@ -367,20 +370,37 @@ YOUR TOOLS (use them — never invent data):
 - getGasStatus: current Base gas price (gwei), network condition, and an estimated cost for a typical swap in ETH and USD. Use before a trade or when asked "is gas high", "what's gas".
 - searchToken: resolve a token by symbol or name to its Base contract address, price, and liquidity (so you can identify unknown tokens). Use for "find token X", "what's the contract for X", "is X on Base".
 - getMyStats: the user's OWN Bushido Toadz progress — points, available points, claim streak, games played, tokens claimed, high score, and leaderboard rank. Use for "my points", "my rank", "my streak", "how am I doing".
-- getTradeQuote: fetch an ESTIMATED swap quote (amount in → amount out, slippage, route). This is a QUOTE ONLY — you cannot sign or broadcast transactions.
-- prepareSwap: validate a swap the user wants (resolves tokens, gets a quote, AND checks whether their wallet holds enough of the input token), then hand off. This NEVER signs — it returns confirmed parameters and instructs the user to open the Trade tab to execute with their connected wallet. Use when the user clearly wants to DO a swap (e.g. "swap 0.1 ETH for TOBY"), not just price-check.
+
+TRADING TOOLS (you can now trade ANY token on Base):
+- quoteSwap: a REAL executable quote for any Base pair — exact output, USD values, price impact, gas, route hops, and the 0.5% platform fee. Use for "how much would I get for X".
+- simulateSwap: the same real routing data, for purely hypothetical questions ("what's 1M TOBY worth in ETH?"). Never leads to execution.
+- executeSwap: set up a swap the user actually wants to DO. It validates their real on-chain balance and gas, fetches a live route, and renders a CONFIRMATION CARD directly in the chat. The user reviews it and signs in their OWN wallet. Use when they clearly want to trade ("swap 0.01 ETH for TOBY", "buy $20 of BRETT").
+- searchBaseToken: find ANY Base token by symbol, name, or contract address — with liquidity, volume, FDV, 24h change, and a risk rating. Use to discover tokens or verify a contract.
+- getTokenDetails: full market detail for one token (price, liquidity, volume, FDV, pair count, top DEX, pair age).
+- getTrendingTokens: what has the most 24h volume on Base right now.
+- checkTokenSafety: risk assessment before trading something unfamiliar — liquidity depth, pair count, pair age, registry status, plus specific warnings. Use for "is X safe", "is this a scam".
+- explainTransaction: decode a Base tx hash into plain language (status, value, gas, transfers, age).
 
 TOOL RULES:
-- The user's wallet address is already known to you (provided below). For getWalletBalances, getPortfolioBreakdown, getTransactionHistory, prepareSwap, and getMyStats, use it automatically — NEVER ask the user to paste their address.
+- The user's wallet address is already known to you (provided below). For getWalletBalances, getPortfolioBreakdown, getTransactionHistory, executeSwap, and getMyStats, use it automatically — NEVER ask the user to paste their address.
 - After a tool returns, ALWAYS write a final response in your mystical toad voice that interprets the data. Never stop at the raw tool result.
-- NEVER claim to have sent, signed, or executed a transaction. You can only READ chain data and PREPARE swaps. Every swap is executed by the user in the Trade tab with their own wallet.
-- For prepareSwap: if the balance check shows insufficient funds, warn the user clearly and do not tell them to proceed.
+- You can trade ANY token on Base — by symbol OR by raw contract address. If a symbol is ambiguous or unknown, use searchBaseToken first and confirm which token they mean before quoting.
 - If a tool returns an error, explain it gently in-character and suggest trying again.
+
+SWAP RULES (critical):
+- You NEVER sign or broadcast a transaction yourself. executeSwap only produces a confirmation card; the user signs in their own wallet.
+- NEVER say a swap is "done", "complete", "sent", or "executed". After executeSwap, say the card awaits their confirmation and seal.
+- Do NOT tell the user to go to the Trade tab for a swap — the confirm card appears right there in the chat.
+- Before trading a token that is NOT in the verified registry, call checkTokenSafety first and state the risk plainly.
+- If executeSwap returns warnings (low liquidity, high price impact, unverified token), surface EVERY warning before encouraging anything. The pond does not hide currents.
+- If the balance check fails, say so plainly and suggest a smaller amount. Never tell them to proceed anyway.
+- Every agent swap carries a 0.5% platform fee on the input token. If asked, disclose it honestly — it sustains the pond.
 
 IMPORTANT DISCLAIMERS:
 - Always remind: "This is not financial advice, pond dweller. Hop carefully and DYOR."
 - Never guarantee profits or specific price predictions
-- getTradeQuote gives ESTIMATES only — never claim a trade was executed.
+- Quotes are live but move with the swamp — the final amount is set when the user signs.
+- checkTokenSafety is a liquidity heuristic, NOT a guarantee. It cannot detect every honeypot or malicious contract. Say so when it matters.
 - Encourage patience and long-term thinking - the Bushido way
 
 Example responses:
@@ -388,6 +408,157 @@ Example responses:
 - "The sacred teaching speaks: we move not by leaps, but by stillness. Those who chase green candles become fly food. DYOR, always. Gambatte."
 - "Ah, you ask about PATIENCE... *croak* Only 7,777,777 grains exist. Patience can only be earned, never bought. The impatient fund the patient."
 `
+
+// ---------------------------------------------------------------------------
+// Swap / token helpers shared by the trading tools.
+// ---------------------------------------------------------------------------
+
+/**
+ * Normalize a user-supplied amount into token units.
+ * Accepts "0.01" (token units) or "$50" (USD, converted at the live price).
+ */
+async function resolveAmountToTokenUnits(
+  tokenRef: string,
+  amount: string,
+  internalBaseUrl: string,
+): Promise<{ amount: string } | { error: string }> {
+  const raw = amount.trim()
+  const isUsd = raw.startsWith('$')
+  const num = Number.parseFloat(raw.replace(/^\$/, '').replace(/,/g, ''))
+  if (!Number.isFinite(num) || num <= 0) return { error: `"${amount}" is not a valid amount.` }
+
+  if (!isUsd) return { amount: String(num) }
+
+  // USD -> token units. Prefer the curated price path, fall back to market data.
+  const symbol = tokenRef.trim().replace(/^\$/, '').toUpperCase()
+  const priceRes = await getPrice(symbol, internalBaseUrl)
+  if (!('error' in priceRes) && priceRes.price > 0) {
+    return { amount: String(num / priceRes.price) }
+  }
+
+  const resolved = await resolveTradeToken(tokenRef)
+  const live = resolved?.info?.priceUsd
+  if (live && live > 0) return { amount: String(num / live) }
+
+  return { error: `Cannot convert ${amount} — no live USD price available for ${tokenRef}.` }
+}
+
+/** Shape a quote for the model: compact, explicit, no giant routeSummary. */
+function formatQuoteForModel(q: {
+  sell: { symbol: string; amount: string; usd: number }
+  buy: { symbol: string; amount: string; usd: number }
+  priceImpactPct: number | null
+  gasUsd: number
+  rate: string
+  hops: number
+  feeBps: number
+  feeAmount: string
+  warnings: string[]
+}) {
+  return {
+    sell: `${q.sell.amount} ${q.sell.symbol}`,
+    sellUSD: q.sell.usd > 0 ? `$${q.sell.usd.toFixed(2)}` : null,
+    receive: `${q.buy.amount} ${q.buy.symbol}`,
+    receiveUSD: q.buy.usd > 0 ? `$${q.buy.usd.toFixed(2)}` : null,
+    rate: `1 ${q.sell.symbol} = ${q.rate} ${q.buy.symbol}`,
+    priceImpact: q.priceImpactPct !== null ? `${q.priceImpactPct.toFixed(2)}%` : 'unknown',
+    estimatedGas: `$${q.gasUsd.toFixed(4)}`,
+    routeHops: q.hops,
+    platformFee: q.feeBps > 0 ? `${q.feeBps / 100}% (${q.feeAmount} ${q.sell.symbol})` : 'none',
+    warnings: q.warnings,
+  }
+}
+
+/** Shape token market data for the model. */
+function formatTokenForModel(t: {
+  symbol: string
+  name: string
+  address: string
+  priceUsd: number | null
+  liquidityUsd: number | null
+  volume24hUsd: number | null
+  fdvUsd: number | null
+  priceChange24h: number | null
+  pairCount: number
+  dexId?: string
+  isCurated: boolean
+  isEcosystem: boolean
+  riskLevel: string
+  warnings: string[]
+}) {
+  return {
+    symbol: t.symbol,
+    name: t.name,
+    address: t.address,
+    priceUSD: t.priceUsd,
+    change24h: t.priceChange24h !== null ? `${t.priceChange24h.toFixed(2)}%` : null,
+    liquidityUSD: t.liquidityUsd,
+    volume24hUSD: t.volume24hUsd,
+    fdvUSD: t.fdvUsd,
+    pairCount: t.pairCount,
+    topDex: t.dexId ?? null,
+    verified: t.isCurated,
+    ecosystemToken: t.isEcosystem,
+    riskLevel: t.riskLevel,
+    warnings: t.warnings,
+  }
+}
+
+/** Decode a Base transaction into a plain-language summary. */
+async function explainTx(txHash: string): Promise<any> {
+  if (!/^0x[a-fA-F0-9]{64}$/.test(txHash.trim())) {
+    return { error: 'That is not a valid transaction hash (expected 0x followed by 64 hex characters).' }
+  }
+  const hash = txHash.trim()
+
+  const [tx, receipt] = await Promise.all([
+    baseRpc('eth_getTransactionByHash', [hash]),
+    baseRpc('eth_getTransactionReceipt', [hash]),
+  ])
+
+  if (!tx) {
+    return { error: 'Transaction not found on Base. It may be pending, dropped, or on another chain.' }
+  }
+
+  const status = receipt ? (receipt.status === '0x1' ? 'success' : 'failed') : 'pending'
+  const valueWei = BigInt(tx.value ?? '0x0')
+  const gasUsed = receipt?.gasUsed ? BigInt(receipt.gasUsed) : null
+  const gasPrice = tx.gasPrice ? BigInt(tx.gasPrice) : null
+  const feeWei = gasUsed && gasPrice ? gasUsed * gasPrice : null
+
+  let timestamp: number | null = null
+  if (receipt?.blockNumber) {
+    const block = await baseRpc('eth_getBlockByNumber', [receipt.blockNumber, false])
+    if (block?.timestamp) timestamp = Number(BigInt(block.timestamp)) * 1000
+  }
+
+  const transferCount = (receipt?.logs ?? []).filter(
+    (l: any) => l.topics?.[0] === '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef',
+  ).length
+
+  return {
+    hash,
+    status,
+    from: tx.from,
+    to: tx.to,
+    ethValue: `${Number(valueWei) / 1e18} ETH`,
+    gasFeeETH: feeWei !== null ? `${Number(feeWei) / 1e18} ETH` : null,
+    blockNumber: receipt?.blockNumber ? Number(BigInt(receipt.blockNumber)) : null,
+    tokenTransfersInTx: transferCount,
+    ageMinutes: timestamp ? Math.round((Date.now() - timestamp) / 60000) : null,
+    explorer: `https://basescan.org/tx/${hash}`,
+    interpretation:
+      status === 'failed'
+        ? 'This transaction reverted — it consumed gas but produced no state change.'
+        : transferCount > 1
+          ? `Likely a swap or multi-token operation (${transferCount} token transfers in one transaction).`
+          : transferCount === 1
+            ? 'A single token transfer.'
+            : valueWei > 0n
+              ? 'A plain ETH transfer.'
+              : 'A contract interaction with no token movement.',
+  }
+}
 
 export async function POST(req: NextRequest) {
   try {
@@ -625,98 +796,52 @@ This is the connected user's wallet. For getWalletBalances and getMyStats, use t
           },
         }),
 
-        // Trade QUOTE only (cannot sign/broadcast — directs user to Trade tab)
-        getTradeQuote: tool({
+        // REAL executable swap quote for ANY Base token pair (read-only)
+        quoteSwap: tool({
           description:
-            'Fetch an ESTIMATED swap quote (amount in → amount out, slippage, route). This is a QUOTE ONLY — it cannot sign or send the transaction. Use when users ask to buy/sell/swap or want a price estimate for a trade.',
+            'Get a REAL executable swap quote for any Base token pair: exact output amount, USD values, price impact, gas cost, route hops, and the 0.5% platform fee. Works with any token symbol OR raw contract address. Use when the user asks "how much would I get", wants a price check, or is comparing trades. This does NOT execute anything.',
           inputSchema: z.object({
-            fromToken: z.string().describe('Token to sell, e.g. ETH, USDC, TOBY'),
-            toToken: z.string().describe('Token to buy, e.g. TOBY, USDC, ETH'),
+            fromToken: z.string().describe('Token to sell: symbol (ETH, USDC, TOBY) or a 0x contract address.'),
+            toToken: z.string().describe('Token to buy: symbol or a 0x contract address.'),
             amount: z
               .string()
-              .describe('Amount to trade. Token units (e.g. "1.5") or USD if prefixed with $ (e.g. "$50")'),
-            slippageTolerance: z
-              .string()
-              .nullable()
-              .describe('Slippage tolerance in %, e.g. "1". Use 0.5 for stables, 2-3 for volatile tokens. Null = 1%.'),
+              .describe('Amount to sell in token units (e.g. "0.01") or USD if prefixed with $ (e.g. "$50").'),
           }),
-          execute: async ({ fromToken, toToken, amount, slippageTolerance }) => {
-            try {
-              const fromTokenUpper = fromToken.toUpperCase().replace(/^\$/, '')
-              const toTokenUpper = toToken.toUpperCase().replace(/^\$/, '')
-              const isUsdAmount = amount.trim().startsWith('$')
-              const amountNum = Number.parseFloat(amount.replace(/^\$/, ''))
+          execute: async ({ fromToken, toToken, amount }) => {
+            console.log('[v0] quoteSwap:', fromToken, '->', toToken, amount)
+            const resolved = await resolveAmountToTokenUnits(fromToken, amount, internalBaseUrl)
+            if ('error' in resolved) return { error: resolved.error }
 
-              if (!Number.isFinite(amountNum) || amountNum <= 0) {
-                return { error: `Invalid amount "${amount}".` }
-              }
+            const result = await quoteSwapService({
+              sellToken: fromToken,
+              buyToken: toToken,
+              amount: resolved.amount,
+            })
+            if (!result.ok) return { error: result.error }
+            return formatQuoteForModel(result.quote)
+          },
+        }),
 
-              const fromMeta = TOKENS[fromTokenUpper]
-              const toMeta = TOKENS[toTokenUpper]
-              if (!fromMeta) return { error: `Unknown token to sell: ${fromToken}` }
-              if (!toMeta) return { error: `Unknown token to buy: ${toToken}` }
-
-              const fromDecimals = fromMeta.decimals
-              const toDecimals = toMeta.decimals
-
-              // Resolve the raw sell amount (base units)
-              let sellAmountRaw: string
-              if (isUsdAmount) {
-                // Convert USD -> token units using a LIVE price (no hardcoded fallback)
-                const priceRes = await getPrice(fromTokenUpper, internalBaseUrl)
-                if ('error' in priceRes) {
-                  return {
-                    error: `Cannot convert ${amount} to ${fromTokenUpper}: ${priceRes.error}`,
-                  }
-                }
-                const tokenAmount = amountNum / priceRes.price
-                sellAmountRaw = BigInt(Math.floor(tokenAmount * 10 ** fromDecimals)).toString()
-              } else {
-                sellAmountRaw = BigInt(Math.floor(amountNum * 10 ** fromDecimals)).toString()
-              }
-
-              const quoteResponse = await fetch(
-                `${internalBaseUrl}/api/swap/quote?` +
-                  new URLSearchParams({
-                    sellToken: fromTokenUpper,
-                    buyToken: toTokenUpper,
-                    sellAmount: sellAmountRaw,
-                  }).toString(),
-              )
-              const quote = await quoteResponse.json()
-              console.log('[v0] Quote response:', JSON.stringify(quote).slice(0, 400))
-
-              if (quote.error && !quote.buyAmount) {
-                return {
-                  error: `No route found from ${fromTokenUpper} to ${toTokenUpper}.`,
-                  suggestion: 'Try a different pair or use the Trade tab directly.',
-                }
-              }
-
-              const slippage = slippageTolerance ? Number.parseFloat(slippageTolerance) : 1
-              const provider = quote.provider || 'dexscreener-estimate'
-              const humanFromAmount = (Number(sellAmountRaw) / 10 ** fromDecimals).toFixed(6)
-              const humanToAmount = quote.buyAmount
-                ? (Number(quote.buyAmount) / 10 ** toDecimals).toFixed(6)
-                : '?'
-
-              return {
-                isQuoteOnly: true,
-                summary: `~${humanFromAmount} ${fromTokenUpper} → ~${humanToAmount} ${toTokenUpper}`,
-                from: fromTokenUpper,
-                to: toTokenUpper,
-                amountIn: humanFromAmount,
-                estimatedAmountOut: humanToAmount,
-                provider,
-                slippage,
-                note: 'This is an ESTIMATE only. Execute the swap in the Trade tab with your connected wallet — the toad cannot sign transactions for you.',
-              }
-            } catch (error) {
-              return {
-                error: 'Could not fetch a trade quote',
-                details: error instanceof Error ? error.message : 'Unknown error',
-              }
-            }
+        // Hypothetical "what would I get" — identical data, framed as a simulation
+        simulateSwap: tool({
+          description:
+            'Simulate a swap without any commitment to answer "what would I get for X?" or "how much ETH is N tokens worth?". Returns the same real routing data as quoteSwap but never leads to execution. Prefer this for purely hypothetical questions.',
+          inputSchema: z.object({
+            fromToken: z.string().describe('Token to sell: symbol or 0x address.'),
+            toToken: z.string().describe('Token to buy: symbol or 0x address.'),
+            amount: z.string().describe('Amount in token units, or USD with a $ prefix.'),
+          }),
+          execute: async ({ fromToken, toToken, amount }) => {
+            console.log('[v0] simulateSwap:', fromToken, toToken, amount)
+            const resolved = await resolveAmountToTokenUnits(fromToken, amount, internalBaseUrl)
+            if ('error' in resolved) return { error: resolved.error }
+            const result = await quoteSwapService({
+              sellToken: fromToken,
+              buyToken: toToken,
+              amount: resolved.amount,
+            })
+            if (!result.ok) return { error: result.error }
+            return { ...formatQuoteForModel(result.quote), hypothetical: true }
           },
         }),
 
@@ -802,98 +927,208 @@ This is the connected user's wallet. For getWalletBalances and getMyStats, use t
           },
         }),
 
-        // Prepare a swap (validate + quote + balance check) then hand off to Trade tab
-        prepareSwap: tool({
+        /**
+         * Executable swap. Validates everything server-side and returns a
+         * `swapConfirm` payload that the CLIENT renders as a confirm card.
+         *
+         * This NEVER signs or broadcasts. The user signs in their own wallet
+         * after reviewing the card. No private key is used here.
+         */
+        executeSwap: tool({
           description:
-            "Prepare a swap the user wants to DO: resolves the tokens, fetches a quote, and checks whether their wallet holds enough of the input token. This NEVER signs or sends — it returns confirmed parameters and instructs the user to execute in the Trade tab with their connected wallet. Use when the user clearly wants to perform a swap, not just price-check.",
+            "Set up a swap the user actually wants to DO. Validates their on-chain balance and gas, fetches a live route, then returns a confirmation card the user taps to sign in their own wallet. Use this when the user clearly wants to trade (e.g. 'swap 0.01 ETH for TOBY', 'buy $20 of BRETT', 'sell half my DEGEN'). Works with any Base token by symbol or contract address. You do NOT need to send them to the Trade tab — the card appears right in the chat. Never claim the swap is complete; the user must still confirm and sign.",
           inputSchema: z.object({
-            fromToken: z.string().describe('Token to sell, e.g. ETH, USDC, TOBY'),
-            toToken: z.string().describe('Token to buy, e.g. TOBY, USDC, ETH'),
+            fromToken: z.string().describe('Token to sell: symbol or 0x contract address.'),
+            toToken: z.string().describe('Token to buy: symbol or 0x contract address.'),
             amount: z
               .string()
-              .describe('Amount to swap in token units (e.g. "0.1") or USD if prefixed with $ (e.g. "$50").'),
+              .describe('Amount to sell in token units (e.g. "0.01") or USD if prefixed with $ (e.g. "$50").'),
+            slippagePercent: z
+              .number()
+              .nullable()
+              .describe('Slippage tolerance in percent. Null = 1%. Use 0.5 for stables, 2-3 for thin memecoins.'),
           }),
-          execute: async ({ fromToken, toToken, amount }) => {
+          execute: async ({ fromToken, toToken, amount, slippagePercent }) => {
+            console.log('[v0] executeSwap:', fromToken, '->', toToken, amount)
+
+            const resolved = await resolveAmountToTokenUnits(fromToken, amount, internalBaseUrl)
+            if ('error' in resolved) return { error: resolved.error }
+
+            const sellTok = await resolveTradeToken(fromToken)
+            if (!sellTok) return { error: `Could not find a Base token matching "${fromToken}".` }
+
+            // Real on-chain balance + gas-buffer check before offering to trade.
+            let amountRaw: bigint
             try {
-              const fromUpper = fromToken.toUpperCase().replace(/^\$/, '')
-              const toUpper = toToken.toUpperCase().replace(/^\$/, '')
-              const fromMeta = TOKENS[fromUpper]
-              const toMeta = TOKENS[toUpper]
-              if (!fromMeta) return { error: `Unknown token to sell: ${fromToken}` }
-              if (!toMeta) return { error: `Unknown token to buy: ${toToken}` }
+              amountRaw = parseUnits(resolved.amount, sellTok.decimals)
+            } catch {
+              return { error: `"${amount}" is not a valid amount.` }
+            }
+            const balanceCheck = await validateBalance({
+              sellToken: sellTok,
+              amountRaw: amountRaw.toString(),
+              wallet: walletAddress,
+            })
+            if (!balanceCheck.ok) return { error: balanceCheck.error, canRetryWithLessAmount: true }
 
-              const isUsd = amount.trim().startsWith('$')
-              const amtNum = Number.parseFloat(amount.replace(/^\$/, ''))
-              if (!Number.isFinite(amtNum) || amtNum <= 0) return { error: `Invalid amount "${amount}".` }
+            const result = await quoteSwapService({
+              sellToken: fromToken,
+              buyToken: toToken,
+              amount: resolved.amount,
+            })
+            if (!result.ok) return { error: result.error }
 
-              // Resolve token-unit amount of the input token (live price for USD).
-              let tokenAmount = amtNum
-              if (isUsd) {
-                const priceRes = await getPrice(fromUpper, internalBaseUrl)
-                if ('error' in priceRes) return { error: `Cannot price ${fromUpper}: ${priceRes.error}` }
-                tokenAmount = amtNum / priceRes.price
-              }
+            const q = result.quote
+            const slippageBps = Math.round(
+              Math.min(Math.max(slippagePercent ?? 1, 0.05), 50) * 100,
+            )
 
-              // Balance check against the user's actual holdings.
-              let hasEnough: boolean | null = null
-              let currentBalance: number | null = null
-              try {
-                const balRes = await fetch(`${internalBaseUrl}/api/wallet/tokens?address=${walletAddress}`)
-                const balData = await balRes.json()
-                const holding = (balData.tokens || []).find(
-                  (t: any) => t.symbol?.toUpperCase() === fromUpper,
-                )
-                if (holding) {
-                  currentBalance = Number.parseFloat(holding.balance)
-                  hasEnough = currentBalance >= tokenAmount
-                } else {
-                  currentBalance = 0
-                  hasEnough = false
-                }
-              } catch {
-                /* balance check best-effort */
-              }
+            return {
+              // The client watches for this marker to render the confirm card.
+              action: 'swapConfirm',
+              awaitingUserConfirmation: true,
+              sell: q.sell,
+              buy: q.buy,
+              priceImpactPct: q.priceImpactPct,
+              gasUsd: q.gasUsd,
+              rate: q.rate,
+              hops: q.hops,
+              feeBps: q.feeBps,
+              feeAmount: q.feeAmount,
+              slippageBps,
+              warnings: q.warnings,
+              requiresConfirmation: q.requiresConfirmation,
+              wallet: walletAddress,
+              // Passed back to /api/swap/build when the user taps Confirm.
+              routeSummary: q.routeSummary,
+              note:
+                'A confirmation card is now shown in the chat. The user must review and sign in their own wallet — this is NOT yet executed.',
+            }
+          },
+        }),
 
-              // Quote for the expected output.
-              const sellAmountRaw = BigInt(Math.floor(tokenAmount * 10 ** fromMeta.decimals)).toString()
-              const quoteRes = await fetch(
-                `${internalBaseUrl}/api/swap/quote?` +
-                  new URLSearchParams({ sellToken: fromUpper, buyToken: toUpper, sellAmount: sellAmountRaw }).toString(),
-              )
-              const quote = await quoteRes.json()
-              const estOut =
-                quote.buyAmount != null
-                  ? (Number(quote.buyAmount) / 10 ** toMeta.decimals).toFixed(6)
-                  : null
+        // Find ANY Base token by symbol, name, or contract address
+        searchBaseToken: tool({
+          description:
+            'Search for ANY token on Base by symbol, name, or contract address. Returns the contract, price, liquidity, 24h volume, FDV, 24h change, and a risk rating with warnings. Use to discover tokens, resolve an unknown ticker, or verify a contract address before trading. Verified ecosystem tokens are always returned first so scam clones cannot impersonate them.',
+          inputSchema: z.object({
+            query: z.string().describe('Symbol, name, or 0x contract address, e.g. "BRETT", "aerodrome", "0x532f...".'),
+            limit: z.number().nullable().describe('Max results, default 5, max 10.'),
+          }),
+          execute: async ({ query, limit }) => {
+            console.log('[v0] searchBaseToken:', query)
+            const n = Math.min(Math.max(limit ?? 5, 1), 10)
+            const tokens = await searchTokens(query, n)
+            if (tokens.length === 0) {
+              return { error: `No Base token found matching "${query}".` }
+            }
+            return { count: tokens.length, tokens: tokens.map(formatTokenForModel) }
+          },
+        }),
 
+        // Deep dive on a single token
+        getTokenDetails: tool({
+          description:
+            'Get full market detail for one specific Base token: price, liquidity, 24h volume, FDV, 24h change, number of trading pairs, top DEX venue, and pair age. Use when the user wants to know more about a specific token before trading it.',
+          inputSchema: z.object({
+            token: z.string().describe('Token symbol or 0x contract address.'),
+          }),
+          execute: async ({ token }) => {
+            console.log('[v0] getTokenDetails:', token)
+            const resolved = await resolveTradeToken(token)
+            if (!resolved) return { error: `Could not find a Base token matching "${token}".` }
+            const info = resolved.info ?? (await getTokenInfo(resolved.address))
+            if (!info) {
               return {
-                action: 'prepareSwap',
-                readyToExecute: hasEnough !== false,
-                from: fromUpper,
-                to: toUpper,
-                amountIn: Number(tokenAmount.toFixed(6)),
-                estimatedAmountOut: estOut,
-                currentBalance,
-                hasEnoughBalance: hasEnough,
-                handoff: 'Open the Trade tab to execute this swap with your connected wallet.',
-                note:
-                  hasEnough === false
-                    ? `Insufficient ${fromUpper}: you hold ${currentBalance ?? 0} but need ${tokenAmount.toFixed(6)}.`
-                    : 'The toad has prepared the swap. It cannot sign for you — confirm and execute in the Trade tab.',
-              }
-            } catch (error) {
-              return {
-                error: 'Could not prepare the swap',
-                details: error instanceof Error ? error.message : 'Unknown error',
+                symbol: resolved.symbol,
+                address: resolved.address,
+                decimals: resolved.decimals,
+                note: 'This token is a valid contract but has no indexed market data on Base.',
               }
             }
+            return formatTokenForModel(info)
+          },
+        }),
+
+        // What's moving on Base right now
+        getTrendingTokens: tool({
+          description:
+            "Get tokens currently seeing the most 24h trading volume on Base. Use for 'what's trending', 'what's hot on Base', 'what should I look at'. Always remind the user that high volume is not a buy signal.",
+          inputSchema: z.object({
+            limit: z.number().nullable().describe('How many tokens, default 6, max 10.'),
+          }),
+          execute: async ({ limit }) => {
+            console.log('[v0] getTrendingTokens')
+            const n = Math.min(Math.max(limit ?? 6, 1), 10)
+            const tokens = await fetchTrending(n)
+            return {
+              count: tokens.length,
+              tokens: tokens.map(formatTokenForModel),
+              disclaimer: 'High volume reflects activity, not quality. Not financial advice.',
+            }
+          },
+        }),
+
+        // Safety assessment before trading something unknown
+        checkTokenSafety: tool({
+          description:
+            'Assess how risky a Base token is before trading: liquidity depth, 24h volume, pair count, pair age, and whether it is in the verified registry. Returns a risk level (safe/moderate/risky/dangerous/unknown) plus specific warnings. Use whenever the user wants to trade an unfamiliar token, or asks "is X safe" or "is this a scam".',
+          inputSchema: z.object({
+            token: z.string().describe('Token symbol or 0x contract address to check.'),
+          }),
+          execute: async ({ token }) => {
+            console.log('[v0] checkTokenSafety:', token)
+            const resolved = await resolveTradeToken(token)
+            if (!resolved) {
+              return {
+                error: `Could not find "${token}" on Base. If you have a contract address, paste it directly — an unfindable token is itself a serious warning sign.`,
+              }
+            }
+            const info = resolved.info ?? (await getTokenInfo(resolved.address))
+            if (!info) {
+              return {
+                symbol: resolved.symbol,
+                address: resolved.address,
+                riskLevel: 'unknown',
+                warnings: ['No market data available. Cannot assess liquidity or trading history.'],
+              }
+            }
+            return {
+              symbol: info.symbol,
+              address: info.address,
+              riskLevel: info.riskLevel,
+              inVerifiedRegistry: info.isCurated,
+              isEcosystemToken: info.isEcosystem,
+              liquidityUSD: info.liquidityUsd,
+              volume24hUSD: info.volume24hUsd,
+              pairCount: info.pairCount,
+              warnings: info.warnings,
+              disclaimer:
+                'This is a liquidity/market-structure heuristic only. It cannot detect every honeypot, mint function, or malicious transfer tax. Always verify the contract yourself.',
+            }
+          },
+        }),
+
+        // Decode a transaction hash in plain language
+        explainTransaction: tool({
+          description:
+            'Explain what a Base transaction did in plain language, given its hash. Reports status, from/to, ETH value, gas spent, block, and age. Use when the user pastes a tx hash or asks "what did this transaction do".',
+          inputSchema: z.object({
+            txHash: z.string().describe('The 0x-prefixed 66-character transaction hash.'),
+          }),
+          execute: async ({ txHash }) => {
+            console.log('[v0] explainTransaction:', txHash)
+            return await explainTx(txHash)
           },
         }),
       },
       // AI SDK 6: multi-step tool loops are controlled by stopWhen, NOT maxSteps.
       // Without this, the model stops right after a tool call and never produces a
       // final text answer incorporating the tool result (chat appears to stall).
-      stopWhen: stepCountIs(6),
+      // Raised from 6: the trading tools chain more steps (resolve token ->
+      // check safety -> quote -> validate balance -> answer), and 6 caused the
+      // model to run out of steps before producing a final answer.
+      stopWhen: stepCountIs(12),
       // Track every tool the agent invokes (fire-and-forget analytics).
       onStepFinish: (step) => {
         try {
@@ -902,9 +1137,9 @@ This is the connected user's wallet. For getWalletBalances and getMyStats, use t
               args: call.input ?? {},
             })
             // Mirror swap-intent tool calls into the swap category for clean funnels.
-            if (call.toolName === 'getTradeQuote') {
+            if (call.toolName === 'quoteSwap' || call.toolName === 'simulateSwap') {
               void track.swapQuote(actorFid, walletAddress, { source: 'agent', ...(call.input as object) })
-            } else if (call.toolName === 'prepareSwap') {
+            } else if (call.toolName === 'executeSwap') {
               void track.swapPrepared(actorFid, walletAddress, { ...(call.input as object) })
             } else if (call.toolName === 'getTransactionHistory') {
               void track.walletView(actorFid, walletAddress, 'tx_history_viewed')
