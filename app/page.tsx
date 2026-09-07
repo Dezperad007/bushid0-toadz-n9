@@ -2427,6 +2427,13 @@ Seek the mystical tracker: ${baseUrl}`
                     <span className="truncate font-serif tracking-wide">Bushid0 Toadz</span>
                 </Button>
 
+                <Button
+                  onClick={() => navigateToPage("/vault")}
+                  className="w-full bg-[#001F3F] border border-[#7B61FF] hover:bg-[#7B61FF]/20 text-white transition-all duration-200 transform hover:scale-105 active:scale-95 py-2 sm:py-3 px-2 text-sm sm:text-base"
+                >
+                    <span className="truncate font-serif tracking-wide">TobyWorld Vault</span>
+                </Button>
+
                 {/* Study This Dropdown */}
                 <div className="dropdown-container">
                   <button

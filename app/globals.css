@@ -381,8 +381,26 @@ iframe[src*="vercel.com/badge"] {
   animation: reveal-drop 0.75s cubic-bezier(0.34, 1.56, 0.64, 1) both;
 }
 
+/* Vault gallery: staggered artifact reveal (delay set inline per card). */
+@keyframes vault-rise {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+.vault-rise {
+  animation: vault-rise 0.45s ease-out both;
+}
+
 /* Respect reduced-motion: keep the reveal readable, drop the looping motion. */
 @media (prefers-reduced-motion: reduce) {
+  .vault-rise {
+    animation: none !important;
+  }
   .reveal-hop,
   .reveal-sway,
   .reveal-rotate,
