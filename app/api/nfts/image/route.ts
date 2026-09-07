@@ -1,4 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server"
+import { IPFS_GATEWAYS } from "@/lib/tobyworld-nfts"
 
 /**
  * GET /api/nfts/image?cid=<ipfs path>
@@ -9,8 +10,6 @@ import { type NextRequest, NextResponse } from "next/server"
  * server-side and streaming through our own origin sidesteps that and lets us
  * fail over between gateways.
  */
-
-const GATEWAYS = ["https://ipfs.io/ipfs/", "https://cloudflare-ipfs.com/ipfs/", "https://gateway.pinata.cloud/ipfs/"]
 
 // CIDv0 (Qm...) or CIDv1 (b...), optionally followed by a path.
 const CID_PATH = /^[A-Za-z0-9]{46,}(?:\/[A-Za-z0-9._~!$&'()*+,;=:@%-]+)*$/
@@ -24,11 +23,11 @@ export async function GET(request: NextRequest) {
   }
 
   let lastStatus = 502
-  for (const gateway of GATEWAYS) {
+  for (const gateway of IPFS_GATEWAYS) {
     try {
       const upstream = await fetch(`${gateway}${cid}`, {
         headers: { Accept: "image/*" },
-        signal: AbortSignal.timeout(12_000),
+        signal: AbortSignal.timeout(25_000),
         next: { revalidate: 86_400 },
       })
       if (!upstream.ok || !upstream.body) {

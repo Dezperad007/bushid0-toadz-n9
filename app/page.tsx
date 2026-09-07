@@ -2445,7 +2445,7 @@ Seek the mystical tracker: ${baseUrl}`
                     }}
                     className="w-full bg-red-700 hover:bg-red-600 text-white py-2 px-4 rounded-lg flex items-center justify-center gap-2 text-sm font-medium transition-colors"
                   >
-                    <span className="font-serif tracking-wide">Study This</span>
+                    <span className="font-serif tracking-wide">$tudy</span>
                     <svg
                       className={`w-4 h-4 transition-transform duration-200 ${showCommunityDropdown ? "rotate-180" : ""}`}
                       fill="none"
@@ -2463,12 +2463,51 @@ Seek the mystical tracker: ${baseUrl}`
                         onClick={(e) => {
                           e.preventDefault()
                           e.stopPropagation()
+                          handleExternalLink("https://tobyworld.app")
+                          setTimeout(() => setShowCommunityDropdown(false), 100)
+                        }}
+                        className="w-full text-left px-4 py-3 text-white hover:bg-gray-700 transition-colors text-sm flex items-center gap-2 font-semibold"
+                      >
+                        tobyworld.app
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.preventDefault()
+                          e.stopPropagation()
                           handleExternalLink("https://x.com/toadgod1017")
                           setTimeout(() => setShowCommunityDropdown(false), 100)
                         }}
-                        className="w-full text-left px-4 py-3 text-white hover:bg-gray-700 transition-colors text-sm flex items-center gap-2"
+                        className="w-full text-left px-4 py-3 text-white hover:bg-gray-700 transition-colors text-sm flex items-center gap-2 border-t border-gray-700"
                       >
                         @toadgod1017
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.preventDefault()
+                          e.stopPropagation()
+                          handleExternalLink("https://x.com/Tobyonbase")
+                          setTimeout(() => setShowCommunityDropdown(false), 100)
+                        }}
+                        className="w-full text-left px-4 py-3 text-white hover:bg-gray-700 transition-colors text-sm flex items-center gap-2 border-t border-gray-700"
+                      >
+                        @Tobyonbase
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.preventDefault()
+                          e.stopPropagation()
+                          handleExternalLink("https://x.com/ahushbeforedawn")
+                          setTimeout(() => setShowCommunityDropdown(false), 100)
+                        }}
+                        className="w-full text-left px-4 py-3 text-white hover:bg-gray-700 transition-colors text-sm flex items-center gap-2 border-t border-gray-700"
+                      >
+                        @ahushbeforedawn
                       </button>
 
                       <button

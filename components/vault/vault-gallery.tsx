@@ -78,7 +78,7 @@ export function VaultGallery({ address, onOpenExternal }: VaultGalleryProps) {
       )}
 
       {/* Collection seals: the signature element. Big numerals, thin rings. */}
-      <div className="grid grid-cols-3 gap-2 sm:gap-3">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
         {data.collections.map((c) => {
           const active = filter === c.collection.key
           const share = data.totalUnique > 0 ? c.uniqueCount / data.totalUnique : 0
@@ -203,7 +203,7 @@ function EmptyVault({ filter, onOpenExternal }: { filter: Filter; onOpenExternal
       <p className="mx-auto mt-2 max-w-sm text-sm leading-relaxed text-gray-400 text-pretty">
         {collection
           ? collection.tagline
-          : "Lore, Taboshi Seeds, and Land Deeds held by this wallet will be catalogued here."}
+          : "Lore, Taboshi Seeds, Taboshi1, and Land Deeds held by this wallet will be catalogued here."}
       </p>
       <div className="mt-4 flex flex-wrap justify-center gap-2">
         {(collection ? [collection] : Object.values(TOBYWORLD_NFT_COLLECTIONS)).map((c) => (
@@ -224,8 +224,8 @@ function EmptyVault({ filter, onOpenExternal }: { filter: Filter; onOpenExternal
 function VaultSkeleton() {
   return (
     <div className="flex flex-col gap-6" aria-busy="true" aria-label="Loading vault">
-      <div className="grid grid-cols-3 gap-2 sm:gap-3">
-        {[0, 1, 2].map((i) => (
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
+        {[0, 1, 2, 3].map((i) => (
           <div key={i} className="flex flex-col items-center gap-2 rounded-lg border border-[#7B61FF]/15 bg-[#001F3F] p-3">
             <div className="h-16 w-16 animate-pulse rounded-full bg-[#7B61FF]/10" />
             <div className="h-3 w-14 animate-pulse rounded bg-[#7B61FF]/10" />
