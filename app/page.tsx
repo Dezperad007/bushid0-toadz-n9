@@ -2442,7 +2442,7 @@ Seek the mystical tracker: ${baseUrl}`
                     className="pointer-events-none absolute inset-0 -z-10 bg-[#001F3F]/35 transition-colors duration-300 group-hover:bg-[#001F3F]/20"
                   />
                   <TobyWorldWordmark
-                    subtitle="Sacrosanct"
+                    subtitle="Shinsei Fukashin"
                     className="[text-shadow:0_1px_2px_rgba(0,0,0,0.85),0_0_14px_rgba(0,0,0,0.6)] drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]"
                   />
                 </Button>
