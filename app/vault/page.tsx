@@ -76,7 +76,8 @@ function VaultContent() {
             <div className="rounded-lg border border-[#7B61FF]/40 bg-[#001F3F] p-5">
               <h1 className="font-serif text-2xl tracking-wide text-balance sm:text-3xl">TobyWorld Vault</h1>
               <p className="mt-1 text-sm leading-relaxed text-gray-400 text-pretty">
-                Every Lore chapter, Taboshi Seed, and Land Deed this wallet holds, catalogued with its traits.
+                Every Lore chapter, Taboshi Seed, Taboshi1, and Land Deed this wallet holds, catalogued with its
+                traits.
               </p>
 
               {activeAddress ? (

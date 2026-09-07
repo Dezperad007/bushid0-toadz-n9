@@ -124,14 +124,17 @@ export interface NftHoldingsResult {
 // ---------------------------------------------------------------------------
 
 /**
- * Gateways that still serve raw content to servers. Most public gateways
- * (ipfs.io, dweb.link, w3s.link, nftstorage.link, cloudflare) switched to
- * service-worker-only mode in 2026 and now return an HTML notice instead.
+ * Gateways that still serve raw content to servers, fastest first. Most public
+ * gateways (ipfs.io, dweb.link, w3s.link, nftstorage.link, cloudflare) switched
+ * to service-worker-only mode in 2026 and now return an HTML notice, and
+ * gateway.pinata.cloud rate-limits bursts hard (429). The Alchemy, Zora, and
+ * Rarible gateways were measured to absorb a 10-wide burst without throttling.
  */
 export const IPFS_GATEWAYS = [
+  "https://alchemy.mypinata.cloud/ipfs/",
+  "https://magic.decentralized-content.com/ipfs/",
+  "https://ipfs.raribleuserdata.com/ipfs/",
   "https://gateway.pinata.cloud/ipfs/",
-  "https://4everland.io/ipfs/",
-  "https://ipfs.io/ipfs/",
 ]
 
 /**
