@@ -60,20 +60,23 @@ export function VaultGallery({ address, onOpenExternal }: VaultGalleryProps) {
 
   if (!data) return null
 
-  if (!data.configured) {
-    return (
-      <div className="rounded-lg border border-amber-500/40 bg-amber-950/20 p-5 text-center">
-        <div className="font-serif tracking-wide text-amber-300">NFT tracking is being set up</div>
-        <p className="mt-1 text-sm leading-relaxed text-gray-400 text-pretty">
-          The vault needs an Alchemy API key on the server to read Lore, Seeds, and Land Deeds. Once it is
-          configured, your holdings will appear here automatically.
-        </p>
-      </div>
-    )
-  }
+  const unavailable = new Set<NftCollectionKey>(data.unavailable ?? [])
 
   return (
     <div className="flex flex-col gap-6">
+      {unavailable.size > 0 && (
+        <div className="flex items-center justify-between gap-3 rounded-lg border border-amber-500/40 bg-amber-950/20 px-4 py-2 text-xs text-amber-200">
+          <span className="text-pretty">
+            Could not read{" "}
+            {[...unavailable].map((k) => TOBYWORLD_NFT_COLLECTIONS[k].shortName).join(", ")} right now. Those counts
+            are unknown, not zero.
+          </span>
+          <button type="button" onClick={() => mutate()} className="shrink-0 underline underline-offset-2">
+            Retry
+          </button>
+        </div>
+      )}
+
       {/* Collection seals: the signature element. Big numerals, thin rings. */}
       <div className="grid grid-cols-3 gap-2 sm:gap-3">
         {data.collections.map((c) => {
@@ -91,16 +94,18 @@ export function VaultGallery({ address, onOpenExternal }: VaultGalleryProps) {
                   : "border-[#7B61FF]/25 bg-[#001F3F] hover:border-[#7B61FF]/60"
               }`}
             >
-              <Seal share={share} active={active} value={c.uniqueCount} />
+              <Seal share={share} active={active} value={unavailable.has(c.collection.key) ? "?" : c.uniqueCount} />
               <div className="font-serif text-[11px] tracking-[0.18em] text-white sm:text-xs">
                 {c.collection.shortName.toUpperCase()}
               </div>
               <div className="text-[10px] text-gray-500">
-                {c.collection.standard === "ERC-1155"
-                  ? `${c.totalUnits.toLocaleString()} units`
-                  : c.uniqueCount === 1
-                    ? "1 token"
-                    : `${c.uniqueCount} tokens`}
+                {unavailable.has(c.collection.key)
+                  ? "unavailable"
+                  : c.collection.standard === "ERC-1155"
+                    ? `${c.totalUnits.toLocaleString()} units`
+                    : c.uniqueCount === 1
+                      ? "1 token"
+                      : `${c.uniqueCount} tokens`}
               </div>
             </button>
           )
@@ -161,7 +166,7 @@ export function VaultGallery({ address, onOpenExternal }: VaultGalleryProps) {
 }
 
 /** A thin ring gauge around a large numeral. Share = fraction of total unique holdings. */
-function Seal({ share, active, value }: { share: number; active: boolean; value: number }) {
+function Seal({ share, active, value }: { share: number; active: boolean; value: number | string }) {
   const r = 26
   const c = 2 * Math.PI * r
   const dash = Math.max(0, Math.min(1, share)) * c
@@ -182,7 +187,7 @@ function Seal({ share, active, value }: { share: number; active: boolean; value:
         />
       </svg>
       <div className="absolute inset-0 flex items-center justify-center font-serif text-2xl tracking-wide text-white">
-        {value > 999 ? `${Math.floor(value / 1000)}k` : value}
+        {typeof value === "number" && value > 999 ? `${Math.floor(value / 1000)}k` : value}
       </div>
     </div>
   )
