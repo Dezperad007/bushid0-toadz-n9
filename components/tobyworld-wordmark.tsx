@@ -43,7 +43,7 @@ function CoinWord({ text }: { text: string }) {
 }
 
 interface Props {
-  /** Optional line shown under the wordmark, e.g. "Sacrosanct". */
+  /** Optional line shown under the wordmark, e.g. "Shinsei Fukashin". */
   subtitle?: string
   className?: string
 }
@@ -62,7 +62,10 @@ export function TobyWorldWordmark({ subtitle, className = "" }: Props) {
         <NotchedDisc flip />
       </span>
       {subtitle ? (
-        <span aria-hidden="true" className="mt-[0.4em] font-serif text-[0.6em] uppercase tracking-[0.3em] opacity-90">
+        <span
+          aria-hidden="true"
+          className="mt-[0.4em] whitespace-nowrap font-serif text-[0.6em] uppercase tracking-[0.22em] opacity-90"
+        >
           {subtitle}
         </span>
       ) : null}
