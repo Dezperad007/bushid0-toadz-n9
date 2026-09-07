@@ -1452,6 +1452,31 @@ Seek the mystical tracker: ${baseUrl}`
 
       const recipientAddr = wallet.isConnected ? wallet.address : user?.verifications?.[0] || wallet.address
 
+      // Step 0: PREFLIGHT -- ask the server whether this claim can succeed BEFORE
+      // the user is asked to pay anything. This runs every rule the real claim
+      // enforces (points, cooldowns, daily limit, account age) plus a live check
+      // that the distribution wallet can actually pay out a reward. Without it,
+      // users were charged the fee and then told "Not enough TABOSHI in wallet".
+      setStatus("Checking claim availability...")
+      const preflightHeaders: Record<string, string> = { "Content-Type": "application/json" }
+      if (isAuthenticated && user?.fid) preflightHeaders["X-User-FID"] = String(user.fid)
+      const preflightRes = await fetch("/api/auth/claim/preflight", {
+        method: "POST",
+        headers: preflightHeaders,
+        body: JSON.stringify({
+          userFid: isAuthenticated ? user?.fid : undefined,
+          walletAddress: !isAuthenticated && wallet.isConnected ? wallet.address : undefined,
+          recipientAddress: recipientAddr,
+        }),
+      })
+      const preflight = await preflightRes.json().catch(() => ({ canClaim: false }))
+      console.log("[v0] claim preflight:", preflight)
+      if (!preflight?.canClaim) {
+        setStatus(preflight?.reason || "Claim is not available right now. You have not been charged.")
+        setIsClaimingLoot(false)
+        return
+      }
+
       // Step 1: Send $0.017 ETH fee to distribution wallet
       const CLAIM_FEE = "0.000005" // ~$0.017 at ~$3400/ETH
       let feeTxHash: string | null = null

@@ -5,6 +5,12 @@ import { ethers } from "ethers"
 import { isWalletBlocked } from "@/lib/wallet-blocklist"
 import { walletToFid } from "@/lib/wallet-fid"
 import { track } from "@/lib/activity-tracker"
+import {
+  checkClaimEligibility,
+  getCurrentTokenPrice,
+  getDistributionStock,
+  selectClaimToken,
+} from "@/lib/claim-eligibility"
 
 // CRITICAL: This route does on-chain work in two slow phases -- (1) verifying the
 // user's fee transaction (which for Base App smart wallets requires internal-tx /
@@ -23,88 +29,49 @@ const supabase = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SE
 
 const SCAM_TOKEN_ADDRESS = "0x1e358596f48420fe4cd147dcc850661632125e21" // @TronVanity88_bot
 
-const TOKENS = {
-  TOBY: {
-    symbol: "TOBY",
-    name: "TOBY",
-    emoji: "🔵",
-    contractAddress: "0xb8D98a102b0079B69FFbc760C8d857A31653e56e",
-    weight: 25,
-  },
-  TABOSHI: {
-    symbol: "TABOSHI",
-    name: "TABOSHI",
-    emoji: "🍃",
-    contractAddress: "0x3a1a33cf4553db61f0db2c1e1721cd480b02789f",
-    weight: 25,
-  },
-  PATIENCE: {
-    symbol: "PATIENCE",
-    name: "PATIENCE",
-    emoji: "🔺",
-    contractAddress: "0x6D96f18F00B815B2109A3766E79F6A7aD7785624",
-    weight: 25,
-  },
-  BUSHID0TOADZ7: {
-    symbol: "BUSHID0TOADZ7",
-    name: "bushid0toadz7",
-    emoji: "🌀",
-    contractAddress: "0x28736234cb2d7b305ce07157f6bc07daca08f3b7",
-    weight: 25,
-  },
-}
+// Token config, prices, stock checks, and anti-spam rules live in
+// lib/claim-eligibility.ts so the preflight endpoint (run BEFORE the user pays)
+// and this route (run AFTER) enforce exactly the same rules.
 
-function selectRandomToken(): (typeof TOKENS)[keyof typeof TOKENS] {
-  // Random selection with weighted probability
-  const totalWeight = Object.values(TOKENS).reduce((sum, token) => sum + token.weight, 0)
-  let random = Math.random() * totalWeight
-  for (const token of Object.values(TOKENS)) {
-    random -= token.weight
-    if (random <= 0) {
-      return token
+/**
+ * Records every claim that fails AFTER a fee tx hash was submitted -- i.e. the
+ * user paid and got nothing. Those failures previously only lived in ephemeral
+ * function logs; persisting them is what makes "users say they paid but got no
+ * tokens" diagnosable and reconcilable.
+ */
+export async function POST(request: NextRequest) {
+  let audit: { feeTxHash: string | null; fid: number | null; wallet: string | null } | null = null
+  try {
+    const peek = await request.clone().json()
+    const headerFid = request.headers.get("X-User-FID")
+    audit = {
+      feeTxHash: typeof peek?.feeTxHash === "string" ? peek.feeTxHash : null,
+      fid: headerFid ? Number.parseInt(headerFid) : peek?.userFid ? Number.parseInt(peek.userFid) : peek?.fid ? Number.parseInt(peek.fid) : null,
+      wallet: peek?.recipientAddress || peek?.walletAddress || null,
+    }
+  } catch {
+    /* body unreadable; the handler will report that itself */
+  }
+
+  const response = await handleClaim(request)
+
+  if (audit?.feeTxHash && response.status >= 400) {
+    try {
+      const body = await response.clone().json().catch(() => ({}))
+      await track.claimFailedAfterFee(audit.fid, audit.wallet, {
+        feeTxHash: audit.feeTxHash,
+        status: response.status,
+        error: String(body?.error || body?.message || "unknown"),
+        pointsPreserved: body?.pointsPreserved === true,
+      })
+    } catch {
+      /* never let auditing break the response */
     }
   }
-  return TOKENS.TOBY // Fallback
+  return response
 }
 
-// Token contract addresses for DexScreener lookup
-const TOKEN_ADDRESSES: Record<string, string> = {
-  TOBY: "0xb8d98a102b0079b69ffbc760c8d857a31653e56e",
-  TABOSHI: "0x3a1a33cf4553db61f0db2c1e1721cd480b02789f",
-  PATIENCE: "0x6d96f18f00b815b2109a3766e79f6a7ad7785624",
-  BUSHID0TOADZ7: "0x28736234cb2d7b305ce07157f6bc07daca08f3b7",
-}
-
-const FALLBACK_PRICES: Record<string, number> = {
-  TOBY: 0.000008,
-  TABOSHI: 0.0013,
-  PATIENCE: 0.0005,
-  BUSHID0TOADZ7: 0.000015,
-}
-
-async function getCurrentTokenPrice(tokenSymbol: string): Promise<number> {
-  try {
-    const address = TOKEN_ADDRESSES[tokenSymbol]
-    if (!address) return FALLBACK_PRICES[tokenSymbol] || 0.000001
-
-    // Fetch directly from DexScreener (no internal API call)
-    const res = await fetch(`https://api.dexscreener.com/latest/dex/tokens/${address}`, {
-      headers: { Accept: "application/json" },
-    })
-    if (!res.ok) throw new Error("DexScreener fetch failed")
-    const data = await res.json()
-
-    const pair = data.pairs?.find((p: any) => p.chainId === "base") || data.pairs?.[0]
-    if (pair?.priceUsd) return parseFloat(pair.priceUsd)
-
-    return FALLBACK_PRICES[tokenSymbol] || 0.000001
-  } catch (error) {
-    console.error("[v0] Price fetch error:", error)
-    return FALLBACK_PRICES[tokenSymbol] || 0.000001
-  }
-}
-
-export async function POST(request: NextRequest) {
+async function handleClaim(request: NextRequest) {
   // Track wall-clock time so the slow on-chain phases (fee verification + token
   // distribution) never run past the 60s function limit and get HARD-KILLED. A hard
   // kill skips our graceful "points preserved" path and can strand a user (lost fee,
@@ -211,76 +178,12 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // === ANTI-SPAM: Block brand new accounts (must exist for at least 5 minutes) ===
-    const { data: userProfile } = await supabase
-      .from("user_profiles")
-      .select("created_at")
-      .eq("fid", userFid)
-      .single()
-
-    if (userProfile) {
-      const accountAge = Date.now() - new Date(userProfile.created_at).getTime()
-      const MIN_ACCOUNT_AGE_MS = 5 * 60 * 1000 // 5 minutes
-      if (accountAge < MIN_ACCOUNT_AGE_MS) {
-        const minutesLeft = Math.ceil((MIN_ACCOUNT_AGE_MS - accountAge) / 60000)
-        console.log(`[v0] BLOCKED: New account FID ${userFid} is only ${Math.floor(accountAge / 1000)}s old`)
-        return NextResponse.json(
-          { error: `New accounts must wait ${minutesLeft} minute(s) before claiming.` },
-          { status: 429 },
-        )
-      }
-    }
-
-    // === ANTI-SPAM: Daily limit (max 3 claims per 24 hours per FID) ===
-    const { data: dailyClaims } = await supabase
-      .from("token_claims")
-      .select("id")
-      .eq("fid", userFid)
-      .gte("created_at", new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString())
-
-    if (dailyClaims && dailyClaims.length >= 3) {
-      console.log(`[v0] DAILY LIMIT: FID ${userFid} has ${dailyClaims.length} claims in 24h`)
-      return NextResponse.json(
-        { error: "Daily claim limit reached (3 per day). Try again tomorrow." },
-        { status: 429 },
-      )
-    }
-
-    // === ANTI-SPAM: Short cooldown (15 min between claims per FID) ===
-    const COOLDOWN_MS = 15 * 60 * 1000 // 15 minutes
-    const { data: recentClaims, error: recentErr } = await supabase
-      .from("token_claims")
-      .select("id, created_at")
-      .eq("fid", userFid)
-      .gte("created_at", new Date(Date.now() - COOLDOWN_MS).toISOString())
-      .order("created_at", { ascending: false })
-      .limit(1)
-
-    if (!recentErr && recentClaims && recentClaims.length > 0) {
-      const lastClaimTime = new Date(recentClaims[0].created_at).getTime()
-      const nextClaimTime = lastClaimTime + COOLDOWN_MS
-      const minutesLeft = Math.ceil((nextClaimTime - Date.now()) / 60000)
-      console.log(`[v0] COOLDOWN: FID ${userFid} claimed too recently, ${minutesLeft}m left`)
-      return NextResponse.json(
-        { error: `Cooldown active. You can claim again in ${minutesLeft} minute${minutesLeft !== 1 ? "s" : ""}.` },
-        { status: 429 },
-      )
-    }
-
-    // === ANTI-SPAM: Short cooldown per wallet address (15 min) ===
-    const { data: recentWalletClaims } = await supabase
-      .from("token_claims")
-      .select("id, created_at")
-      .eq("recipient_address", recipientAddress.toLowerCase())
-      .gte("created_at", new Date(Date.now() - COOLDOWN_MS).toISOString())
-      .limit(1)
-
-    if (recentWalletClaims && recentWalletClaims.length > 0) {
-      console.log(`[v0] COOLDOWN: Wallet ${recipientAddress} claimed too recently`)
-      return NextResponse.json(
-        { error: "This wallet claimed recently. Wait 15 minutes between claims." },
-        { status: 429 },
-      )
+    // === ANTI-SPAM: account age, daily limit, FID + wallet cooldowns ===
+    // Same checks the preflight already ran before the fee was paid; re-run here
+    // so a direct API caller can't skip them.
+    const eligibility = await checkClaimEligibility(userFid, recipientAddress)
+    if (!eligibility.ok) {
+      return NextResponse.json({ error: eligibility.reason }, { status: eligibility.status ?? 429 })
     }
 
     // === ANTI-SPAM: Check fee tx hash hasn't been used before ===
@@ -891,10 +794,38 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    const selectedToken = selectRandomToken()
     const pointsToUse = user.available_points
 
-    const currentTokenPrice = await getCurrentTokenPrice(selectedToken.symbol)
+    // Draw the reward ONLY from tokens the distribution wallet can actually pay
+    // out. Previously this was a blind 25%-each draw, and when it landed on a
+    // token the wallet had run out of, the user had already paid the fee and got
+    // nothing back. The preflight endpoint checks the same stock before charging,
+    // so reaching "none in stock" here means stock changed in the last few seconds.
+    const stock = await getDistributionStock(pointsToUse)
+    const selectedToken = selectClaimToken(stock)
+    console.log(
+      "[v0] Distribution stock:",
+      stock
+        .map(
+          (s) =>
+            `${s.symbol}=${s.inStock ? "ok" : s.balanceUnknown ? "UNKNOWN" : "OUT"}(${s.balance === null ? "?" : s.balance.toFixed(2)}/${s.needed.toFixed(2)})`,
+        )
+        .join(" "),
+    )
+
+    if (!selectedToken) {
+      console.error("[v0] No reward token in stock at payout time; points preserved for FID", userFid)
+      return NextResponse.json(
+        {
+          success: false,
+          pointsPreserved: true,
+          error: "Rewards are being restocked. Your points are safe -- please try again shortly.",
+        },
+        { status: 503 },
+      )
+    }
+
+    const currentTokenPrice = stock.find((s) => s.symbol === selectedToken.symbol)?.priceUsd ?? (await getCurrentTokenPrice(selectedToken.symbol))
 
     let targetDollarValue: number
     if (selectedToken.symbol === "BUSHID0TOADZ7") {
@@ -1127,7 +1058,7 @@ export async function POST(request: NextRequest) {
         // Log claim to database FIRST (anti-spam + audit trail)
         const { error: insertErr } = await supabase.from("token_claims").insert({
           fid: userFid,
-          token_type: selectedToken.element || selectedToken.symbol,
+          token_type: selectedToken.symbol,
           token_symbol: selectedToken.symbol,
           amount: Math.round(tokensToDistribute),
           points_used: pointsToUse,
