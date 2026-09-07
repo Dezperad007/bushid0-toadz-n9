@@ -1470,7 +1470,6 @@ Seek the mystical tracker: ${baseUrl}`
         }),
       })
       const preflight = await preflightRes.json().catch(() => ({ canClaim: false }))
-      console.log("[v0] claim preflight:", preflight)
       if (!preflight?.canClaim) {
         setStatus(preflight?.reason || "Claim is not available right now. You have not been charged.")
         setIsClaimingLoot(false)
