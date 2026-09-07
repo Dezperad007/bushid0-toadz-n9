@@ -98,6 +98,17 @@ export const track = {
     meta: { tokenSymbol?: string; amount?: number; pointsUsed?: number; txHash?: string } = {},
   ) => logActivity({ category: "claim", eventType: "token_claimed", fid, walletAddress, metadata: meta }),
 
+  /**
+   * A claim that failed AFTER the user paid the fee. This is the "I paid and got
+   * nothing" case users report; until now it was never persisted anywhere, so it
+   * could not be diagnosed or reconciled after the fact.
+   */
+  claimFailedAfterFee: (
+    fid: number | null,
+    walletAddress: string | null,
+    meta: { feeTxHash?: string | null; status: number; error: string; pointsPreserved?: boolean },
+  ) => logActivity({ category: "claim", eventType: "claim_failed_after_fee", fid, walletAddress, metadata: meta }),
+
   walletView: (
     fid: number | null,
     walletAddress: string | null,

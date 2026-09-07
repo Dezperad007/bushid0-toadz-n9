@@ -1452,6 +1452,30 @@ Seek the mystical tracker: ${baseUrl}`
 
       const recipientAddr = wallet.isConnected ? wallet.address : user?.verifications?.[0] || wallet.address
 
+      // Step 0: PREFLIGHT -- ask the server whether this claim can succeed BEFORE
+      // the user is asked to pay anything. This runs every rule the real claim
+      // enforces (points, cooldowns, daily limit, account age) plus a live check
+      // that the distribution wallet can actually pay out a reward. Without it,
+      // users were charged the fee and then told "Not enough TABOSHI in wallet".
+      setStatus("Checking claim availability...")
+      const preflightHeaders: Record<string, string> = { "Content-Type": "application/json" }
+      if (isAuthenticated && user?.fid) preflightHeaders["X-User-FID"] = String(user.fid)
+      const preflightRes = await fetch("/api/auth/claim/preflight", {
+        method: "POST",
+        headers: preflightHeaders,
+        body: JSON.stringify({
+          userFid: isAuthenticated ? user?.fid : undefined,
+          walletAddress: !isAuthenticated && wallet.isConnected ? wallet.address : undefined,
+          recipientAddress: recipientAddr,
+        }),
+      })
+      const preflight = await preflightRes.json().catch(() => ({ canClaim: false }))
+      if (!preflight?.canClaim) {
+        setStatus(preflight?.reason || "Claim is not available right now. You have not been charged.")
+        setIsClaimingLoot(false)
+        return
+      }
+
       // Step 1: Send $0.017 ETH fee to distribution wallet
       const CLAIM_FEE = "0.000005" // ~$0.017 at ~$3400/ETH
       let feeTxHash: string | null = null
@@ -2402,6 +2426,13 @@ Seek the mystical tracker: ${baseUrl}`
                     <span className="truncate font-serif tracking-wide">Bushid0 Toadz</span>
                 </Button>
 
+                <Button
+                  onClick={() => navigateToPage("/vault")}
+                  className="w-full bg-[#001F3F] border border-[#7B61FF] hover:bg-[#7B61FF]/20 text-white transition-all duration-200 transform hover:scale-105 active:scale-95 py-2 sm:py-3 px-2 text-sm sm:text-base"
+                >
+                    <span className="truncate font-serif tracking-wide">TobyWorld Vault</span>
+                </Button>
+
                 {/* Study This Dropdown */}
                 <div className="dropdown-container">
                   <button
@@ -2414,7 +2445,7 @@ Seek the mystical tracker: ${baseUrl}`
                     }}
                     className="w-full bg-red-700 hover:bg-red-600 text-white py-2 px-4 rounded-lg flex items-center justify-center gap-2 text-sm font-medium transition-colors"
                   >
-                    <span className="font-serif tracking-wide">Study This</span>
+                    <span className="font-serif tracking-wide">$tudy</span>
                     <svg
                       className={`w-4 h-4 transition-transform duration-200 ${showCommunityDropdown ? "rotate-180" : ""}`}
                       fill="none"
@@ -2432,12 +2463,51 @@ Seek the mystical tracker: ${baseUrl}`
                         onClick={(e) => {
                           e.preventDefault()
                           e.stopPropagation()
+                          handleExternalLink("https://tobyworld.app")
+                          setTimeout(() => setShowCommunityDropdown(false), 100)
+                        }}
+                        className="w-full text-left px-4 py-3 text-white hover:bg-gray-700 transition-colors text-sm flex items-center gap-2 font-semibold"
+                      >
+                        tobyworld.app
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.preventDefault()
+                          e.stopPropagation()
                           handleExternalLink("https://x.com/toadgod1017")
                           setTimeout(() => setShowCommunityDropdown(false), 100)
                         }}
-                        className="w-full text-left px-4 py-3 text-white hover:bg-gray-700 transition-colors text-sm flex items-center gap-2"
+                        className="w-full text-left px-4 py-3 text-white hover:bg-gray-700 transition-colors text-sm flex items-center gap-2 border-t border-gray-700"
                       >
                         @toadgod1017
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.preventDefault()
+                          e.stopPropagation()
+                          handleExternalLink("https://x.com/Tobyonbase")
+                          setTimeout(() => setShowCommunityDropdown(false), 100)
+                        }}
+                        className="w-full text-left px-4 py-3 text-white hover:bg-gray-700 transition-colors text-sm flex items-center gap-2 border-t border-gray-700"
+                      >
+                        @Tobyonbase
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.preventDefault()
+                          e.stopPropagation()
+                          handleExternalLink("https://x.com/ahushbeforedawn")
+                          setTimeout(() => setShowCommunityDropdown(false), 100)
+                        }}
+                        className="w-full text-left px-4 py-3 text-white hover:bg-gray-700 transition-colors text-sm flex items-center gap-2 border-t border-gray-700"
+                      >
+                        @ahushbeforedawn
                       </button>
 
                       <button
