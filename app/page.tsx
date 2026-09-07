@@ -2429,9 +2429,22 @@ Seek the mystical tracker: ${baseUrl}`
 
                 <Button
                   onClick={() => navigateToPage("/vault")}
-                  className="w-full h-auto bg-[#001F3F] border border-[#7B61FF] hover:bg-[#7B61FF]/20 text-white transition-all duration-200 transform hover:scale-105 active:scale-95 py-2.5 sm:py-3 px-2 text-sm sm:text-base"
+                  className="group relative isolate w-full h-auto overflow-hidden bg-[#001F3F] border border-[#7B61FF] hover:bg-[#001F3F] text-white transition-all duration-200 transform hover:scale-105 active:scale-95 py-2.5 sm:py-3 px-2 text-sm sm:text-base"
                 >
-                  <TobyWorldWordmark subtitle="Sacrosanct" />
+                  <img
+                    src="/images/tobyworld-island.png"
+                    alt=""
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 -z-10 h-full w-full object-cover object-[center_40%] scale-105 transition-transform duration-500 group-hover:scale-110"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 -z-10 bg-[#001F3F]/35 transition-colors duration-300 group-hover:bg-[#001F3F]/20"
+                  />
+                  <TobyWorldWordmark
+                    subtitle="Sacrosanct"
+                    className="[text-shadow:0_1px_2px_rgba(0,0,0,0.85),0_0_14px_rgba(0,0,0,0.6)] drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]"
+                  />
                 </Button>
 
                 {/* Study This Dropdown */}
