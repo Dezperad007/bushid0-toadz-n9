@@ -1,12 +1,16 @@
 import type { NftRarity, RarityTier } from "@/lib/tobyworld-nfts"
 
-/** Tier palette stays inside the vault's navy/purple system; only Mythic borrows amber. */
+/**
+ * Tier palette stays inside the vault's navy/purple system; only Mythic borrows
+ * amber. Chips sit on top of bright island art, so they use a solid navy base
+ * with a tier-coloured border rather than a translucent tint.
+ */
 export const TIER_STYLES: Record<RarityTier, { chip: string; text: string }> = {
-  Mythic: { chip: "border-amber-300/70 bg-amber-300/15", text: "text-amber-200" },
-  Legendary: { chip: "border-[#B7A9FF]/70 bg-[#B7A9FF]/15", text: "text-[#D9D2FF]" },
-  Epic: { chip: "border-[#7B61FF]/70 bg-[#7B61FF]/20", text: "text-[#B7A9FF]" },
-  Rare: { chip: "border-[#1652F0]/70 bg-[#1652F0]/20", text: "text-[#8FB0FF]" },
-  Common: { chip: "border-gray-500/50 bg-gray-700/40", text: "text-gray-300" },
+  Mythic: { chip: "border-amber-300 bg-[#001F3F]/95", text: "text-amber-200" },
+  Legendary: { chip: "border-[#B7A9FF] bg-[#001F3F]/95", text: "text-[#E4DEFF]" },
+  Epic: { chip: "border-[#7B61FF] bg-[#001F3F]/95", text: "text-[#C9BEFF]" },
+  Rare: { chip: "border-[#4F7CFF] bg-[#001F3F]/95", text: "text-[#A9C1FF]" },
+  Common: { chip: "border-gray-500 bg-[#001F3F]/95", text: "text-gray-200" },
 }
 
 export function RarityBadge({ rarity, compact = false }: { rarity: NftRarity; compact?: boolean }) {

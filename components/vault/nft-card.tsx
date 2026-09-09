@@ -72,16 +72,18 @@ export function NftCard({ nft, index, onSelect, holderLabel }: NftCardProps) {
         {/* Sans, not Cinzel: the serif has no lowercase glyphs and would flatten "taboshi1" into "TABOSHI1". */}
         <div className="truncate font-sans text-sm font-semibold tracking-wide text-white">{nft.name}</div>
         <div className="flex items-center justify-between gap-2 text-[11px] text-gray-400">
-          <span className="truncate">
-            #{nft.tokenId.length > 10 ? `${nft.tokenId.slice(0, 8)}…` : nft.tokenId}
-            {holderLabel && <span className="text-gray-500"> · {holderLabel}</span>}
-          </span>
+          <span className="shrink-0">#{nft.tokenId.length > 10 ? `${nft.tokenId.slice(0, 8)}…` : nft.tokenId}</span>
           <span className="shrink-0 text-[#7B61FF]">
             {nft.rarity
               ? `#${nft.rarity.rank}/${nft.rarity.outOf}`
               : `${nft.traits.length} ${nft.traits.length === 1 ? "trait" : "traits"}`}
           </span>
         </div>
+        {holderLabel && (
+          <div className="truncate text-[10px] uppercase tracking-wider text-gray-500" title={holderLabel}>
+            {holderLabel}
+          </div>
+        )}
       </div>
     </button>
   )
