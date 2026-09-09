@@ -56,9 +56,31 @@ export const RARITY_COLLECTIONS: NftCollectionKey[] = ["DEEDS", "LORE"]
 // for new mints and flipped URIs once it's older than this.
 const REINDEX_AFTER_MS = 6 * 60 * 60 * 1000
 
-/** Ids probed per round (20 RPC batches of 10 in flight). A fully empty round ends discovery. */
+/** Ids probed per round (20 RPC batches of 10 in flight). */
 const DISCOVERY_CHUNK = 200
 const DISCOVERY_MAX_ID = 20_000
+/**
+ * Consecutive empty chunks tolerated before discovery stops. Collections can
+ * have permanent holes (allocation ranges that expired unminted), so a single
+ * empty chunk must not end the scan.
+ */
+const DISCOVERY_EMPTY_CHUNK_LIMIT = 10
+
+/**
+ * Id ranges that are known to be minted, from each collection's published
+ * supply schedule. Discovery scans these first so a hole between allocations
+ * never hides the ranges after it, then keeps probing past the last one to
+ * catch anything new.
+ *
+ * Deeds: community forge 1-1369 (closed; 1370-2500 expired and can never
+ * mint), treasury 2501-3500, AMM reserve 3501-4000. Canonical supply 2,869.
+ */
+const KNOWN_ID_RANGES: Partial<Record<NftCollectionKey, [number, number][]>> = {
+  DEEDS: [
+    [1, 1369],
+    [2501, 4000],
+  ],
+}
 
 export type TraitStats = Record<string, Record<string, { count: number; pct: number }>>
 
@@ -178,11 +200,17 @@ async function probeTokenUris(address: string, from: number, to: number): Promis
 }
 
 /**
- * Walk token ids upward in chunks until a whole chunk comes back unminted.
- * Records every minted token's current URI; tokens whose URI changed since the
- * last run (a reveal) get their metadata cleared so they're re-hydrated.
+ * Find every minted token id. Known allocation ranges are scanned first, then
+ * discovery keeps walking upward past them until it has seen a long run of
+ * empty chunks. Records every minted token's current URI; tokens whose URI
+ * changed since the last run (a reveal) get their metadata cleared so they're
+ * re-hydrated.
  */
-async function discoverTokens(collection: NftCollectionKey, deadline: number): Promise<number> {
+async function discoverTokens(
+  collection: NftCollectionKey,
+  deadline: number,
+  options: { scanTail: boolean },
+): Promise<number> {
   const meta = TOBYWORLD_NFT_COLLECTIONS[collection]
 
   const existingRows = await selectAllTokens<{ token_id: string; token_uri: string | null }>(
@@ -191,19 +219,13 @@ async function discoverTokens(collection: NftCollectionKey, deadline: number): P
   )
   const existing = new Map(existingRows.map((r) => [String(r.token_id), r.token_uri]))
 
-  let from = 1
-  let total = 0
-  while (from <= DISCOVERY_MAX_ID && Date.now() < deadline) {
-    const to = from + DISCOVERY_CHUNK - 1
+  async function scanChunk(from: number, to: number): Promise<number> {
     const found = await probeTokenUris(meta.address, from, to)
-    if (found.size === 0) break
-    total += found.size
 
     const rows: Record<string, unknown>[] = []
     for (const [id, uri] of found) {
       const key = String(id)
-      const prior = existing.get(key)
-      if (prior === uri) continue
+      if (existing.get(key) === uri) continue
       // New token, or its URI flipped (reveal): store the URI and clear stale metadata.
       rows.push({
         collection,
@@ -225,9 +247,46 @@ async function discoverTokens(collection: NftCollectionKey, deadline: number): P
         .upsert(rows, { onConflict: "collection,token_id" })
       if (upsertError) throw upsertError
     }
-    from = to + 1
+    return found.size
   }
-  return total
+
+  // Known ranges are expected to be fully minted, so a chunk whose every id is
+  // already indexed can be skipped. This makes discovery resumable: a pass cut
+  // off by the deadline picks up where it left off on the next call.
+  const known = KNOWN_ID_RANGES[collection] ?? []
+  for (const [start, end] of known) {
+    for (let from = start; from <= end && Date.now() < deadline; from += DISCOVERY_CHUNK) {
+      const to = Math.min(from + DISCOVERY_CHUNK - 1, end)
+      let complete = true
+      for (let id = from; id <= to; id++) {
+        if (!existing.has(String(id))) {
+          complete = false
+          break
+        }
+      }
+      if (!complete) await scanChunk(from, to)
+    }
+  }
+
+  // Continue past the last known range (or from 1) to pick up anything unlisted.
+  if (options.scanTail) {
+    let from = known.length > 0 ? known[known.length - 1][1] + 1 : 1
+    let emptyStreak = 0
+    while (from <= DISCOVERY_MAX_ID && Date.now() < deadline) {
+      const to = from + DISCOVERY_CHUNK - 1
+      const count = await scanChunk(from, to)
+      emptyStreak = count === 0 ? emptyStreak + 1 : 0
+      if (emptyStreak >= DISCOVERY_EMPTY_CHUNK_LIMIT) break
+      from = to + 1
+    }
+  }
+
+  const { count, error } = await supabase
+    .from("nft_token_index")
+    .select("token_id", { count: "exact", head: true })
+    .eq("collection", collection)
+  if (error) throw error
+  return count ?? existing.size
 }
 
 /** A token counts as revealed once it publishes at least one trait. */
@@ -404,10 +463,15 @@ export async function runIndexBatch(
 
     if (stale) {
       await upsertRun(collection, { status: "running", started_at: new Date().toISOString(), error: null })
-      const total = await discoverTokens(collection, deadline)
+      const total = await discoverTokens(collection, deadline, { scanTail: true })
       await upsertRun(collection, { total_supply: total })
     } else if (run.status === "complete") {
       return run
+    } else {
+      // Mid-run: finish any known ranges an earlier pass didn't reach. Chunks
+      // already indexed are skipped, so this is cheap once discovery is done.
+      const total = await discoverTokens(collection, deadline, { scanTail: false })
+      await upsertRun(collection, { total_supply: total })
     }
 
     await hydratePending(collection, deadline)
