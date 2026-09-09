@@ -69,7 +69,8 @@ export function NftCard({ nft, index, onSelect, holderLabel }: NftCardProps) {
       </div>
 
       <div className="flex flex-col gap-1 p-3">
-        <div className="truncate font-serif text-sm tracking-wide text-white">{nft.name}</div>
+        {/* Sans, not Cinzel: the serif has no lowercase glyphs and would flatten "taboshi1" into "TABOSHI1". */}
+        <div className="truncate font-sans text-sm font-semibold tracking-wide text-white">{nft.name}</div>
         <div className="flex items-center justify-between gap-2 text-[11px] text-gray-400">
           <span className="truncate">
             #{nft.tokenId.length > 10 ? `${nft.tokenId.slice(0, 8)}…` : nft.tokenId}

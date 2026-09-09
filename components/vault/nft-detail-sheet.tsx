@@ -38,7 +38,7 @@ export function NftDetailSheet({ nft, walletNames, onClose, onOpenExternal }: Nf
           <div className="mx-auto flex w-full max-w-2xl flex-col gap-5 p-5 pb-8">
             <SheetHeader className="p-0 text-left">
               <div className="text-[10px] uppercase tracking-[0.25em] text-[#7B61FF]">{collection.name}</div>
-              <SheetTitle className="font-serif text-2xl tracking-wide text-white text-balance">{nft.name}</SheetTitle>
+              <SheetTitle className="font-sans text-2xl font-bold tracking-wide text-white text-balance">{nft.name}</SheetTitle>
               <SheetDescription className="text-gray-400">
                 {collection.standard} · Token #{nft.tokenId}
                 {nft.balance > 1 && (
