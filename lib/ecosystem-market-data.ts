@@ -1,0 +1,194 @@
+/**
+ * Real market + holder data for the three ecosystem tokens.
+ *
+ * Every number here comes from a verifiable source. Nothing is estimated,
+ * scaled, or simulated: when a source is unavailable the field is `null` and
+ * the UI is expected to show a dash rather than a made-up value.
+ *
+ *  - Holder counts: Blockscout (Base explorer), exact on-chain `holders_count`.
+ *  - Price / market cap / 24h change / volume: DexScreener, deepest Base pair
+ *    where the token is the base asset.
+ *  - 7d / 30d price change: CoinGecko (DexScreener only exposes 24h).
+ */
+
+export const ECOSYSTEM_TOKENS = {
+  toby: {
+    symbol: "TOBY",
+    address: "0xb8D98a102b0079B69FFbc760C8d857A31653e56e",
+  },
+  taboshi: {
+    symbol: "TABOSHI",
+    address: "0x3a1a33cf4553db61f0db2c1e1721cd480b02789f",
+  },
+  patience: {
+    symbol: "PATIENCE",
+    address: "0x6D96f18F00B815B2109A3766E79F6A7aD7785624",
+  },
+} as const
+
+export type EcosystemTokenKey = keyof typeof ECOSYSTEM_TOKENS
+
+export type TokenMarketData = {
+  price: number | null
+  /** Circulating market cap in USD (DexScreener `marketCap`). */
+  marketCap: number | null
+  /** Fully diluted valuation in USD. */
+  fdv: number | null
+  volume24h: number | null
+  liquidityUsd: number | null
+  priceChange24h: number | null
+  priceChange7d: number | null
+  priceChange30d: number | null
+  /** Exact on-chain holder count, or null when the explorer is unavailable. */
+  holders: number | null
+  /** True only when `holders` is a real explorer value. */
+  holdersAccurate: boolean
+  sources: string[]
+}
+
+export type EcosystemMarketData = Record<EcosystemTokenKey, TokenMarketData>
+
+const FETCH_TIMEOUT_MS = 7000
+
+async function fetchJson(url: string): Promise<unknown | null> {
+  try {
+    const res = await fetch(url, {
+      headers: { Accept: "application/json", "User-Agent": "ToadTracker/1.0" },
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      cache: "no-store",
+    })
+    if (!res.ok) return null
+    return await res.json()
+  } catch {
+    return null
+  }
+}
+
+function num(v: unknown): number | null {
+  const n = typeof v === "string" ? Number(v) : (v as number)
+  return typeof n === "number" && Number.isFinite(n) ? n : null
+}
+
+/** Exact holder count from the Base Blockscout explorer. */
+export async function fetchHolderCount(address: string): Promise<number | null> {
+  const data = (await fetchJson(`https://base.blockscout.com/api/v2/tokens/${address}`)) as
+    | { holders_count?: unknown; holders?: unknown }
+    | null
+  const count = num(data?.holders_count ?? data?.holders)
+  return count !== null && count > 0 ? Math.round(count) : null
+}
+
+type DexPair = {
+  chainId?: string
+  baseToken?: { address?: string }
+  priceUsd?: string
+  marketCap?: number
+  fdv?: number
+  liquidity?: { usd?: number }
+  volume?: { h24?: number }
+  priceChange?: { h24?: number }
+}
+
+/**
+ * Deepest Base pair where this token is the base asset. Taking `pairs[0]`
+ * blindly can return a pair on another chain or one where the token is the
+ * quote asset, which yields a wrong price/market cap.
+ */
+async function fetchDexScreener(address: string) {
+  const data = (await fetchJson(`https://api.dexscreener.com/latest/dex/tokens/${address}`)) as
+    | { pairs?: DexPair[] }
+    | null
+  const pair = (data?.pairs ?? [])
+    .filter(
+      (p) => p.chainId === "base" && p.baseToken?.address?.toLowerCase() === address.toLowerCase(),
+    )
+    .sort((a, b) => (b.liquidity?.usd ?? 0) - (a.liquidity?.usd ?? 0))[0]
+  if (!pair) return null
+  return {
+    price: num(pair.priceUsd),
+    marketCap: num(pair.marketCap),
+    fdv: num(pair.fdv),
+    volume24h: num(pair.volume?.h24),
+    liquidityUsd: num(pair.liquidity?.usd),
+    priceChange24h: num(pair.priceChange?.h24),
+  }
+}
+
+async function fetchCoinGecko(address: string) {
+  const data = (await fetchJson(
+    `https://api.coingecko.com/api/v3/coins/base/contract/${address.toLowerCase()}`,
+  )) as {
+    market_data?: {
+      current_price?: { usd?: number }
+      market_cap?: { usd?: number }
+      fully_diluted_valuation?: { usd?: number }
+      total_volume?: { usd?: number }
+      price_change_percentage_24h?: number
+      price_change_percentage_7d?: number
+      price_change_percentage_30d?: number
+    }
+  } | null
+  const m = data?.market_data
+  if (!m) return null
+  return {
+    price: num(m.current_price?.usd),
+    marketCap: num(m.market_cap?.usd),
+    fdv: num(m.fully_diluted_valuation?.usd),
+    volume24h: num(m.total_volume?.usd),
+    priceChange24h: num(m.price_change_percentage_24h),
+    priceChange7d: num(m.price_change_percentage_7d),
+    priceChange30d: num(m.price_change_percentage_30d),
+  }
+}
+
+async function fetchTokenMarketData(address: string): Promise<TokenMarketData> {
+  const [holders, dex, gecko] = await Promise.all([
+    fetchHolderCount(address),
+    fetchDexScreener(address),
+    fetchCoinGecko(address),
+  ])
+
+  const sources: string[] = []
+  if (holders !== null) sources.push("blockscout")
+  if (dex) sources.push("dexscreener")
+  if (gecko) sources.push("coingecko")
+
+  return {
+    price: dex?.price ?? gecko?.price ?? null,
+    marketCap: dex?.marketCap ?? gecko?.marketCap ?? null,
+    fdv: dex?.fdv ?? gecko?.fdv ?? null,
+    volume24h: dex?.volume24h ?? gecko?.volume24h ?? null,
+    liquidityUsd: dex?.liquidityUsd ?? null,
+    priceChange24h: dex?.priceChange24h ?? gecko?.priceChange24h ?? null,
+    priceChange7d: gecko?.priceChange7d ?? null,
+    priceChange30d: gecko?.priceChange30d ?? null,
+    holders,
+    holdersAccurate: holders !== null,
+    sources,
+  }
+}
+
+/** Fetch real data for all three ecosystem tokens in parallel. */
+export async function fetchEcosystemMarketData(): Promise<EcosystemMarketData> {
+  const [toby, taboshi, patience] = await Promise.all([
+    fetchTokenMarketData(ECOSYSTEM_TOKENS.toby.address),
+    fetchTokenMarketData(ECOSYSTEM_TOKENS.taboshi.address),
+    fetchTokenMarketData(ECOSYSTEM_TOKENS.patience.address),
+  ])
+  return { toby, taboshi, patience }
+}
+
+export function formatUsdCompact(value: number | null): string {
+  if (value === null) return "—"
+  if (value >= 1e9) return `$${(value / 1e9).toFixed(2)}B`
+  if (value >= 1e6) return `$${(value / 1e6).toFixed(2)}M`
+  if (value >= 1e3) return `$${(value / 1e3).toFixed(1)}K`
+  return `$${value.toLocaleString()}`
+}
+
+export function formatCountCompact(value: number | null): string {
+  if (value === null) return "—"
+  if (value >= 1e6) return `${(value / 1e6).toFixed(2)}M`
+  if (value >= 1e3) return `${(value / 1e3).toFixed(1)}K`
+  return value.toLocaleString()
+}
