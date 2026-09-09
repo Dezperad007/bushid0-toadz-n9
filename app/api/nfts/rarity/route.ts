@@ -32,7 +32,9 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: `collection must be one of ${RARITY_COLLECTIONS.join(", ")}` }, { status: 400 })
   }
   try {
-    const run = await runIndexBatch(collection, 40_000)
+    // Soft budget: the deadline is checked between batches, and one slow IPFS
+    // batch can add ~15s, so stay well under maxDuration.
+    const run = await runIndexBatch(collection, 30_000)
     return NextResponse.json({ run })
   } catch (error) {
     console.error("[v0] /api/nfts/rarity POST failed:", error)

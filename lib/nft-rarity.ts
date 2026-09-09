@@ -347,7 +347,7 @@ async function finalizeRanks(collection: NftCollectionKey) {
  * Advance the index for one collection within `budgetMs`. Safe to call
  * repeatedly; each call picks up where the last one stopped.
  */
-export async function runIndexBatch(collection: NftCollectionKey, budgetMs = 40_000): Promise<IndexRun> {
+export async function runIndexBatch(collection: NftCollectionKey, budgetMs = 30_000): Promise<IndexRun> {
   if (!RARITY_COLLECTIONS.includes(collection)) throw new Error(`No rarity index for ${collection}`)
   const deadline = Date.now() + budgetMs
 
