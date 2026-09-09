@@ -12,7 +12,6 @@ import {
   type NftCollectionKey,
   type NftRarity,
   type NftTrait,
-  type RarityTier,
 } from "@/lib/tobyworld-nfts"
 
 /**
@@ -23,10 +22,33 @@ import {
  * writes what it finished, and reports progress, so the client can keep poking
  * it until the run completes without any single request running long.
  *
- * Score = sum over traits of (revealedTotal / countWithSameValue). A token
- * whose every trait is common scores near the trait count; one with a 1-of-1
- * trait scores in the thousands. Rank 1 is the highest score.
+ * Scoring follows OpenRarity, the open standard OpenSea displays: every trait
+ * type in the collection contributes -log2(p) where p is the share of revealed
+ * tokens with that exact value (tokens missing a type count as "None"), the
+ * sum is normalised by the collection's total entropy, and ties share a rank.
  */
+
+/**
+ * PostgREST silently caps any select at 1,000 rows, so whole-collection reads
+ * must page or the ranking quietly drops everything past the first thousand.
+ */
+const PAGE = 1000
+async function selectAllTokens<T>(collection: NftCollectionKey, columns: string): Promise<T[]> {
+  const out: T[] = []
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await supabase
+      .from("nft_token_index")
+      .select(columns)
+      .eq("collection", collection)
+      .order("token_num", { ascending: true })
+      .range(from, from + PAGE - 1)
+    if (error) throw error
+    const rows = (data ?? []) as unknown as T[]
+    out.push(...rows)
+    if (rows.length < PAGE) break
+  }
+  return out
+}
 
 export const RARITY_COLLECTIONS: NftCollectionKey[] = ["DEEDS", "LORE"]
 
@@ -87,15 +109,6 @@ export async function getIndexRun(collection: NftCollectionKey): Promise<IndexRu
   return data ? rowToRun(data as RunRow) : null
 }
 
-export function tierForRank(rank: number, outOf: number): RarityTier {
-  const pct = rank / Math.max(1, outOf)
-  if (pct <= 0.01) return "Mythic"
-  if (pct <= 0.05) return "Legendary"
-  if (pct <= 0.15) return "Epic"
-  if (pct <= 0.35) return "Rare"
-  return "Common"
-}
-
 // ---------------------------------------------------------------------------
 // Lookup (used by the holdings API)
 // ---------------------------------------------------------------------------
@@ -131,7 +144,6 @@ export async function lookupRarity(collection: NftCollectionKey, tokenIds: strin
             score: Number(row.rarity_score),
             rank: Number(row.rarity_rank),
             outOf: run.revealedCount,
-            tier: tierForRank(Number(row.rarity_rank), run.revealedCount),
           }
         : null,
       traitStats: run.traitStats,
@@ -173,12 +185,11 @@ async function probeTokenUris(address: string, from: number, to: number): Promis
 async function discoverTokens(collection: NftCollectionKey, deadline: number): Promise<number> {
   const meta = TOBYWORLD_NFT_COLLECTIONS[collection]
 
-  const { data: existingRows, error } = await supabase
-    .from("nft_token_index")
-    .select("token_id, token_uri")
-    .eq("collection", collection)
-  if (error) throw error
-  const existing = new Map((existingRows ?? []).map((r) => [String(r.token_id), r.token_uri as string | null]))
+  const existingRows = await selectAllTokens<{ token_id: string; token_uri: string | null }>(
+    collection,
+    "token_id, token_uri",
+  )
+  const existing = new Map(existingRows.map((r) => [String(r.token_id), r.token_uri]))
 
   let from = 1
   let total = 0
@@ -272,24 +283,39 @@ async function hydratePending(collection: NftCollectionKey, deadline: number): P
   return done
 }
 
-/** Compute trait frequencies, scores, and ranks across all revealed tokens, then persist. */
+/**
+ * Compute trait frequencies, OpenRarity scores, and ranks across all revealed
+ * tokens, then persist.
+ *
+ * OpenRarity (github.com/OpenRarity) is what OpenSea shows as "Rarity rank":
+ *   - every trait type seen anywhere in the collection counts for every token;
+ *     a token lacking a type has the value "None" for it
+ *   - a token's information content is Σ -log2(p) over its trait values, where
+ *     p = tokens with that value / revealed total
+ *   - scores are divided by the collection entropy (Σ over all values of
+ *     -p·log2 p) so they're comparable across collections
+ *   - higher score = rarer; equal scores share a rank
+ */
 async function finalizeRanks(collection: NftCollectionKey) {
-  const { data, error } = await supabase
-    .from("nft_token_index")
-    .select("token_id, traits, revealed")
-    .eq("collection", collection)
-  if (error) throw error
-
-  const rows = (data ?? []) as { token_id: string; traits: NftTrait[]; revealed: boolean }[]
+  const rows = await selectAllTokens<{ token_id: string; traits: NftTrait[]; revealed: boolean }>(
+    collection,
+    "token_id, traits, revealed",
+  )
   const revealed = rows.filter((r) => r.revealed && Array.isArray(r.traits) && r.traits.length > 0)
   const revealedTotal = revealed.length
 
+  const NONE = "None"
   const counts: Record<string, Record<string, number>> = {}
   for (const r of revealed) {
     for (const t of r.traits) {
       counts[t.traitType] ??= {}
       counts[t.traitType][t.value] = (counts[t.traitType][t.value] ?? 0) + 1
     }
+  }
+  const allTypes = Object.keys(counts)
+  for (const type of allTypes) {
+    const missing = revealed.filter((r) => !r.traits.some((t) => t.traitType === type)).length
+    if (missing > 0) counts[type][NONE] = (counts[type][NONE] ?? 0) + missing
   }
 
   const traitStats: TraitStats = {}
@@ -300,31 +326,43 @@ async function finalizeRanks(collection: NftCollectionKey) {
     }
   }
 
-  // Tokens missing a trait type others have are implicitly "None" for that type,
-  // which is itself a (possibly rare) property.
-  const allTypes = Object.keys(counts)
-  const noneCounts: Record<string, number> = {}
-  for (const type of allTypes) {
-    noneCounts[type] = revealed.filter((r) => !r.traits.some((t) => t.traitType === type)).length
+  let collectionEntropy = 0
+  for (const values of Object.values(counts)) {
+    for (const count of Object.values(values)) {
+      const p = count / revealedTotal
+      collectionEntropy += -p * Math.log2(p)
+    }
   }
+  const normaliser = collectionEntropy > 0 ? collectionEntropy : 1
 
   const scored = revealed.map((r) => {
-    let score = 0
+    let informationContent = 0
     for (const type of allTypes) {
       const t = r.traits.find((x) => x.traitType === type)
-      const count = t ? counts[type][t.value] : noneCounts[type]
-      if (count > 0) score += revealedTotal / count
+      const count = counts[type][t ? t.value : NONE]
+      informationContent += -Math.log2(count / revealedTotal)
     }
-    return { token_id: r.token_id, score }
+    return { token_id: r.token_id, score: informationContent / normaliser }
   })
   scored.sort((a, b) => b.score - a.score || Number(a.token_id) - Number(b.token_id))
 
-  const updates = scored.map((s, i) => ({
-    collection,
-    token_id: s.token_id,
-    rarity_score: Math.round(s.score * 100) / 100,
-    rarity_rank: i + 1,
-  }))
+  // Dense ranks with ties: two tokens with identical scores get the same rank
+  // and the next distinct score continues from the running position.
+  let rank = 0
+  let previous = Number.NaN
+  const updates = scored.map((s, i) => {
+    const rounded = Math.round(s.score * 1e6) / 1e6
+    if (rounded !== previous) {
+      rank = i + 1
+      previous = rounded
+    }
+    return {
+      collection,
+      token_id: s.token_id,
+      rarity_score: Math.round(s.score * 10_000) / 10_000,
+      rarity_rank: rank,
+    }
+  })
   for (let i = 0; i < updates.length; i += 500) {
     const { error: upsertError } = await supabase
       .from("nft_token_index")
@@ -347,13 +385,18 @@ async function finalizeRanks(collection: NftCollectionKey) {
  * Advance the index for one collection within `budgetMs`. Safe to call
  * repeatedly; each call picks up where the last one stopped.
  */
-export async function runIndexBatch(collection: NftCollectionKey, budgetMs = 30_000): Promise<IndexRun> {
+export async function runIndexBatch(
+  collection: NftCollectionKey,
+  budgetMs = 30_000,
+  options: { force?: boolean } = {},
+): Promise<IndexRun> {
   if (!RARITY_COLLECTIONS.includes(collection)) throw new Error(`No rarity index for ${collection}`)
   const deadline = Date.now() + budgetMs
 
   try {
     const run = await getIndexRun(collection)
     const stale =
+      options.force ||
       !run ||
       run.status === "idle" ||
       run.status === "error" ||

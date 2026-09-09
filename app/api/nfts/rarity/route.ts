@@ -34,7 +34,8 @@ export async function POST(request: NextRequest) {
   try {
     // Soft budget: the deadline is checked between batches, and one slow IPFS
     // batch can add ~15s, so stay well under maxDuration.
-    const run = await runIndexBatch(collection, 30_000)
+    const force = request.nextUrl.searchParams.get("force") === "1"
+    const run = await runIndexBatch(collection, 30_000, { force })
     return NextResponse.json({ run })
   } catch (error) {
     console.error("[v0] /api/nfts/rarity POST failed:", error)

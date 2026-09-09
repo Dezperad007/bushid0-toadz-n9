@@ -91,16 +91,16 @@ export interface NftTrait {
   pct?: number
 }
 
-export type RarityTier = "Mythic" | "Legendary" | "Epic" | "Rare" | "Common"
-
 export interface NftRarity {
-  /** Sum of 1/frequency across traits; higher is rarer. */
+  /**
+   * OpenRarity information-content score (the method OpenSea displays): the sum
+   * of -log2(p) over every trait type, normalised by collection entropy. Higher is rarer.
+   */
   score: number
-  /** 1 = rarest revealed token in the collection. */
+  /** 1 = rarest revealed token in the collection. Ties share a rank, like OpenSea. */
   rank: number
   /** Number of revealed tokens the rank is out of. */
   outOf: number
-  tier: RarityTier
 }
 
 export interface NftHolder {

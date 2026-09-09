@@ -23,7 +23,7 @@ export function NftCard({ nft, index, onSelect, holderLabel }: NftCardProps) {
       onClick={() => onSelect(nft)}
       className="vault-rise group relative flex flex-col overflow-hidden rounded-lg border border-[#7B61FF]/25 bg-[#001F3F] text-left transition-all duration-300 hover:-translate-y-1 hover:border-[#7B61FF] hover:shadow-[0_0_28px_-6px_rgba(123,97,255,0.55)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7B61FF]"
       style={{ animationDelay: `${Math.min(index, 18) * 45}ms` }}
-      aria-label={`${nft.name}, ${nft.traits.length} traits${nft.rarity ? `, ${nft.rarity.tier}, rank ${nft.rarity.rank} of ${nft.rarity.outOf}` : ""}`}
+      aria-label={`${nft.name}, ${nft.traits.length} traits${nft.rarity ? `, rarity rank ${nft.rarity.rank} of ${nft.rarity.outOf}` : ""}`}
     >
       <div className="relative aspect-square w-full overflow-hidden bg-[#00152b]">
         {showImage ? (

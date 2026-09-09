@@ -3,7 +3,6 @@
 import { useState } from "react"
 import { ExternalLink, Layers, Wallet } from "lucide-react"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
-import { RarityBadge, TIER_STYLES } from "@/components/vault/rarity-badge"
 import { shortAddress } from "@/components/vault/wallet-manager"
 import { TOBYWORLD_NFT_COLLECTIONS, type NftTrait, type OwnedNft } from "@/lib/tobyworld-nfts"
 
@@ -80,19 +79,17 @@ export function NftDetailSheet({ nft, walletNames, onClose, onOpenExternal }: Nf
                 </div>
 
                 {nft.rarity && (
-                  <div
-                    className={`flex items-center justify-between rounded-lg border px-3 py-2 ${TIER_STYLES[nft.rarity.tier].chip}`}
-                  >
+                  <div className="flex items-center justify-between rounded-lg border border-[#7B61FF]/60 bg-[#001F3F]/95 px-3 py-2">
                     <div>
                       <div className="text-[10px] uppercase tracking-[0.2em] text-gray-400">Rarity rank</div>
                       <div className="font-serif text-xl tracking-wide text-white">
-                        #{nft.rarity.rank}
+                        #{nft.rarity.rank.toLocaleString()}
                         <span className="text-sm text-gray-400"> / {nft.rarity.outOf.toLocaleString()}</span>
                       </div>
                     </div>
-                    <div className="flex flex-col items-end gap-1">
-                      <RarityBadge rarity={nft.rarity} compact />
-                      <div className="text-[10px] text-gray-400">score {nft.rarity.score.toLocaleString()}</div>
+                    <div className="text-right text-[10px] leading-relaxed text-gray-400">
+                      <div>OpenRarity score</div>
+                      <div className="font-mono text-xs text-[#D9D2FF]">{nft.rarity.score.toFixed(4)}</div>
                     </div>
                   </div>
                 )}
