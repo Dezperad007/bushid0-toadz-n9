@@ -73,6 +73,18 @@ async function fetchJson(url: string): Promise<unknown | null> {
   }
 }
 
+/**
+ * Env values pasted with surrounding quotes ('key' or "key") survive dotenv
+ * parsing intact and get sent to the API verbatim, which fails auth. Strip
+ * one matching pair of wrapping quotes and any whitespace.
+ */
+function readSecret(name: string): string | null {
+  const raw = process.env[name]?.trim()
+  if (!raw) return null
+  const unquoted = /^(['"]).*\1$/.test(raw) ? raw.slice(1, -1).trim() : raw
+  return unquoted || null
+}
+
 function num(v: unknown): number | null {
   const n = typeof v === "string" ? Number(v) : (v as number)
   return typeof n === "number" && Number.isFinite(n) ? n : null
@@ -96,7 +108,7 @@ type MoralisHolderResponse = {
 
 /** Basescan-equivalent holder count (current non-zero balances) plus net change windows. */
 async function fetchMoralisHolders(address: string): Promise<HolderStats | null> {
-  const apiKey = process.env.MORALIS_API_KEY
+  const apiKey = readSecret("MORALIS_API_KEY")
   if (!apiKey) return null
   try {
     const res = await fetch(`https://deep-index.moralis.io/api/v2.2/erc20/${address}/holders?chain=base`, {
@@ -104,7 +116,14 @@ async function fetchMoralisHolders(address: string): Promise<HolderStats | null>
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       cache: "no-store",
     })
-    if (!res.ok) return null
+    if (!res.ok) {
+      // Surface account-level problems (paused plan, bad key) once per call so
+      // they show up in server logs instead of silently falling back.
+      if (res.status === 401 || res.status === 403) {
+        console.warn(`[market-data] Moralis rejected the API key (${res.status}); using Blockscout fallback`)
+      }
+      return null
+    }
     const data = (await res.json()) as MoralisHolderResponse
     const holders = num(data.totalHolders)
     if (holders === null || holders <= 0) return null
