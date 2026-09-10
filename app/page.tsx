@@ -2054,8 +2054,16 @@ Seek the mystical tracker: ${baseUrl}`
                           <span>
                             <strong>{row.label}:</strong> {row.mc} MC
                           </span>
-                          {row.holdersAccurate ? (
-                            <span className="text-xs sm:text-sm font-sans text-zinc-300">
+                          {row.holders && row.holders !== "—" ? (
+                            <span
+                              className="text-xs sm:text-sm font-sans text-zinc-300"
+                              title={
+                                row.holdersAccurate
+                                  ? "Current non-zero balance holders (matches Basescan)"
+                                  : "Approximate: explorer count includes addresses that have since sold out"
+                              }
+                            >
+                              {row.holdersAccurate ? "" : "~"}
                               {row.holders} holders
                               {h ? (
                                 <span className={`ml-1 ${h.positive ? "text-green-400" : "text-red-400"}`}>
