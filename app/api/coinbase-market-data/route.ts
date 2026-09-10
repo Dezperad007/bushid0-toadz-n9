@@ -10,9 +10,10 @@ import {
 /**
  * Ecosystem market data for the header stats.
  *
- * Only real, verifiable values are returned. Holder counts are exact explorer
- * counts (Blockscout), price/market cap come from DexScreener/CoinGecko. When a
- * source is unavailable the field is null and the client renders a dash; we
+ * Only real, verifiable values are returned. Holder counts come from Moralis
+ * (Basescan-equivalent, current non-zero balances) with Blockscout as a flagged
+ * approximate fallback; price/market cap come from DexScreener/CoinGecko. When
+ * a source is unavailable the field is null and the client renders a dash; we
  * never fill gaps with estimates or simulated numbers.
  */
 
@@ -73,7 +74,9 @@ async function recordAndComputeHolderChanges(data: EcosystemMarketData): Promise
   const changes: HolderChanges = {}
   for (const token of Object.keys(data) as EcosystemTokenKey[]) {
     const count = data[token].holders
-    if (count === null) continue
+    // Blockscout and Moralis count holders differently, so mixing them in one
+    // history would show a phantom jump the first time the source changes.
+    if (count === null || !data[token].holdersAccurate) continue
     try {
       const { data: latest } = await supabaseAdmin
         .from("holder_snapshots")
@@ -116,7 +119,7 @@ async function recordAndComputeHolderChanges(data: EcosystemMarketData): Promise
 }
 
 /** Shape the client hook and header consume. */
-type TokenResponse = TokenMarketData & {
+type TokenResponse = Omit<TokenMarketData, "holdersChange24h" | "holdersChange7d" | "holdersChange30d"> & {
   holdersChange24h?: number
   holdersChange7d?: number
   holdersChange30d?: number
@@ -132,12 +135,14 @@ type MarketResponse = {
   cached?: boolean
 }
 
+/** Moralis reports holder change directly; our own snapshot history is the fallback. */
 function withChanges(token: TokenMarketData, change?: HolderChange): TokenResponse {
+  const { holdersChange24h, holdersChange7d, holdersChange30d, ...rest } = token
   return {
-    ...token,
-    holdersChange24h: change?.d1,
-    holdersChange7d: change?.d7,
-    holdersChange30d: change?.d30,
+    ...rest,
+    holdersChange24h: holdersChange24h ?? change?.d1,
+    holdersChange7d: holdersChange7d ?? change?.d7,
+    holdersChange30d: holdersChange30d ?? change?.d30,
   }
 }
 

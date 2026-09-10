@@ -5,7 +5,12 @@
  * scaled, or simulated: when a source is unavailable the field is `null` and
  * the UI is expected to show a dash rather than a made-up value.
  *
- *  - Holder counts: Blockscout (Base explorer), exact on-chain `holders_count`.
+ *  - Holder counts: Moralis, which counts addresses with a current non-zero
+ *    balance (the same definition Basescan uses). Blockscout is the fallback
+ *    when Moralis is unavailable, but it's flagged approximate because its
+ *    index keeps addresses that once held and later sold out, so it runs
+ *    high on high-churn tokens. Basescan's own API puts holder counts behind a
+ *    paid plan.
  *  - Price / market cap / 24h change / volume: DexScreener, deepest Base pair
  *    where the token is the base asset.
  *  - 7d / 30d price change: CoinGecko (DexScreener only exposes 24h).
@@ -39,10 +44,14 @@ export type TokenMarketData = {
   priceChange24h: number | null
   priceChange7d: number | null
   priceChange30d: number | null
-  /** Exact on-chain holder count, or null when the explorer is unavailable. */
+  /** Current non-zero-balance holder count, or null when no source is available. */
   holders: number | null
-  /** True only when `holders` is a real explorer value. */
+  /** True when `holders` comes from Moralis (Basescan-equivalent). False for the Blockscout approximation. */
   holdersAccurate: boolean
+  /** Net holder change over the window, from Moralis. Null when unavailable. */
+  holdersChange24h: number | null
+  holdersChange7d: number | null
+  holdersChange30d: number | null
   sources: string[]
 }
 
@@ -69,13 +78,68 @@ function num(v: unknown): number | null {
   return typeof n === "number" && Number.isFinite(n) ? n : null
 }
 
-/** Exact holder count from the Base Blockscout explorer. */
-export async function fetchHolderCount(address: string): Promise<number | null> {
+type HolderStats = {
+  holders: number
+  /** Whether the count is the Basescan-equivalent definition (Moralis) or the Blockscout approximation. */
+  accurate: boolean
+  change24h: number | null
+  change7d: number | null
+  change30d: number | null
+  source: "moralis" | "blockscout"
+}
+
+type MoralisHolderWindow = { change?: unknown; changePercent?: unknown }
+type MoralisHolderResponse = {
+  totalHolders?: unknown
+  holderChange?: { "24h"?: MoralisHolderWindow; "7d"?: MoralisHolderWindow; "30d"?: MoralisHolderWindow }
+}
+
+/** Basescan-equivalent holder count (current non-zero balances) plus net change windows. */
+async function fetchMoralisHolders(address: string): Promise<HolderStats | null> {
+  const apiKey = process.env.MORALIS_API_KEY
+  if (!apiKey) return null
+  try {
+    const res = await fetch(`https://deep-index.moralis.io/api/v2.2/erc20/${address}/holders?chain=base`, {
+      headers: { Accept: "application/json", "X-API-Key": apiKey },
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      cache: "no-store",
+    })
+    if (!res.ok) return null
+    const data = (await res.json()) as MoralisHolderResponse
+    const holders = num(data.totalHolders)
+    if (holders === null || holders <= 0) return null
+    return {
+      holders: Math.round(holders),
+      accurate: true,
+      change24h: num(data.holderChange?.["24h"]?.change),
+      change7d: num(data.holderChange?.["7d"]?.change),
+      change30d: num(data.holderChange?.["30d"]?.change),
+      source: "moralis",
+    }
+  } catch {
+    return null
+  }
+}
+
+/** Blockscout's holder count. Runs high on high-churn tokens; used only as a fallback. */
+async function fetchBlockscoutHolders(address: string): Promise<HolderStats | null> {
   const data = (await fetchJson(`https://base.blockscout.com/api/v2/tokens/${address}`)) as
     | { holders_count?: unknown; holders?: unknown }
     | null
   const count = num(data?.holders_count ?? data?.holders)
-  return count !== null && count > 0 ? Math.round(count) : null
+  if (count === null || count <= 0) return null
+  return {
+    holders: Math.round(count),
+    accurate: false,
+    change24h: null,
+    change7d: null,
+    change30d: null,
+    source: "blockscout",
+  }
+}
+
+export async function fetchHolderStats(address: string): Promise<HolderStats | null> {
+  return (await fetchMoralisHolders(address)) ?? (await fetchBlockscoutHolders(address))
 }
 
 type DexPair = {
@@ -142,14 +206,14 @@ async function fetchCoinGecko(address: string) {
 }
 
 async function fetchTokenMarketData(address: string): Promise<TokenMarketData> {
-  const [holders, dex, gecko] = await Promise.all([
-    fetchHolderCount(address),
+  const [holderStats, dex, gecko] = await Promise.all([
+    fetchHolderStats(address),
     fetchDexScreener(address),
     fetchCoinGecko(address),
   ])
 
   const sources: string[] = []
-  if (holders !== null) sources.push("blockscout")
+  if (holderStats) sources.push(holderStats.source)
   if (dex) sources.push("dexscreener")
   if (gecko) sources.push("coingecko")
 
@@ -162,8 +226,11 @@ async function fetchTokenMarketData(address: string): Promise<TokenMarketData> {
     priceChange24h: dex?.priceChange24h ?? gecko?.priceChange24h ?? null,
     priceChange7d: gecko?.priceChange7d ?? null,
     priceChange30d: gecko?.priceChange30d ?? null,
-    holders,
-    holdersAccurate: holders !== null,
+    holders: holderStats?.holders ?? null,
+    holdersAccurate: holderStats?.accurate ?? false,
+    holdersChange24h: holderStats?.change24h ?? null,
+    holdersChange7d: holderStats?.change7d ?? null,
+    holdersChange30d: holderStats?.change30d ?? null,
     sources,
   }
 }
