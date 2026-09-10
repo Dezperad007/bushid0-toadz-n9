@@ -4,12 +4,13 @@
  * Contract types were verified on-chain via supportsInterface():
  *   LORE     -> ERC-721  (name "Lore")
  *   SEED     -> ERC-1155 (name "Taboshi Seeds", single token id 1)
- *   TABOSHI1 -> ERC-1155 (contract name "twpot", token ids 1 and 2)
+ *   TABOSHI1 -> ERC-1155 (contract name "twpot"; id 1 = "taboshi1", id 2 = "TABOSHI")
  *   DEEDS    -> ERC-721  (name "Tobyworld Canonical Lore Land Deeds")
  *
  * How holdings are read:
  *   - ERC-1155 balances come straight from the chain (balanceOf) because the
- *     token ids are known and fixed. No indexer can lag or miss them.
+ *     token ids are known and fixed. No indexer can lag or miss them. Names,
+ *     art, and traits come from each id's on-chain uri().
  *   - ERC-721 token ids come from Blockscout's holder-filtered instance list,
  *     but each token's metadata is resolved from its on-chain tokenURI. Indexers
  *     cache the pre-reveal "Sealed" metadata for Land Deeds; the contract's
@@ -54,12 +55,13 @@ export const TOBYWORLD_NFT_COLLECTIONS: Record<NftCollectionKey, NftCollectionMe
   },
   TABOSHI1: {
     key: "TABOSHI1",
-    name: "Taboshi1",
-    shortName: "Taboshi1",
+    name: "Taboshi",
+    shortName: "Taboshi",
     address: "0x5c0bf08936bccfbb6af24b4648a9fb365caa2f4e",
     standard: "ERC-1155",
+    // Token names come from on-chain metadata: #1 is "taboshi1", #2 is "TABOSHI".
     tokenIds: ["1", "2"],
-    tagline: "The first Taboshi. A seed that took root.",
+    tagline: "taboshi1 and TABOSHI. Same, but different.",
     fallbackImage: "/nft/taboshi1.png",
   },
   DEEDS: {
@@ -83,6 +85,27 @@ export function getNftCollectionByAddress(address: string): NftCollectionMeta | 
 export interface NftTrait {
   traitType: string
   value: string
+  /** How many revealed tokens in the collection share this exact value (from the rarity index). */
+  count?: number
+  /** Share of revealed tokens with this value, 0-100. */
+  pct?: number
+}
+
+export interface NftRarity {
+  /**
+   * OpenRarity information-content score (the method OpenSea displays): the sum
+   * of -log2(p) over every trait type, normalised by collection entropy. Higher is rarer.
+   */
+  score: number
+  /** 1 = rarest revealed token in the collection. Ties share a rank, like OpenSea. */
+  rank: number
+  /** Number of revealed tokens the rank is out of. */
+  outOf: number
+}
+
+export interface NftHolder {
+  address: string
+  balance: number
 }
 
 export interface OwnedNft {
@@ -91,9 +114,15 @@ export interface OwnedNft {
   name: string
   description: string
   image: string | null
-  /** Units held. Always "1" for ERC-721; can be large for ERC-1155 Seeds. */
+  /** Video/GIF companion to the still image, when the token publishes one. */
+  animationUrl: string | null
+  /** Units held across every queried wallet. Always 1 for ERC-721. */
   balance: number
+  /** Which of the queried wallets hold this token, and how many units each. */
+  holders: NftHolder[]
   traits: NftTrait[]
+  /** Present for ERC-721 tokens once the collection's rarity index has been built. */
+  rarity: NftRarity | null
   standard: "ERC-721" | "ERC-1155"
 }
 
@@ -106,12 +135,24 @@ export interface CollectionHoldings {
   items: OwnedNft[]
 }
 
-export interface NftHoldingsResult {
+export interface WalletSummary {
   address: string
+  uniqueCount: number
+  totalUnits: number
+  /** Collections whose source failed for this wallet. */
+  unavailable: NftCollectionKey[]
+}
+
+export interface NftHoldingsResult {
+  /** First queried address; kept for older clients. */
+  address: string
+  /** Every wallet that was combined into this result. */
+  addresses: string[]
+  wallets: WalletSummary[]
   /** Always true now that a keyless source exists; kept for client compatibility. */
   configured: boolean
   source: "onchain+blockscout"
-  /** Collections whose source failed this request; their counts are unknown, not zero. */
+  /** Collections whose source failed for at least one wallet; their counts are unknown, not zero. */
   unavailable: NftCollectionKey[]
   totalUnique: number
   totalUnits: number
@@ -165,7 +206,7 @@ export function extractIpfsPath(url: string | null | undefined): string | null {
  * (/api/nfts/image). Public gateways are blocked or throttled inside several
  * embedded webviews, so loading them directly means the art never renders.
  */
-function ipfsToHttp(url: string | null | undefined): string | null {
+export function ipfsToHttp(url: string | null | undefined): string | null {
   if (!url) return null
   const path = extractIpfsPath(url)
   if (path) return `/api/nfts/image?cid=${encodeURIComponent(path)}`
@@ -173,7 +214,7 @@ function ipfsToHttp(url: string | null | undefined): string | null {
   return url
 }
 
-function normalizeTraits(raw: unknown): NftTrait[] {
+export function normalizeTraits(raw: unknown): NftTrait[] {
   if (!raw) return []
   if (Array.isArray(raw)) {
     return raw
@@ -209,17 +250,18 @@ const RPC_URLS = [
   "https://mainnet.base.org",
 ].filter((u): u is string => Boolean(u))
 
-const SELECTOR = {
+export const SELECTOR = {
   tokenURI: "0xc87b56dd", // tokenURI(uint256)
+  uri1155: "0x0e89341c", // uri(uint256)
   balanceOf1155: "0x00fdd58e", // balanceOf(address,uint256)
 }
 
 const pad32 = (hex: string) => hex.replace(/^0x/, "").padStart(64, "0")
-const encodeUint = (n: string | number | bigint) => pad32(BigInt(n).toString(16))
+export const encodeUint = (n: string | number | bigint) => pad32(BigInt(n).toString(16))
 const encodeAddress = (a: string) => pad32(a.toLowerCase())
 
 /** Decode a single ABI-encoded `string` return value. */
-function decodeString(hex: string | null | undefined): string {
+export function decodeString(hex: string | null | undefined): string {
   if (!hex || hex === "0x" || hex.length < 130) return ""
   const body = hex.slice(2)
   const offset = Number.parseInt(body.slice(0, 64), 16) * 2
@@ -227,7 +269,7 @@ function decodeString(hex: string | null | undefined): string {
   return Buffer.from(body.slice(offset + 64, offset + 64 + length), "hex").toString("utf8")
 }
 
-interface RpcCall {
+export interface RpcCall {
   to: string
   data: string
 }
@@ -236,7 +278,7 @@ interface RpcCall {
 const RPC_BATCH_LIMIT = 10
 
 /** Batched eth_call; returns raw hex results in order (null where a call reverted). */
-async function ethCallBatch(calls: RpcCall[]): Promise<(string | null)[]> {
+export async function ethCallBatch(calls: RpcCall[]): Promise<(string | null)[]> {
   if (calls.length === 0) return []
   if (calls.length > RPC_BATCH_LIMIT) {
     const chunks: RpcCall[][] = []
@@ -279,10 +321,11 @@ async function ethCallBatch(calls: RpcCall[]): Promise<(string | null)[]> {
 // Metadata resolution (tokenURI -> JSON)
 // ---------------------------------------------------------------------------
 
-interface TokenMetadata {
+export interface TokenMetadata {
   name?: string
   description?: string
   image?: string
+  animation_url?: string
   attributes?: unknown
 }
 
@@ -302,7 +345,7 @@ function parseDataUri(uri: string): TokenMetadata | null {
   }
 }
 
-async function fetchTokenMetadata(uri: string): Promise<TokenMetadata | null> {
+export async function fetchTokenMetadata(uri: string): Promise<TokenMetadata | null> {
   const cached = metadataCache.get(uri)
   if (cached) return cached
 
@@ -358,7 +401,7 @@ async function fetchBlockscoutMetadata(collection: NftCollectionMeta, tokenId: s
 }
 
 /** Run `fn` over `items` with at most `limit` in flight at once. */
-async function mapWithConcurrency<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+export async function mapWithConcurrency<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
   const results: R[] = new Array(items.length)
   let next = 0
   const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
@@ -442,50 +485,84 @@ async function fetch721Holdings(address: string, collection: NftCollectionMeta):
       name: String(meta?.name ?? `${collection.shortName} #${tokenId}`),
       description: String(meta?.description ?? ""),
       image: ipfsToHttp(meta?.image),
+      animationUrl: ipfsToHttp(meta?.animation_url),
       balance: 1,
+      holders: [{ address, balance: 1 }],
       traits: normalizeTraits(meta?.attributes),
+      rarity: null,
       standard: "ERC-721" as const,
     }
   })
 }
 
-/** ERC-1155 with fixed ids: read balances straight from the chain. */
+/**
+ * ERC-1155 metadata rarely changes and there are only a handful of ids, so a
+ * resolved uri() is kept for the life of the process.
+ */
+const metadata1155Cache = new Map<string, TokenMetadata | null>()
+
+async function fetch1155Metadata(collection: NftCollectionMeta, ids: string[]): Promise<(TokenMetadata | null)[]> {
+  const missing = ids.filter((id) => !metadata1155Cache.has(`${collection.key}:${id}`))
+  if (missing.length > 0) {
+    const uris = await ethCallBatch(
+      missing.map((id) => ({ to: collection.address, data: `${SELECTOR.uri1155}${encodeUint(id)}` })),
+    )
+    await Promise.all(
+      missing.map(async (id, i) => {
+        // ERC-1155 allows a "{id}" placeholder that clients substitute with the hex id.
+        const uri = decodeString(uris[i]).replace("{id}", encodeUint(id))
+        const meta = uri ? await fetchTokenMetadata(uri) : null
+        metadata1155Cache.set(`${collection.key}:${id}`, meta)
+      }),
+    )
+  }
+  return ids.map((id) => metadata1155Cache.get(`${collection.key}:${id}`) ?? null)
+}
+
+/** ERC-1155 with fixed ids: read balances straight from the chain, names and art from uri(). */
 async function fetch1155Holdings(address: string, collection: NftCollectionMeta): Promise<OwnedNft[]> {
   const ids = collection.tokenIds ?? []
-  const results = await ethCallBatch(
-    ids.map((id) => ({
-      to: collection.address,
-      data: `${SELECTOR.balanceOf1155}${encodeAddress(address)}${encodeUint(id)}`,
-    })),
-  )
+  const [results, metas] = await Promise.all([
+    ethCallBatch(
+      ids.map((id) => ({
+        to: collection.address,
+        data: `${SELECTOR.balanceOf1155}${encodeAddress(address)}${encodeUint(id)}`,
+      })),
+    ),
+    fetch1155Metadata(collection, ids),
+  ])
   const items: OwnedNft[] = []
   ids.forEach((tokenId, i) => {
     const raw = results[i]
     if (!raw || raw === "0x") return
     const balance = Number(BigInt(raw))
     if (balance <= 0) return
+    const meta = metas[i]
     items.push({
       collection: collection.key,
       tokenId,
-      name: ids.length > 1 ? `${collection.shortName} #${tokenId}` : collection.name,
-      description: "",
-      image: null,
+      // Token names are the source of truth for casing: id 1 is "taboshi1", id 2 is "TABOSHI".
+      name: String(meta?.name ?? (ids.length > 1 ? `${collection.shortName} #${tokenId}` : collection.name)),
+      description: String(meta?.description ?? ""),
+      image: ipfsToHttp(meta?.image),
+      animationUrl: ipfsToHttp(meta?.animation_url),
       balance,
-      traits: [],
+      holders: [{ address, balance }],
+      traits: normalizeTraits(meta?.attributes),
+      rarity: null,
       standard: "ERC-1155",
     })
   })
   return items
 }
 
-/**
- * Fetch every TobyWorld NFT a wallet owns. Collections are fetched
- * independently so one failing source degrades to a partial result (flagged in
- * `unavailable`) instead of failing the whole vault.
- */
-export async function fetchTobyworldNfts(owner: string): Promise<NftHoldingsResult> {
-  const address = owner.toLowerCase()
+interface WalletFetch {
+  address: string
+  perCollection: { collection: NftCollectionMeta; items: OwnedNft[]; ok: boolean }[]
+}
 
+/** Every collection for one wallet; a failing source is flagged, not fatal. */
+async function fetchWallet(address: string): Promise<WalletFetch> {
   const perCollection = await Promise.all(
     Object.values(TOBYWORLD_NFT_COLLECTIONS).map(async (collection) => {
       try {
@@ -493,24 +570,74 @@ export async function fetchTobyworldNfts(owner: string): Promise<NftHoldingsResu
           collection.standard === "ERC-1155"
             ? await fetch1155Holdings(address, collection)
             : await fetch721Holdings(address, collection)
-        return { collection, items, ok: true as const }
+        return { collection, items, ok: true }
       } catch (error) {
-        console.error(`[v0] NFT fetch failed for ${collection.key}:`, error)
-        return { collection, items: [] as OwnedNft[], ok: false as const }
+        console.error(`[v0] NFT fetch failed for ${collection.key} (${address}):`, error)
+        return { collection, items: [] as OwnedNft[], ok: false }
       }
     }),
   )
+  return { address, perCollection }
+}
 
-  const unavailable = perCollection.filter((c) => !c.ok).map((c) => c.collection.key)
-  if (unavailable.length === perCollection.length) throw new Error("Every NFT source is unavailable right now")
+function sortByTokenId(items: OwnedNft[]) {
+  items.sort((a, b) => {
+    const ai = Number(a.tokenId)
+    const bi = Number(b.tokenId)
+    return Number.isFinite(ai) && Number.isFinite(bi) ? ai - bi : a.tokenId.localeCompare(b.tokenId)
+  })
+}
 
-  const grouped: CollectionHoldings[] = perCollection.map(({ collection, items }) => {
+export const MAX_WALLETS_PER_QUERY = 12
+
+/**
+ * Fetch every TobyWorld NFT held across one or more wallets and merge them into
+ * a single vault. ERC-1155 balances for the same token id are summed with each
+ * wallet listed under `holders`; ERC-721 tokens can only live in one wallet.
+ * Rarity is attached from the collection index when it has been built.
+ */
+export async function fetchTobyworldNfts(owners: string | string[]): Promise<NftHoldingsResult> {
+  const addresses = [...new Set((Array.isArray(owners) ? owners : [owners]).map((a) => a.toLowerCase()))].slice(
+    0,
+    MAX_WALLETS_PER_QUERY,
+  )
+  if (addresses.length === 0) throw new Error("At least one wallet address is required")
+
+  const walletFetches = await mapWithConcurrency(addresses, 3, fetchWallet)
+
+  const collectionsFailedEverywhere = Object.keys(TOBYWORLD_NFT_COLLECTIONS).filter((key) =>
+    walletFetches.every((w) => w.perCollection.find((c) => c.collection.key === key)?.ok === false),
+  )
+  if (collectionsFailedEverywhere.length === Object.keys(TOBYWORLD_NFT_COLLECTIONS).length) {
+    throw new Error("Every NFT source is unavailable right now")
+  }
+
+  const wallets: WalletSummary[] = walletFetches.map((w) => ({
+    address: w.address,
+    uniqueCount: w.perCollection.reduce((s, c) => s + c.items.length, 0),
+    totalUnits: w.perCollection.reduce((s, c) => s + c.items.reduce((t, i) => t + i.balance, 0), 0),
+    unavailable: w.perCollection.filter((c) => !c.ok).map((c) => c.collection.key),
+  }))
+
+  const unavailable = [...new Set(wallets.flatMap((w) => w.unavailable))] as NftCollectionKey[]
+
+  const grouped: CollectionHoldings[] = Object.values(TOBYWORLD_NFT_COLLECTIONS).map((collection) => {
+    const merged = new Map<string, OwnedNft>()
+    for (const w of walletFetches) {
+      const bucket = w.perCollection.find((c) => c.collection.key === collection.key)
+      for (const item of bucket?.items ?? []) {
+        const existing = merged.get(item.tokenId)
+        if (!existing) {
+          merged.set(item.tokenId, { ...item, holders: [...item.holders] })
+          continue
+        }
+        existing.balance += item.balance
+        existing.holders.push(...item.holders)
+      }
+    }
+    const items = [...merged.values()]
     for (const item of items) if (!item.image) item.image = collection.fallbackImage
-    items.sort((a, b) => {
-      const ai = Number(a.tokenId)
-      const bi = Number(b.tokenId)
-      return Number.isFinite(ai) && Number.isFinite(bi) ? ai - bi : a.tokenId.localeCompare(b.tokenId)
-    })
+    sortByTokenId(items)
     return {
       collection,
       uniqueCount: items.length,
@@ -519,8 +646,12 @@ export async function fetchTobyworldNfts(owner: string): Promise<NftHoldingsResu
     }
   })
 
+  await attachRarity(grouped)
+
   return {
-    address,
+    address: addresses[0],
+    addresses,
+    wallets,
     configured: true,
     source: "onchain+blockscout",
     unavailable,
@@ -529,4 +660,35 @@ export async function fetchTobyworldNfts(owner: string): Promise<NftHoldingsResu
     collections: grouped,
     fetchedAt: new Date().toISOString(),
   }
+}
+
+/**
+ * Decorate ERC-721 holdings with rank/tier and per-trait frequencies from the
+ * Supabase rarity index. Skipped silently when the index hasn't been built yet.
+ */
+async function attachRarity(grouped: CollectionHoldings[]) {
+  const { lookupRarity } = await import("./nft-rarity")
+  await Promise.all(
+    grouped
+      .filter((g) => g.collection.standard === "ERC-721" && g.items.length > 0)
+      .map(async (g) => {
+        try {
+          const enriched = await lookupRarity(
+            g.collection.key,
+            g.items.map((i) => i.tokenId),
+          )
+          for (const item of g.items) {
+            const hit = enriched.get(item.tokenId)
+            if (!hit) continue
+            item.rarity = hit.rarity
+            item.traits = item.traits.map((t) => {
+              const stat = hit.traitStats[t.traitType]?.[t.value]
+              return stat ? { ...t, count: stat.count, pct: stat.pct } : t
+            })
+          }
+        } catch (error) {
+          console.error(`[v0] rarity lookup failed for ${g.collection.key}:`, error)
+        }
+      }),
+  )
 }

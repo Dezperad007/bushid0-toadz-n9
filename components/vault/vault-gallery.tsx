@@ -2,20 +2,17 @@
 
 import { useMemo, useState } from "react"
 import useSWR from "swr"
-import { RefreshCw } from "lucide-react"
+import { ArrowDownWideNarrow, RefreshCw } from "lucide-react"
 import { NftCard } from "@/components/vault/nft-card"
 import { NftDetailSheet } from "@/components/vault/nft-detail-sheet"
+import { RarityIndexPanel, useRarityStatus } from "@/components/vault/rarity-index-panel"
 import {
   TOBYWORLD_NFT_COLLECTIONS,
+  type CollectionHoldings,
   type NftCollectionKey,
   type NftHoldingsResult,
   type OwnedNft,
 } from "@/lib/tobyworld-nfts"
-
-interface VaultGalleryProps {
-  address: string
-  onOpenExternal: (url: string) => void
-}
 
 const fetcher = async (url: string) => {
   const res = await fetch(url)
@@ -24,21 +21,62 @@ const fetcher = async (url: string) => {
   return json as NftHoldingsResult
 }
 
-type Filter = NftCollectionKey | "ALL"
+/** Shared by the gallery and the page so wallet counts and the grid read one cache entry. */
+export function useVaultHoldings(addresses: string[]) {
+  const key = addresses.length > 0 ? `/api/nfts?address=${[...addresses].sort().join(",")}` : null
+  return useSWR(key, fetcher, { revalidateOnFocus: false, dedupingInterval: 60_000 })
+}
 
-export function VaultGallery({ address, onOpenExternal }: VaultGalleryProps) {
-  const { data, error, isLoading, isValidating, mutate } = useSWR(`/api/nfts?address=${address}`, fetcher, {
-    revalidateOnFocus: false,
-    dedupingInterval: 60_000,
+type Filter = NftCollectionKey | "ALL"
+type Sort = "id" | "rarity"
+
+interface VaultGalleryProps {
+  addresses: string[]
+  /** Restrict the view to one wallet; null shows everything combined. */
+  focus: string | null
+  /** Friendly names per lowercase address for holder chips. */
+  walletNames: Record<string, string>
+  onOpenExternal: (url: string) => void
+}
+
+/** Narrow every holding to one wallet, recomputing ERC-1155 balances from that wallet's share. */
+function applyFocus(collections: CollectionHoldings[], focus: string | null): CollectionHoldings[] {
+  if (!focus) return collections
+  return collections.map((c) => {
+    const items = c.items
+      .map((item) => {
+        const mine = item.holders.filter((h) => h.address === focus)
+        if (mine.length === 0) return null
+        return { ...item, holders: mine, balance: mine.reduce((s, h) => s + h.balance, 0) }
+      })
+      .filter((i): i is OwnedNft => i !== null)
+    return { ...c, items, uniqueCount: items.length, totalUnits: items.reduce((s, i) => s + i.balance, 0) }
   })
+}
+
+export function VaultGallery({ addresses, focus, walletNames, onOpenExternal }: VaultGalleryProps) {
+  const { data, error, isLoading, isValidating, mutate } = useVaultHoldings(addresses)
+  const { data: rarityStatus } = useRarityStatus()
   const [filter, setFilter] = useState<Filter>("ALL")
+  const [sort, setSort] = useState<Sort>("id")
   const [selected, setSelected] = useState<OwnedNft | null>(null)
 
+  const collections = useMemo(() => (data ? applyFocus(data.collections, focus) : []), [data, focus])
+  const totalUnique = collections.reduce((s, c) => s + c.uniqueCount, 0)
+
   const visible = useMemo(() => {
-    if (!data) return []
-    const buckets = filter === "ALL" ? data.collections : data.collections.filter((c) => c.collection.key === filter)
-    return buckets.flatMap((c) => c.items)
-  }, [data, filter])
+    const buckets = filter === "ALL" ? collections : collections.filter((c) => c.collection.key === filter)
+    const items = buckets.flatMap((c) => c.items)
+    if (sort === "rarity") {
+      return [...items].sort((a, b) => {
+        if (a.rarity && b.rarity) return a.rarity.rank - b.rarity.rank
+        if (a.rarity) return -1
+        if (b.rarity) return 1
+        return 0
+      })
+    }
+    return items
+  }, [collections, filter, sort])
 
   if (isLoading) return <VaultSkeleton />
 
@@ -61,15 +99,23 @@ export function VaultGallery({ address, onOpenExternal }: VaultGalleryProps) {
   if (!data) return null
 
   const unavailable = new Set<NftCollectionKey>(data.unavailable ?? [])
+  const hasRankable = visible.some((n) => n.rarity)
+  const rarityCollection: NftCollectionKey | null =
+    filter === "DEEDS" || filter === "LORE"
+      ? filter
+      : filter === "ALL" && collections.some((c) => c.collection.key === "DEEDS" && c.uniqueCount > 0)
+        ? "DEEDS"
+        : null
+  const rarityComplete = rarityCollection ? rarityStatus?.runs?.[rarityCollection]?.status === "complete" : false
+  const showRarityPanel = rarityCollection && (filter !== "ALL" || !rarityComplete)
 
   return (
     <div className="flex flex-col gap-6">
       {unavailable.size > 0 && (
         <div className="flex items-center justify-between gap-3 rounded-lg border border-amber-500/40 bg-amber-950/20 px-4 py-2 text-xs text-amber-200">
           <span className="text-pretty">
-            Could not read{" "}
-            {[...unavailable].map((k) => TOBYWORLD_NFT_COLLECTIONS[k].shortName).join(", ")} right now. Those counts
-            are unknown, not zero.
+            Could not read {[...unavailable].map((k) => TOBYWORLD_NFT_COLLECTIONS[k].shortName).join(", ")} right now.
+            Those counts are unknown, not zero.
           </span>
           <button type="button" onClick={() => mutate()} className="shrink-0 underline underline-offset-2">
             Retry
@@ -79,9 +125,9 @@ export function VaultGallery({ address, onOpenExternal }: VaultGalleryProps) {
 
       {/* Collection seals: the signature element. Big numerals, thin rings. */}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
-        {data.collections.map((c) => {
+        {collections.map((c) => {
           const active = filter === c.collection.key
-          const share = data.totalUnique > 0 ? c.uniqueCount / data.totalUnique : 0
+          const share = totalUnique > 0 ? c.uniqueCount / totalUnique : 0
           return (
             <button
               key={c.collection.key}
@@ -112,13 +158,19 @@ export function VaultGallery({ address, onOpenExternal }: VaultGalleryProps) {
         })}
       </div>
 
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="text-xs text-gray-400">
           {filter === "ALL" ? (
             <>
-              <span className="font-semibold text-white">{data.totalUnique}</span> artifacts across{" "}
-              <span className="font-semibold text-white">{data.collections.filter((c) => c.uniqueCount > 0).length}</span>{" "}
+              <span className="font-semibold text-white">{totalUnique}</span> artifacts across{" "}
+              <span className="font-semibold text-white">{collections.filter((c) => c.uniqueCount > 0).length}</span>{" "}
               collections
+              {addresses.length > 1 && !focus && (
+                <>
+                  {" "}
+                  in <span className="font-semibold text-white">{addresses.length}</span> wallets
+                </>
+              )}
             </>
           ) : (
             <>
@@ -133,15 +185,30 @@ export function VaultGallery({ address, onOpenExternal }: VaultGalleryProps) {
             </>
           )}
         </div>
-        <button
-          type="button"
-          onClick={() => mutate()}
-          disabled={isValidating}
-          aria-label="Refresh holdings"
-          className="rounded p-1.5 text-gray-400 transition-colors hover:text-white disabled:opacity-50"
-        >
-          <RefreshCw className={`h-4 w-4 ${isValidating ? "animate-spin" : ""}`} aria-hidden="true" />
-        </button>
+        <div className="flex items-center gap-1">
+          {hasRankable && (
+            <button
+              type="button"
+              onClick={() => setSort((s) => (s === "id" ? "rarity" : "id"))}
+              aria-pressed={sort === "rarity"}
+              className={`inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] transition-colors ${
+                sort === "rarity" ? "bg-[#7B61FF]/20 text-[#B7A9FF]" : "text-gray-400 hover:text-white"
+              }`}
+            >
+              <ArrowDownWideNarrow className="h-3.5 w-3.5" aria-hidden="true" />
+              {sort === "rarity" ? "Rarest first" : "Sort by rarity"}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => mutate()}
+            disabled={isValidating}
+            aria-label="Refresh holdings"
+            className="rounded p-1.5 text-gray-400 transition-colors hover:text-white disabled:opacity-50"
+          >
+            <RefreshCw className={`h-4 w-4 ${isValidating ? "animate-spin" : ""}`} aria-hidden="true" />
+          </button>
+        </div>
       </div>
 
       {filter !== "ALL" && (
@@ -150,17 +217,36 @@ export function VaultGallery({ address, onOpenExternal }: VaultGalleryProps) {
         </p>
       )}
 
+      {showRarityPanel && <RarityIndexPanel collection={rarityCollection} onComplete={() => mutate()} />}
+
       {visible.length === 0 ? (
         <EmptyVault filter={filter} onOpenExternal={onOpenExternal} />
       ) : (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
           {visible.map((nft, i) => (
-            <NftCard key={`${nft.collection}-${nft.tokenId}`} nft={nft} index={i} onSelect={setSelected} />
+            <NftCard
+              key={`${nft.collection}-${nft.tokenId}`}
+              nft={nft}
+              index={i}
+              onSelect={setSelected}
+              holderLabel={
+                !focus && addresses.length > 1 && nft.holders.length === 1
+                  ? walletNames[nft.holders[0].address]
+                  : !focus && nft.holders.length > 1
+                    ? `${nft.holders.length} wallets`
+                    : undefined
+              }
+            />
           ))}
         </div>
       )}
 
-      <NftDetailSheet nft={selected} onClose={() => setSelected(null)} onOpenExternal={onOpenExternal} />
+      <NftDetailSheet
+        nft={selected}
+        walletNames={walletNames}
+        onClose={() => setSelected(null)}
+        onOpenExternal={onOpenExternal}
+      />
     </div>
   )
 }
@@ -203,7 +289,7 @@ function EmptyVault({ filter, onOpenExternal }: { filter: Filter; onOpenExternal
       <p className="mx-auto mt-2 max-w-sm text-sm leading-relaxed text-gray-400 text-pretty">
         {collection
           ? collection.tagline
-          : "Lore, Taboshi Seeds, Taboshi1, and Land Deeds held by this wallet will be catalogued here."}
+          : "Lore, Taboshi Seeds, taboshi1, TABOSHI, and Land Deeds held by these wallets will be catalogued here."}
       </p>
       <div className="mt-4 flex flex-wrap justify-center gap-2">
         {(collection ? [collection] : Object.values(TOBYWORLD_NFT_COLLECTIONS)).map((c) => (

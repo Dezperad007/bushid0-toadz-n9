@@ -67,8 +67,9 @@ interface ClaimHistoryItem {
   }
 }
 
-// Helper function to format holder counts with abbreviations
-function formatHolderCount(count: number): string {
+// Format holder counts with abbreviations. Null (source unavailable) renders as a dash.
+function formatHolderCount(count: number | null | undefined): string {
+  if (count === null || count === undefined || !Number.isFinite(count)) return "—"
   if (count >= 1000000) {
     return `${(count / 1000000).toFixed(2)}M`
   } else if (count >= 1000) {
@@ -77,16 +78,29 @@ function formatHolderCount(count: number): string {
   return count.toLocaleString()
 }
 
-// Helper function to format market cap
-function formatMarketCap(marketCap: number): string {
+// Format market cap. Null (source unavailable) renders as a dash.
+function formatMarketCap(marketCap: number | null | undefined): string {
+  if (marketCap === null || marketCap === undefined || !Number.isFinite(marketCap)) return "—"
   if (marketCap >= 1000000000) {
     return `$${(marketCap / 1000000000).toFixed(2)}B`
   } else if (marketCap >= 1000000) {
-    return `$${(marketCap / 1000000).toFixed(1)}M`
+    return `$${(marketCap / 1000000).toFixed(2)}M`
   } else if (marketCap >= 1000) {
     return `$${(marketCap / 1000).toFixed(1)}K`
   }
   return `$${marketCap.toLocaleString()}`
+}
+
+// Stats shown when live market data can't be reached. Dashes, never estimates.
+const UNAVAILABLE_HOLDER_COUNTS: HolderCounts = {
+  tobyHolders: "—",
+  taboshiHolders: "—",
+  patienceHolders: "—",
+  tobyMarketCap: "—",
+  taboshiMarketCap: "—",
+  patienceMarketCap: "—",
+  source: "unavailable",
+  accuracy: "estimated",
 }
 
 // Format a 24h percentage change with a 🌱 (green) or 🔻 (red) indicator.
@@ -323,128 +337,69 @@ export default function ToadTracker() {
 
         setLastFetchTime(now)
 
-        // First, get REAL live market data from multiple sources
+        // Real data only: exact explorer holder counts + DexScreener/CoinGecko market caps.
         const liveMarketData = await marketData.refresh(forceRefresh)
 
-        if (liveMarketData && liveMarketData.tobyData && liveMarketData.taboshiData && liveMarketData.patienceData) {
-          // Only surface the 24h % change when it comes from a REAL market source
-          // (DexScreener / CoinGecko / Coinbase). The simulated fallbacks generate
-          // random change values, which we must not display as if accurate.
-          const src = (liveMarketData.source || "").toLowerCase()
-          const isRealSource =
-            src.includes("dexscreener") || src.includes("coingecko") || src.includes("coinbase")
-
-          const formattedData = {
-            tobyHolders: formatHolderCount(liveMarketData.tobyData.holders),
-            taboshiHolders: formatHolderCount(liveMarketData.taboshiData.holders),
-            patienceHolders: formatHolderCount(liveMarketData.patienceData.holders),
-            tobyMarketCap: formatMarketCap(liveMarketData.tobyData.marketCap),
-            taboshiMarketCap: formatMarketCap(liveMarketData.taboshiData.marketCap),
-            patienceMarketCap: formatMarketCap(liveMarketData.patienceData.marketCap),
-            // Accurate price % change (24h from DexScreener; 7d/30d from CoinGecko).
-            tobyChange24h: isRealSource ? liveMarketData.tobyData.priceChange24h : undefined,
-            taboshiChange24h: isRealSource ? liveMarketData.taboshiData.priceChange24h : undefined,
-            patienceChange24h: isRealSource ? liveMarketData.patienceData.priceChange24h : undefined,
-            tobyChange7d: isRealSource ? liveMarketData.tobyData.priceChange7d : undefined,
-            taboshiChange7d: isRealSource ? liveMarketData.taboshiData.priceChange7d : undefined,
-            patienceChange7d: isRealSource ? liveMarketData.patienceData.priceChange7d : undefined,
-            tobyChange30d: isRealSource ? liveMarketData.tobyData.priceChange30d : undefined,
-            taboshiChange30d: isRealSource ? liveMarketData.taboshiData.priceChange30d : undefined,
-            patienceChange30d: isRealSource ? liveMarketData.patienceData.priceChange30d : undefined,
-            // Real on-chain holder counts (Blockscout) are flagged accurate by the API.
-            tobyHoldersAccurate: liveMarketData.tobyData.holdersAccurate === true,
-            taboshiHoldersAccurate: liveMarketData.taboshiData.holdersAccurate === true,
-            patienceHoldersAccurate: liveMarketData.patienceData.holdersAccurate === true,
-            // Holder gain/loss over 24h/7d/30d (undefined until enough snapshots exist).
-            tobyHoldersChange24h: liveMarketData.tobyData.holdersChange24h,
-            taboshiHoldersChange24h: liveMarketData.taboshiData.holdersChange24h,
-            patienceHoldersChange24h: liveMarketData.patienceData.holdersChange24h,
-            tobyHoldersChange7d: liveMarketData.tobyData.holdersChange7d,
-            taboshiHoldersChange7d: liveMarketData.taboshiData.holdersChange7d,
-            patienceHoldersChange7d: liveMarketData.patienceData.holdersChange7d,
-            tobyHoldersChange30d: liveMarketData.tobyData.holdersChange30d,
-            taboshiHoldersChange30d: liveMarketData.taboshiData.holdersChange30d,
-            patienceHoldersChange30d: liveMarketData.patienceData.holdersChange30d,
-            source: liveMarketData.source,
-            accuracy: "high",
-            lastRefresh: new Date().toISOString(),
-          }
-
-          if (forceRefresh) {
-            console.log("✅ REAL LIVE market data formatted:", formattedData)
-          }
-          return formattedData
+        if (!liveMarketData) {
+          // Keep whatever real numbers we already have rather than blanking them.
+          return holderCounts.source && holderCounts.source !== "unavailable"
+            ? holderCounts
+            : { ...UNAVAILABLE_HOLDER_COUNTS, lastRefresh: new Date().toISOString() }
         }
 
-        // Enhanced fallback with real API calls
-        const controller = new AbortController()
-        const timeoutId = setTimeout(() => controller.abort(), 25000)
+        const nullToUndefined = (v: number | null | undefined) => (v === null ? undefined : v)
+        const { tobyData, taboshiData, patienceData } = liveMarketData
 
-        const requestBody = {
-          userAddress: wallet.isConnected && wallet.address ? wallet.address : null,
-          useWallet: wallet.isConnected && wallet.chainId === 8453,
-          forceRefresh,
-          timestamp: Date.now(),
-        }
-
-        const response = await fetch("/api/accurate-holders", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "Cache-Control": forceRefresh ? "no-cache, no-store, must-revalidate" : "no-cache",
-            Pragma: "no-cache",
-            Expires: "0",
-          },
-          body: JSON.stringify(requestBody),
-          signal: controller.signal,
-        })
-
-        clearTimeout(timeoutId)
-
-        if (!response.ok) {
-          throw new Error(`API response not ok: ${response.status} ${response.statusText}`)
-        }
-
-        const data = await response.json()
-        if (forceRefresh) {
-          console.log("📊 Received fallback data:", data)
-        }
-
-        const formattedData = {
-          tobyHolders: typeof data.tobyHolders === "number" ? formatHolderCount(data.tobyHolders) : data.tobyHolders,
-          taboshiHolders:
-            typeof data.taboshiHolders === "number" ? formatHolderCount(data.taboshiHolders) : data.taboshiHolders,
-          patienceHolders:
-            typeof data.patienceHolders === "number" ? formatHolderCount(data.patienceHolders) : data.patienceHolders,
-          tobyMarketCap: data.tobyMarketCap,
-          taboshiMarketCap: data.taboshiMarketCap,
-          patienceMarketCap: data.patienceMarketCap,
-          source: data.source,
-          accuracy: data.accuracy,
+        const formattedData: HolderCounts = {
+          tobyHolders: formatHolderCount(tobyData.holders),
+          taboshiHolders: formatHolderCount(taboshiData.holders),
+          patienceHolders: formatHolderCount(patienceData.holders),
+          tobyMarketCap: formatMarketCap(tobyData.marketCap),
+          taboshiMarketCap: formatMarketCap(taboshiData.marketCap),
+          patienceMarketCap: formatMarketCap(patienceData.marketCap),
+          // Price % change: 24h from DexScreener, 7d/30d from CoinGecko.
+          tobyChange24h: nullToUndefined(tobyData.priceChange24h),
+          taboshiChange24h: nullToUndefined(taboshiData.priceChange24h),
+          patienceChange24h: nullToUndefined(patienceData.priceChange24h),
+          tobyChange7d: nullToUndefined(tobyData.priceChange7d),
+          taboshiChange7d: nullToUndefined(taboshiData.priceChange7d),
+          patienceChange7d: nullToUndefined(patienceData.priceChange7d),
+          tobyChange30d: nullToUndefined(tobyData.priceChange30d),
+          taboshiChange30d: nullToUndefined(taboshiData.priceChange30d),
+          patienceChange30d: nullToUndefined(patienceData.priceChange30d),
+          // Only exact on-chain holder counts are flagged accurate and shown.
+          tobyHoldersAccurate: tobyData.holdersAccurate === true,
+          taboshiHoldersAccurate: taboshiData.holdersAccurate === true,
+          patienceHoldersAccurate: patienceData.holdersAccurate === true,
+          // Holder gain/loss over 24h/7d/30d (undefined until enough snapshots exist).
+          tobyHoldersChange24h: tobyData.holdersChange24h,
+          taboshiHoldersChange24h: taboshiData.holdersChange24h,
+          patienceHoldersChange24h: patienceData.holdersChange24h,
+          tobyHoldersChange7d: tobyData.holdersChange7d,
+          taboshiHoldersChange7d: taboshiData.holdersChange7d,
+          patienceHoldersChange7d: patienceData.holdersChange7d,
+          tobyHoldersChange30d: tobyData.holdersChange30d,
+          taboshiHoldersChange30d: taboshiData.holdersChange30d,
+          patienceHoldersChange30d: patienceData.holdersChange30d,
+          source: liveMarketData.source,
+          accuracy: "high",
           lastRefresh: new Date().toISOString(),
         }
 
+        if (forceRefresh) {
+          console.log("Live market data:", formattedData)
+        }
         return formattedData
       } catch (error) {
         if (forceRefresh) {
-          console.error("🔄 Fetch holder counts error:", error)
+          console.error("Fetch holder counts error:", error)
         }
-
-        // Return current live fallback data
-        return {
-          tobyHolders: "1.65M",
-          taboshiHolders: "959",
-          patienceHolders: "12.6K",
-          tobyMarketCap: "$13.2M",
-          taboshiMarketCap: "$1.2M",
-          patienceMarketCap: "$6.8M",
-          source: "client-fallback-live",
-          accuracy: "estimated",
-          lastRefresh: new Date().toISOString(),
-        }
+        return holderCounts.source && holderCounts.source !== "unavailable"
+          ? holderCounts
+          : { ...UNAVAILABLE_HOLDER_COUNTS, lastRefresh: new Date().toISOString() }
       }
     },
-    [wallet.isConnected, wallet.address, wallet.chainId, marketData, lastFetchTime, holderCounts],
+    [marketData, lastFetchTime, holderCounts],
   )
 
   // ENHANCED: Fetch user points with multi-environment support
@@ -2099,8 +2054,16 @@ Seek the mystical tracker: ${baseUrl}`
                           <span>
                             <strong>{row.label}:</strong> {row.mc} MC
                           </span>
-                          {row.holdersAccurate ? (
-                            <span className="text-xs sm:text-sm font-sans text-zinc-300">
+                          {row.holders && row.holders !== "—" ? (
+                            <span
+                              className="text-xs sm:text-sm font-sans text-zinc-300"
+                              title={
+                                row.holdersAccurate
+                                  ? "Current non-zero balance holders (matches Basescan)"
+                                  : "Approximate: explorer count includes addresses that have since sold out"
+                              }
+                            >
+                              {row.holdersAccurate ? "" : "~"}
                               {row.holders} holders
                               {h ? (
                                 <span className={`ml-1 ${h.positive ? "text-green-400" : "text-red-400"}`}>
