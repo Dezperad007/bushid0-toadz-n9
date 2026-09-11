@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useCallback, useMemo } from "react"
+import { useState, useEffect, useCallback, useMemo, useRef } from "react"
 import {
   type Eip1193Provider,
   type WalletMethod,
@@ -13,6 +13,7 @@ import {
   requestAccountsWithPicker,
   resolveProvider,
   revokeProvider,
+  switchLimitation,
   wasUserDisconnected,
   writeActiveWallet,
 } from "@/lib/wallet-providers"
@@ -39,6 +40,24 @@ export type ConnectOptions = {
   rdns?: string
   /** Force the wallet's account picker even if an account is already authorized. */
   picker?: boolean
+  /** Use this specific account (must be one the wallet has exposed to the site). */
+  address?: string
+}
+
+/**
+ * Thrown when a wallet exposes more than one account during a switch: the UI should let
+ * the user pick one and call `connectWallet` again with `address` set.
+ */
+export class AccountChoiceRequired extends Error {
+  constructor(
+    public readonly accounts: string[],
+    public readonly method: WalletMethod,
+    public readonly rdns: string | undefined,
+    public readonly walletName: string,
+  ) {
+    super("Choose an account")
+    this.name = "AccountChoiceRequired"
+  }
 }
 
 const WALLET_STORAGE_KEY = "toby_wallet_state"
@@ -111,6 +130,9 @@ export function useWallet(sdk: SDK | null, isFarcasterEnv = false) {
   const [state, setState] = useState<WalletState>(DEFAULT_STATE)
   const [isHydrated, setIsHydrated] = useState(false)
   const [walletOptions, setWalletOptions] = useState<WalletOption[]>([])
+  // Lets connectWith compare against the live address without re-creating the callback.
+  const stateRef = useRef(state)
+  stateRef.current = state
 
   // Restore persisted wallet state on mount (client-side only to avoid hydration issues)
   useEffect(() => {
@@ -275,7 +297,12 @@ export function useWallet(sdk: SDK | null, isFarcasterEnv = false) {
           writeActiveWallet(null)
           setState((prev) => ({ ...prev, address: null, isConnected: false, chainId: null, walletType: null, walletName: null }))
         } else {
-          setState((prev) => ({ ...prev, address: accounts[0], isConnected: true }))
+          // Follow the wallet's active account, unless the account the user chose in-app is
+          // still exposed — then keep it (MetaMask re-orders the list but keeps permissions).
+          setState((prev) => {
+            const keep = prev.address && accounts.some((a) => a.toLowerCase() === prev.address!.toLowerCase())
+            return keep ? prev : { ...prev, address: accounts[0], isConnected: true }
+          })
         }
       }
       const handleDisconnect = () => handleAccountsChanged([])
@@ -299,24 +326,49 @@ export function useWallet(sdk: SDK | null, isFarcasterEnv = false) {
   }, [sdk, state.isConnected, state.walletType, state.walletName])
 
   const connectWith = useCallback(
-    async (method: WalletMethod, rdns: string | undefined, picker: boolean) => {
+    async (method: WalletMethod, rdns: string | undefined, picker: boolean, chosen?: string) => {
       const provider = await resolveProvider(method, sdk, rdns)
       if (!provider) throw new Error("That wallet isn't available here.")
-
-      const accounts: string[] = picker
-        ? await requestAccountsWithPicker(provider)
-        : await provider.request({ method: "eth_requestAccounts" })
-      if (!accounts?.length) throw new Error("No account was authorized.")
-
-      const address = accounts[0]
-      let chainId = parseChainId(await provider.request({ method: "eth_chainId" }))
-      if (chainId !== BASE_CHAIN_ID && (await switchProviderToBase(provider))) chainId = BASE_CHAIN_ID
 
       const option = listWalletOptions(sdk, isFarcasterEnv).find(
         (o) => o.method === method && (!rdns || o.rdns === rdns),
       )
       const walletName =
         option?.name ?? (method === "farcaster" ? "Farcaster wallet" : method === "coinbase" ? "Coinbase Wallet" : "Browser wallet")
+
+      let accounts: string[]
+      if (chosen) {
+        // The user already picked from the list we showed; just confirm it's still exposed.
+        accounts = await provider.request({ method: "eth_accounts" }).catch(() => [])
+        if (!accounts.some((a) => a.toLowerCase() === chosen.toLowerCase())) {
+          accounts = await provider.request({ method: "eth_requestAccounts" })
+        }
+      } else if (picker) {
+        accounts = await requestAccountsWithPicker(provider)
+      } else {
+        accounts = await provider.request({ method: "eth_requestAccounts" })
+      }
+      if (!accounts?.length) throw new Error("No account was authorized.")
+
+      let address: string
+      if (chosen) {
+        address = accounts.find((a) => a.toLowerCase() === chosen.toLowerCase()) ?? ""
+        if (!address) throw new Error(`${walletName} no longer exposes that account. Switch to it inside ${walletName} and try again.`)
+      } else if (picker) {
+        const currentAddress = stateRef.current.address?.toLowerCase() ?? null
+        const sameWallet =
+          stateRef.current.walletType === method && (readActiveWallet()?.rdns ?? "") === (rdns ?? "")
+        if (accounts.length > 1) throw new AccountChoiceRequired(accounts, method, rdns, walletName)
+        if (sameWallet && currentAddress && accounts[0].toLowerCase() === currentAddress) {
+          throw new Error(switchLimitation(method, walletName))
+        }
+        address = accounts[0]
+      } else {
+        address = accounts[0]
+      }
+
+      let chainId = parseChainId(await provider.request({ method: "eth_chainId" }))
+      if (chainId !== BASE_CHAIN_ID && (await switchProviderToBase(provider))) chainId = BASE_CHAIN_ID
 
       markUserDisconnected(false)
       writeActiveWallet({ method, rdns })
@@ -344,7 +396,7 @@ export function useWallet(sdk: SDK | null, isFarcasterEnv = false) {
     async (options: ConnectOptions = {}) => {
       setState((prev) => ({ ...prev, isLoading: true }))
       try {
-        if (options.method) return await connectWith(options.method, options.rdns, !!options.picker)
+        if (options.method) return await connectWith(options.method, options.rdns, !!options.picker, options.address)
 
         const order: WalletMethod[] = isFarcasterEnv ? ["farcaster", "injected", "coinbase"] : ["injected", "farcaster", "coinbase"]
         let lastError: unknown = null

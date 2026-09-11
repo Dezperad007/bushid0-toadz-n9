@@ -7,7 +7,7 @@ import { SafeAreaWrapper } from "@/components/safe-area-wrapper"
 import { MobileOptimizedWrapper } from "@/components/mobile-optimized-wrapper"
 import { useFarcasterSDK } from "@/hooks/use-farcaster-sdk"
 import { useQuickAuth } from "@/hooks/use-quick-auth"
-import { useWallet } from "@/hooks/use-wallet"
+import { useWallet, AccountChoiceRequired } from "@/hooks/use-wallet"
 import { WalletPicker } from "@/components/wallet/wallet-picker"
 import { WalletCorner } from "@/components/wallet/wallet-corner"
 import { readActiveWallet, type WalletOption } from "@/lib/wallet-providers"
@@ -715,18 +715,12 @@ export default function ToadTracker() {
   // Connect (or switch to) a wallet, then load everything that depends on the address.
   // With no `chosen` option we let the hook pick the natural wallet for the environment;
   // the picker dialog passes a specific option so the user can choose on the web.
-  const handleConnectWallet = useCallback(async (chosen?: WalletOption, switching = false) => {
-    try {
-      await triggerHaptic("light")
-      setStatus(chosen ? `Connecting to ${chosen.name}...` : "Connecting wallet...")
-
-      const result = chosen
-        ? await wallet.connectWallet({ method: chosen.method, rdns: chosen.rdns, picker: switching })
-        : await wallet.connectWallet()
-      if (result) {
-        setShowWalletPicker(false)
+  // Everything that happens *after* a wallet is connected: balances, points, profile. Runs
+  // in the background so the picker dialog can close the moment the connect succeeds.
+  const loadConnectedWallet = useCallback(
+    async (result: { address: string; chainId: number | null; walletName: string | null }) => {
+      try {
         const walletName = result.walletName
-        setStatus(`${walletName} connected: ${result.address.slice(0, 6)}...${result.address.slice(-4)}`)
 
         if (result.chainId !== 8453) {
           setStatus("Switching to Base network...")
@@ -813,13 +807,37 @@ export default function ToadTracker() {
         await triggerHaptic("heavy")
         const sourceText = balanceSource === "coinbase" ? "Coinbase Developer Platform" : "BaseScan"
         setStatus(`${walletName} connected and balances loaded via ${sourceText}!`)
+      } catch (error) {
+        console.error("Post-connect loading error:", error)
       }
-    } catch (error) {
-      console.error("Wallet connection error:", error)
-      setStatus(error instanceof Error ? error.message : "Failed to connect wallet.")
-      throw error
-    }
-  }, [triggerHaptic, wallet, serverBalances, coinbaseBalances, fetchHolderCounts, balanceSource, fetchUserPoints])
+    },
+    [triggerHaptic, wallet, serverBalances, coinbaseBalances, fetchHolderCounts, balanceSource, fetchUserPoints],
+  )
+
+  const handleConnectWallet = useCallback(
+    async (chosen?: WalletOption, switching = false, address?: string) => {
+      try {
+        await triggerHaptic("light")
+        setStatus(chosen ? `Connecting to ${chosen.name}...` : "Connecting wallet...")
+
+        const result = chosen
+          ? await wallet.connectWallet({ method: chosen.method, rdns: chosen.rdns, picker: switching && !address, address })
+          : await wallet.connectWallet()
+        if (result) {
+          setShowWalletPicker(false)
+          setStatus(`${result.walletName} connected: ${result.address.slice(0, 6)}...${result.address.slice(-4)}`)
+          void loadConnectedWallet(result)
+        }
+      } catch (error) {
+        if (!(error instanceof AccountChoiceRequired)) {
+          console.error("Wallet connection error:", error)
+          setStatus(error instanceof Error ? error.message : "Failed to connect wallet.")
+        }
+        throw error
+      }
+    },
+    [triggerHaptic, wallet, loadConnectedWallet],
+  )
 
   // Web browsers get a choice of wallets; mini-app hosts (Farcaster, Base App) already
   // know which wallet the user has, so connect straight away.
@@ -1655,7 +1673,9 @@ Seek the mystical tracker: ${baseUrl}`
           const webProvider = await getSigningProvider(sdk)
           if (!webProvider) throw new Error("No wallet provider available")
           const accounts = (await webProvider.request({ method: "eth_requestAccounts" })) as string[]
-          const fromAddr = accounts[0]
+          // Sign from the account shown in the UI (the user may have chosen a non-primary one).
+          const fromAddr =
+            accounts.find((a) => a.toLowerCase() === wallet.address?.toLowerCase()) ?? accounts[0]
           console.log("[v0] branch=active-wallet from:", fromAddr)
           feeTxHash = await sendFeeViaProvider(webProvider as any, fromAddr)
         }
@@ -2685,9 +2705,9 @@ Seek the mystical tracker: ${baseUrl}`
         open={showWalletPicker}
         onOpenChange={setShowWalletPicker}
         options={wallet.walletOptions}
-        current={wallet.isConnected ? readActiveWallet() : null}
+        current={wallet.isConnected ? { ...(readActiveWallet() ?? { method: "" }), address: wallet.address } : null}
         title={wallet.isConnected ? "Switch wallet" : "Enter the Swamp"}
-        onSelect={(option) => handleConnectWallet(option, wallet.isConnected)}
+        onSelect={(option, address) => handleConnectWallet(option, wallet.isConnected, address)}
       />
 
       {/* Edit Profile Modal */}

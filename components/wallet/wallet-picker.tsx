@@ -4,16 +4,21 @@ import { useState } from "react"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import type { WalletOption } from "@/lib/wallet-providers"
 import { isMobileBrowser } from "@/lib/wallet-providers"
+import { AccountChoiceRequired } from "@/hooks/use-wallet"
 
 type Props = {
   open: boolean
   onOpenChange: (open: boolean) => void
   options: WalletOption[]
   /** The wallet currently connected, if any — shown as "Connected" and de-emphasised. */
-  current?: { method: string; rdns?: string } | null
-  onSelect: (option: WalletOption) => Promise<void>
+  current?: { method: string; rdns?: string; address?: string | null } | null
+  onSelect: (option: WalletOption, address?: string) => Promise<void>
   title?: string
 }
+
+type AccountStep = { option: WalletOption; accounts: string[]; walletName: string }
+
+const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`
 
 function WalletGlyph({ option }: { option: WalletOption }) {
   if (option.icon) {
@@ -44,60 +49,127 @@ function describe(option: WalletOption): string {
 export function WalletPicker({ open, onOpenChange, options, current, onSelect, title = "Choose a wallet" }: Props) {
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [accountStep, setAccountStep] = useState<AccountStep | null>(null)
 
   const keyOf = (o: WalletOption) => `${o.method}:${o.rdns ?? ""}`
   const isCurrent = (o: WalletOption) => !!current && current.method === o.method && (current.rdns ?? "") === (o.rdns ?? "")
+  const isCurrentAddress = (a: string) => !!current?.address && current.address.toLowerCase() === a.toLowerCase()
 
-  const handle = async (o: WalletOption) => {
+  const reset = () => {
+    setError(null)
+    setAccountStep(null)
+    setBusy(null)
+  }
+
+  const handleOpenChange = (next: boolean) => {
+    if (!next) reset()
+    onOpenChange(next)
+  }
+
+  const chooseWallet = async (o: WalletOption) => {
     setError(null)
     setBusy(keyOf(o))
     try {
       await onSelect(o)
-      onOpenChange(false)
+      handleOpenChange(false)
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not connect. Please try again.")
+      if (err instanceof AccountChoiceRequired) {
+        setAccountStep({ option: o, accounts: err.accounts, walletName: err.walletName })
+      } else {
+        setError(err instanceof Error ? err.message : "Could not connect. Please try again.")
+      }
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const chooseAccount = async (address: string) => {
+    if (!accountStep) return
+    setError(null)
+    setBusy(address)
+    try {
+      await onSelect(accountStep.option, address)
+      handleOpenChange(false)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not switch account. Please try again.")
     } finally {
       setBusy(null)
     }
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="max-w-sm border-gray-700 bg-gray-950 text-white">
         <DialogHeader>
-          <DialogTitle className="font-serif tracking-wide">{title}</DialogTitle>
+          <DialogTitle className="font-serif tracking-wide">{accountStep ? "Choose an account" : title}</DialogTitle>
           <DialogDescription className="text-gray-400">
-            {isMobileBrowser() && options.every((o) => o.method === "coinbase")
-              ? "On mobile, Coinbase Wallet opens this page inside its app."
-              : "You can switch or disconnect at any time."}
+            {accountStep
+              ? `${accountStep.walletName} shared these accounts with the app.`
+              : isMobileBrowser() && options.every((o) => o.method === "coinbase")
+                ? "On mobile, Coinbase Wallet opens this page inside its app."
+                : "You can switch or disconnect at any time."}
           </DialogDescription>
         </DialogHeader>
 
-        <ul className="flex flex-col gap-2" aria-label="Available wallets">
-          {options.map((o) => {
-            const key = keyOf(o)
-            const active = isCurrent(o)
-            return (
-              <li key={key}>
-                <button
-                  type="button"
-                  onClick={() => handle(o)}
-                  disabled={busy !== null}
-                  className="flex w-full items-center gap-3 rounded-lg border border-gray-700 bg-gray-900 px-3 py-2.5 text-left transition-colors hover:border-gray-500 hover:bg-gray-800 disabled:opacity-60"
-                >
-                  <WalletGlyph option={o} />
-                  <span className="flex min-w-0 flex-1 flex-col">
-                    <span className="text-sm font-medium">{o.name}</span>
-                    <span className="truncate text-xs text-gray-400">{describe(o)}</span>
-                  </span>
-                  <span className="text-xs text-gray-400">
-                    {busy === key ? "Connecting…" : active ? "Connected · switch account" : ""}
-                  </span>
-                </button>
-              </li>
-            )
-          })}
-        </ul>
+        {accountStep ? (
+          <ul className="flex flex-col gap-2" aria-label="Available accounts">
+            {accountStep.accounts.map((a) => {
+              const active = isCurrentAddress(a)
+              return (
+                <li key={a}>
+                  <button
+                    type="button"
+                    onClick={() => chooseAccount(a)}
+                    disabled={busy !== null}
+                    className="flex w-full items-center gap-3 rounded-lg border border-gray-700 bg-gray-900 px-3 py-2.5 text-left font-mono text-sm transition-colors hover:border-gray-500 hover:bg-gray-800 disabled:opacity-60"
+                  >
+                    <span className="flex-1">{short(a)}</span>
+                    <span className="font-sans text-xs text-gray-400">
+                      {busy === a ? "Switching…" : active ? "Current" : ""}
+                    </span>
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        ) : (
+          <ul className="flex flex-col gap-2" aria-label="Available wallets">
+            {options.map((o) => {
+              const key = keyOf(o)
+              const active = isCurrent(o)
+              return (
+                <li key={key}>
+                  <button
+                    type="button"
+                    onClick={() => chooseWallet(o)}
+                    disabled={busy !== null}
+                    className="flex w-full items-center gap-3 rounded-lg border border-gray-700 bg-gray-900 px-3 py-2.5 text-left transition-colors hover:border-gray-500 hover:bg-gray-800 disabled:opacity-60"
+                  >
+                    <WalletGlyph option={o} />
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      <span className="text-sm font-medium">{o.name}</span>
+                      <span className="truncate text-xs text-gray-400">{describe(o)}</span>
+                    </span>
+                    <span className="text-xs text-gray-400">
+                      {busy === key ? "Connecting…" : active ? "Connected · switch account" : ""}
+                    </span>
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+
+        {accountStep && (
+          <button
+            type="button"
+            onClick={() => setAccountStep(null)}
+            disabled={busy !== null}
+            className="self-start text-xs text-gray-400 underline-offset-4 hover:text-gray-200 hover:underline"
+          >
+            Back to wallets
+          </button>
+        )}
 
         {error && (
           <p role="alert" className="text-xs text-red-400">

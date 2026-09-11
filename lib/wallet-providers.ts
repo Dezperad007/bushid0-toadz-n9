@@ -241,25 +241,64 @@ export function listWalletOptions(sdk: MiniAppSdk, isFarcasterEnv: boolean): Wal
   return opts
 }
 
+const uniqueAddresses = (lists: unknown[]): string[] => {
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const list of lists) {
+    if (!Array.isArray(list)) continue
+    for (const a of list) {
+      if (typeof a !== "string" || !/^0x[0-9a-fA-F]{40}$/.test(a)) continue
+      const key = a.toLowerCase()
+      if (seen.has(key)) continue
+      seen.add(key)
+      out.push(a)
+    }
+  }
+  return out
+}
+
 /**
- * Ask the wallet to show its account picker rather than silently returning the current
- * account. MetaMask/Rabby honor `wallet_requestPermissions`; Coinbase SDK needs a
- * disconnect first; everything else falls back to a plain `eth_requestAccounts`.
+ * Every account the wallet is willing to expose to this site, with the wallet's own
+ * picker shown where the wallet supports one.
+ *
+ * Wallets always put *their* active account first in `eth_requestAccounts`, and several
+ * (Coinbase Wallet, Base App, Farcaster) treat `wallet_requestPermissions` as a no-op, so
+ * "ask the wallet to switch" cannot work reliably. Instead we collect all permitted
+ * accounts and let the app choose which one to use.
  */
 export async function requestAccountsWithPicker(provider: Eip1193Provider): Promise<string[]> {
   // The Coinbase SDK remembers its session and hands back the same account without any
   // UI, so the only way to offer a different account is to drop the session first.
   if (provider === coinbaseSdkProvider) {
     if (typeof provider.disconnect === "function") await provider.disconnect().catch(() => {})
-    return provider.request({ method: "eth_requestAccounts" })
+    return uniqueAddresses([await provider.request({ method: "eth_requestAccounts" })])
   }
+
+  let permitted: unknown = null
   try {
-    await provider.request({ method: "wallet_requestPermissions", params: [{ eth_accounts: {} }] })
+    const perms = await provider.request({ method: "wallet_requestPermissions", params: [{ eth_accounts: {} }] })
+    const ethAccounts = Array.isArray(perms) ? perms.find((p: any) => p?.parentCapability === "eth_accounts") : null
+    permitted = ethAccounts?.caveats?.find((c: any) => c?.type === "restrictReturnedAccounts")?.value ?? null
   } catch (err: any) {
     // 4001 = user closed the picker; anything else means the method isn't supported.
     if (err?.code === 4001) throw err
   }
-  return provider.request({ method: "eth_requestAccounts" })
+
+  const requested = await provider.request({ method: "eth_requestAccounts" })
+  const current = await provider.request({ method: "eth_accounts" }).catch(() => [])
+  return uniqueAddresses([requested, permitted, current])
+}
+
+/** Why this wallet can't offer another account from inside the app, if it can't. */
+export function switchLimitation(method: WalletMethod, walletName: string | null): string {
+  if (method === "farcaster") {
+    return "Your Farcaster client controls this wallet, so it only exposes one account. Switch accounts in Warpcast, then reopen the app."
+  }
+  if (isInsideBaseApp()) {
+    return "Base App controls this wallet, so it only exposes one account. Switch accounts in Base App, then reopen the mini app."
+  }
+  const name = walletName ?? "your wallet"
+  return `${name} only shared one account with this site. Switch accounts inside ${name} and the app will follow automatically, or pick a different wallet below.`
 }
 
 /** Best-effort: tell the wallet we're done so it won't auto-approve `eth_accounts` next time. */

@@ -111,12 +111,15 @@ export async function assertActiveAccount(provider: Eip1193Provider, expected: s
   }
   const active = accounts?.[0]
   if (!active) throw new Error("No account is unlocked in your wallet.")
-  if (active.toLowerCase() !== expected.toLowerCase()) {
+  // Wallets can sign from any account they've exposed to the site (`from` selects it),
+  // so the expected address only has to be among them — not necessarily first.
+  const match = accounts.find((a) => a.toLowerCase() === expected.toLowerCase())
+  if (!match) {
     throw new Error(
       `Your wallet is signed in as ${shortAddress(active)}, but this pond belongs to ${shortAddress(expected)}. Switch accounts in your wallet and try again.`,
     )
   }
-  return active
+  return match
 }
 
 /** Run every preflight guard once; returns a provider that is safe to send with. */
