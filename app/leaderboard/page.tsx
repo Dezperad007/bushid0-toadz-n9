@@ -377,7 +377,6 @@ function LeaderboardContent() {
                   <div>
                     <div className="text-2xl font-bold text-blue-400">{leaderboard.totalUsers}</div>
                     <div className="text-xs text-gray-400">Active Warriors</div>
-                    <div className="text-[10px] text-gray-500">last 90 days</div>
                   </div>
                   <div>
                     <div className="text-2xl font-bold text-green-400">

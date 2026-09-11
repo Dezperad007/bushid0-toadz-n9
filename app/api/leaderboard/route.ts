@@ -8,6 +8,12 @@ export const dynamic = "force-dynamic"
 // Initialize Supabase client for persistent storage
 const supabase = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
 
+/**
+ * One-time reset line (90 days before 2026-09-11). Profiles with no activity since this date are
+ * hidden from the board; anyone active on or after it stays permanently. This is NOT a rolling window.
+ */
+const LEADERBOARD_RESET_CUTOFF = "2026-06-13T00:00:00.000Z"
+
 interface LeaderboardUser {
   fid: number
   username: string
@@ -376,8 +382,7 @@ export async function GET(request: NextRequest): Promise<NextResponse<Leaderboar
 
     console.log(`🏆 Fetching SUPABASE leaderboard - Page: ${page}, Limit: ${limit}, Search: "${search}"`)
 
-    // Only rank toads active within the window; dormant profiles keep their data but drop off the board.
-    const activeSince = new Date(Date.now() - ACTIVE_WINDOW_DAYS * 24 * 60 * 60 * 1000).toISOString()
+    const activeSince = LEADERBOARD_RESET_CUTOFF
 
     let query = supabase
       .from("user_profiles")
