@@ -171,22 +171,38 @@ export async function sendSequential(
   return hash
 }
 
-/** Poll /api/swap/status until the tx is (pre)confirmed, reverted, or we give up. */
+/**
+ * Poll /api/swap/status until the tx is (pre)confirmed, reverted, or we give up.
+ *
+ * "reverted" is only returned for a mined receipt with status 0x0. A tx that is
+ * still propagating stays "pending" and eventually resolves to "timeout", which
+ * callers must treat as "submitted, not yet seen" — never as a failure.
+ */
 export async function waitForSwap(
   hash: string,
   opts: { intervalMs?: number; maxPolls?: number } = {},
 ): Promise<"confirmed" | "reverted" | "timeout"> {
-  const { intervalMs = 400, maxPolls = 40 } = opts
+  const { intervalMs = 750, maxPolls = 60 } = opts
   for (let i = 0; i < maxPolls; i++) {
     try {
-      const r = await fetch(`/api/swap/status?hash=${hash}`)
+      const r = await fetch(`/api/swap/status?hash=${hash}`, { cache: "no-store" })
       const s = await r.json()
       if (s.status === "preconfirmed" || s.status === "confirmed") return "confirmed"
-      if (s.status === "failed" || s.status === "reverted") return "reverted"
+      if (s.status === "reverted") return "reverted"
     } catch {
       /* keep polling */
     }
     await new Promise((r) => setTimeout(r, intervalMs))
   }
   return "timeout"
+}
+
+/**
+ * Fetch a chain-verified wallet inventory, bypassing every cache layer. Use
+ * right after a swap so the sold token disappears (and the bought one appears)
+ * without waiting for the indexer.
+ */
+export async function fetchFreshWalletTokens<T = unknown>(wallet: string): Promise<T> {
+  const res = await fetch(`/api/wallet/tokens?address=${wallet}&fresh=1`, { cache: "no-store" })
+  return res.json() as Promise<T>
 }

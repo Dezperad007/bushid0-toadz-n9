@@ -3,7 +3,7 @@
 import { useState } from "react"
 import { ArrowDown, Loader2, ShieldAlert, TriangleAlert, ExternalLink, Check, Route } from "lucide-react"
 import { useFarcasterSDK } from "@/hooks/use-farcaster-sdk"
-import { isUserRejection, prepareSigner, sendSequential, type UnsignedTx } from "@/lib/wallet-tx"
+import { isUserRejection, prepareSigner, sendSequential, waitForSwap, type UnsignedTx } from "@/lib/wallet-tx"
 
 export type SwapConfirmData = {
   action: "swapConfirm"
@@ -69,34 +69,18 @@ export function SwapConfirmCard({ data }: { data: SwapConfirmData }) {
       // `txs` is ordered: an optional exact-amount ERC-20 approval, then the swap.
       const hash = await sendSequential(provider, data.wallet, txs, (p) => setPhase(p))
 
-      console.log("[v0] agent swap submitted:", hash)
       setTxHash(hash)
       setPhase("pending")
 
-      // Poll for pre-confirmation (Base Flashblocks land in ~200ms).
-      let polls = 0
-      const timer = setInterval(async () => {
-        polls++
-        try {
-          const s = await fetch(`/api/swap/status?hash=${hash}`)
-          const sd = await s.json()
-          if (sd.status === "preconfirmed" || sd.status === "confirmed") {
-            clearInterval(timer)
-            setPhase("done")
-          } else if (sd.status === "failed" || sd.status === "reverted") {
-            clearInterval(timer)
-            setError("The swap reverted on-chain. No tokens were exchanged.")
-            setPhase("error")
-          }
-        } catch {
-          /* keep polling */
-        }
-        if (polls > 40) {
-          clearInterval(timer)
-          // Submitted but unconfirmed within our window — still a success path.
-          setPhase("done")
-        }
-      }, 300)
+      // Only a mined receipt with status 0x0 is a revert; "timeout" means the tx
+      // is still propagating and is treated as submitted.
+      const outcome = await waitForSwap(hash)
+      if (outcome === "reverted") {
+        setError("The swap reverted on-chain. No tokens were exchanged.")
+        setPhase("error")
+        return
+      }
+      setPhase("done")
     } catch (e: any) {
       const msg: string = e?.message ?? "Something went wrong."
       // User rejection is not an error worth shouting about.

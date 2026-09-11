@@ -18,7 +18,14 @@ import {
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { useFarcasterSDK } from "@/hooks/use-farcaster-sdk"
-import { hasSigningProvider, isUserRejection, prepareSigner, sendSequential, waitForSwap } from "@/lib/wallet-tx"
+import {
+  fetchFreshWalletTokens,
+  hasSigningProvider,
+  isUserRejection,
+  prepareSigner,
+  sendSequential,
+  waitForSwap,
+} from "@/lib/wallet-tx"
 import type { WalletToken } from "@/app/api/wallet/tokens/route"
 
 const NATIVE_ETH = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE"
@@ -68,7 +75,7 @@ type Quote = {
   warnings: string[]
 }
 
-type Phase = "idle" | "building" | "approving" | "signing" | "pending" | "done" | "error"
+type Phase = "idle" | "building" | "approving" | "signing" | "pending" | "done" | "submitted" | "error"
 
 interface ToadAgentTradeProps {
   walletAddress: string | null
@@ -190,6 +197,16 @@ export function ToadAgentTrade({ walletAddress }: ToadAgentTradeProps) {
     setTxHash(null)
   }
 
+  // Chain-verified rescans: once right away, again after the indexer catches up
+  // (so a newly bought token gets its price and logo).
+  const rescanWallet = () => {
+    if (!walletAddress) return
+    const pull = () =>
+      refreshWallet(fetchFreshWalletTokens<{ tokens?: WalletToken[] }>(walletAddress), { revalidate: false })
+    pull()
+    setTimeout(pull, 12_000)
+  }
+
   const handleTrade = async () => {
     if (!walletAddress || !quote) return
     setError(null)
@@ -221,12 +238,14 @@ export function ToadAgentTrade({ walletAddress }: ToadAgentTradeProps) {
       if (outcome === "reverted") {
         setError("The swap reverted on-chain. No tokens were exchanged.")
         setPhase("error")
+        rescanWallet()
         return
       }
-      setPhase("done")
+      // "timeout" means the tx is still propagating, not that it failed.
+      setPhase(outcome === "confirmed" ? "done" : "submitted")
       setFromAmount("")
       setQuote(null)
-      setTimeout(() => refreshWallet(), 3000)
+      rescanWallet()
     } catch (e: any) {
       if (isUserRejection(e)) {
         setPhase("idle")
@@ -410,11 +429,11 @@ export function ToadAgentTrade({ walletAddress }: ToadAgentTradeProps) {
         </div>
       )}
 
-      {phase === "done" && txHash ? (
+      {(phase === "done" || phase === "submitted") && txHash ? (
         <div className="flex items-center justify-between rounded-xl border border-emerald-700/50 bg-emerald-900/30 px-3 py-2.5">
           <span className="flex items-center gap-1.5 text-xs font-medium text-emerald-400">
-            <Check className="h-4 w-4" />
-            Swap landed
+            {phase === "done" ? <Check className="h-4 w-4" /> : <Loader2 className="h-4 w-4 animate-spin" />}
+            {phase === "done" ? "Swap landed" : "Submitted, waiting for Base"}
           </span>
           <a
             href={`https://basescan.org/tx/${txHash}`}

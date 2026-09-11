@@ -1,4 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server"
+import { decodeFunctionResult, encodeFunctionData, erc20Abi, multicall3Abi } from "viem"
 import { BASE_TOKENS, NATIVE_ETH, WETH_ADDRESS, formatUnits, isAddress } from "@/lib/base-tokens"
 
 export const maxDuration = 30
@@ -16,6 +17,7 @@ export const maxDuration = 30
  */
 
 const BLOCKSCOUT = "https://base.blockscout.com/api/v2"
+const MULTICALL3 = "0xcA11bde05977b3631167028862bE2a173976CA11"
 const MAX_PAGES = 4 // 50 tokens per page
 const STABLE_SYMBOLS = new Set(["USDC", "USDBC", "USDT", "DAI", "EURC"])
 const ETH_LIKE_SYMBOLS = new Set(["ETH", "WETH", "CBETH", "RETH", "WSTETH", "WEETH", "EZETH"])
@@ -81,23 +83,53 @@ async function rpcCall(method: string, params: unknown[]): Promise<any> {
   return null
 }
 
-async function fetchNativeBalance(address: string): Promise<{ raw: bigint; price: number | null }> {
+const blockscoutFetchOptions = (fresh: boolean): RequestInit =>
+  fresh
+    ? { headers: { accept: "application/json" }, cache: "no-store" }
+    : { headers: { accept: "application/json" }, next: { revalidate: 15 } }
+
+async function fetchNativeBalance(address: string, fresh: boolean): Promise<{ raw: bigint; price: number | null }> {
+  let price: number | null = null
+  let raw: bigint | null = null
   try {
-    const res = await fetch(`${BLOCKSCOUT}/addresses/${address}`, {
-      headers: { accept: "application/json" },
-      next: { revalidate: 15 },
-    })
+    const res = await fetch(`${BLOCKSCOUT}/addresses/${address}`, blockscoutFetchOptions(fresh))
     if (res.ok) {
       const j = await res.json()
-      const raw = BigInt(j.coin_balance ?? "0")
-      const price = j.exchange_rate ? Number(j.exchange_rate) : null
-      return { raw, price }
+      raw = BigInt(j.coin_balance ?? "0")
+      price = j.exchange_rate ? Number(j.exchange_rate) : null
     }
   } catch {
     /* fall through */
   }
-  const hex = await rpcCall("eth_getBalance", [address, "latest"])
-  return { raw: hex ? BigInt(hex) : 0n, price: null }
+  // A fresh scan always trusts the chain over the indexer for the balance itself.
+  if (fresh || raw === null) {
+    const hex = await rpcCall("eth_getBalance", [address, "latest"])
+    if (hex) raw = BigInt(hex)
+  }
+  return { raw: raw ?? 0n, price }
+}
+
+/**
+ * One Multicall3 round-trip that reads `balanceOf(wallet)` for every address.
+ * Returns null if the RPC is unreachable so the caller can keep indexer values.
+ */
+async function readBalancesOnChain(wallet: string, addresses: string[]): Promise<Map<string, bigint> | null> {
+  const out = new Map<string, bigint>()
+  if (addresses.length === 0) return out
+  const balanceOfData = encodeFunctionData({ abi: erc20Abi, functionName: "balanceOf", args: [wallet as `0x${string}`] })
+  const calls = addresses.map((target) => ({ target: target as `0x${string}`, allowFailure: true, callData: balanceOfData }))
+  const data = encodeFunctionData({ abi: multicall3Abi, functionName: "aggregate3", args: [calls] })
+  const hex = await rpcCall("eth_call", [{ to: MULTICALL3, data }, "latest"])
+  if (!hex || hex === "0x") return null
+  try {
+    const results = decodeFunctionResult({ abi: multicall3Abi, functionName: "aggregate3", data: hex })
+    results.forEach((r, i) => {
+      if (r.success && r.returnData && r.returnData !== "0x") out.set(addresses[i].toLowerCase(), BigInt(r.returnData))
+    })
+    return out
+  } catch {
+    return null
+  }
 }
 
 type BlockscoutItem = {
@@ -119,15 +151,12 @@ type BlockscoutItem = {
 
 const tokenAddress = (it: BlockscoutItem) => it.token.address_hash ?? it.token.address ?? ""
 
-async function fetchBlockscoutTokens(address: string): Promise<BlockscoutItem[] | null> {
+async function fetchBlockscoutTokens(address: string, fresh: boolean): Promise<BlockscoutItem[] | null> {
   const items: BlockscoutItem[] = []
   let params = new URLSearchParams({ type: "ERC-20" })
 
   for (let page = 0; page < MAX_PAGES; page++) {
-    const res = await fetch(`${BLOCKSCOUT}/addresses/${address}/tokens?${params}`, {
-      headers: { accept: "application/json" },
-      next: { revalidate: 15 },
-    })
+    const res = await fetch(`${BLOCKSCOUT}/addresses/${address}/tokens?${params}`, blockscoutFetchOptions(fresh))
     if (res.status === 404) return [] // address never seen on Base: genuinely empty
     if (!res.ok) return page === 0 ? null : items
     const j = await res.json()
@@ -206,15 +235,53 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "A valid wallet address is required." }, { status: 400 })
   }
 
+  // `fresh=1` is sent right after a swap: skip every cache and re-read balances
+  // from the chain so the indexer's lag can't show a token that was just sold.
+  const fresh = req.nextUrl.searchParams.get("fresh") === "1"
+
   try {
     let source: "blockscout" | "rpc" = "blockscout"
-    let items = await fetchBlockscoutTokens(address)
+    let items = await fetchBlockscoutTokens(address, fresh)
     if (items === null) {
       source = "rpc"
       items = await fetchCuratedViaRpc(address)
     }
 
-    const native = await fetchNativeBalance(address)
+    if (fresh) {
+      // Verify every indexed token AND the curated registry (so a freshly bought
+      // TOBY/USDC shows up even before Blockscout has indexed the transfer).
+      const seen = new Set(items.map((it) => tokenAddress(it).toLowerCase()))
+      for (const t of CURATED_BY_ADDRESS.values()) {
+        if (!seen.has(t.address.toLowerCase())) {
+          items.push({
+            token: {
+              address_hash: t.address,
+              symbol: t.symbol,
+              name: t.name,
+              decimals: String(t.decimals),
+              exchange_rate: null,
+              icon_url: null,
+              type: "ERC-20",
+            },
+            value: "0",
+          })
+        }
+      }
+      const onChain = await readBalancesOnChain(
+        address,
+        items.map(tokenAddress).filter((a) => isAddress(a)),
+      )
+      if (onChain) {
+        items = items
+          .map((it) => {
+            const live = onChain.get(tokenAddress(it).toLowerCase())
+            return live === undefined ? it : { ...it, value: live.toString() }
+          })
+          .filter((it) => it.value !== "0")
+      }
+    }
+
+    const native = await fetchNativeBalance(address, fresh)
 
     // Normalise every ERC-20 first so we know which ones still need a price.
     const erc20s = items
@@ -318,8 +385,8 @@ export async function GET(req: NextRequest) {
     const totalUSD = tokens.reduce((s, t) => s + t.balanceUSD, 0)
 
     return NextResponse.json(
-      { tokens, totalUSD, source, count: tokens.length },
-      { headers: { "Cache-Control": "private, max-age=10" } },
+      { tokens, totalUSD, source, count: tokens.length, fresh },
+      { headers: { "Cache-Control": fresh ? "no-store" : "private, max-age=10" } },
     )
   } catch (error) {
     console.error("[v0] wallet tokens error:", error)
