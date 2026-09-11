@@ -10,30 +10,44 @@ import { ToadAgentTrade } from "./toad-agent-trade"
 import { ToadAgentArmySwap } from "./toad-agent-army-swap"
 import { ToolResult } from "./agent/tool-result"
 import { useFarcasterSDK } from "@/hooks/use-farcaster-sdk"
+import { useWallet } from "@/hooks/use-wallet"
 
 type TabType = "chat" | "trade" | "army"
+
+const isHexAddress = (value: string | null | undefined): value is string =>
+  !!value && /^0x[a-fA-F0-9]{40}$/.test(value)
 
 export function ToadAgentChat() {
   const [isOpen, setIsOpen] = useState(false)
   const [isExpanded, setIsExpanded] = useState(false)
   const [activeTab, setActiveTab] = useState<TabType>("chat")
   const [input, setInput] = useState("")
+  const [connectError, setConnectError] = useState<string | null>(null)
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
-  const { address: wagmiAddress, isConnected: wagmiConnected } = useAccount()
+  const { address: wagmiAddress } = useAccount()
   const { sdk, isFarcasterEnvironment } = useFarcasterSDK()
+  // Same persisted wallet source the rest of the app uses (localStorage + auto-connect).
+  const appWallet = useWallet(sdk, isFarcasterEnvironment)
   const [directAddress, setDirectAddress] = useState<string | null>(null)
+  const [paramAddress, setParamAddress] = useState<string | null>(null)
+
+  // The app passes ?wallet= between pages; read it from location so this layout-level
+  // component doesn't need a Suspense boundary for useSearchParams.
+  useEffect(() => {
+    const fromUrl = new URLSearchParams(window.location.search).get("wallet")
+    if (isHexAddress(fromUrl)) setParamAddress(fromUrl)
+  }, [])
+
+  const userAddress = wagmiAddress || appWallet.address || directAddress || paramAddress || null
+  const isConnected = !!userAddress
   
-  // Use direct provider address if wagmi doesn't have it (Farcaster context)
-  const userAddress = wagmiAddress || directAddress
-  const isConnected = wagmiConnected || !!directAddress
-  
-  // Get wallet address from direct provider for Farcaster/Base App context
+  // Last-resort: ask an injected/Farcaster provider directly (no prompt)
   useEffect(() => {
     let mounted = true
     
     const getDirectWalletInfo = async () => {
-      if (wagmiAddress) return // Already have address from wagmi
+      if (wagmiAddress || appWallet.address) return
 
       try {
         // In Farcaster environment, use SDK's getEthereumProvider (doesn't prompt in Farcaster)
@@ -75,7 +89,16 @@ export function ToadAgentChat() {
       mounted = false
       clearTimeout(timer)
     }
-  }, [sdk, wagmiAddress, isFarcasterEnvironment])
+  }, [sdk, wagmiAddress, appWallet.address, isFarcasterEnvironment])
+
+  const handleConnect = async () => {
+    setConnectError(null)
+    try {
+      await appWallet.connectWallet()
+    } catch (error) {
+      setConnectError(error instanceof Error ? error.message : "Could not connect wallet")
+    }
+  }
 
   const { messages, sendMessage, status } = useChat({
     transport: new DefaultChatTransport({
@@ -310,12 +333,24 @@ export function ToadAgentChat() {
 
           {/* Content Area */}
           {!isConnected ? (
-            <div className="flex items-center justify-center h-full">
-              <div className="text-center py-8">
-                <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-gradient-to-br from-emerald-500/20 to-green-600/20 flex items-center justify-center">
+            <div className="flex items-center justify-center h-full px-6">
+              <div className="flex flex-col items-center gap-3 text-center py-8">
+                <div className="w-16 h-16 rounded-full bg-gradient-to-br from-emerald-500/20 to-green-600/20 flex items-center justify-center">
                   <Bot className="w-8 h-8 text-emerald-500" />
                 </div>
-                <p className="text-zinc-400 text-sm mb-2">Enter swamp to begin</p>
+                <p className="text-zinc-300 text-sm">*ribbit* Enter the swamp to begin</p>
+                <p className="text-zinc-500 text-xs">
+                  Connect your wallet so this toad can read your pond.
+                </p>
+                <Button
+                  type="button"
+                  onClick={handleConnect}
+                  disabled={appWallet.isLoading}
+                  className="mt-1 rounded-xl bg-emerald-600 px-5 text-white hover:bg-emerald-500 disabled:opacity-50"
+                >
+                  {appWallet.isLoading ? "Connecting..." : "Connect wallet"}
+                </Button>
+                {connectError && <p className="text-xs text-red-400">{connectError}</p>}
               </div>
             </div>
           ) : activeTab === "trade" ? (
