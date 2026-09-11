@@ -4,9 +4,11 @@ import { useState } from "react"
 import useSWR from "swr"
 import { Check, Pencil, Plus, Trash2, Wallet, X } from "lucide-react"
 import type { SavedWallet } from "@/app/api/vault/wallets/route"
+import { MAX_SAVED_WALLETS } from "@/lib/tobyworld-nfts"
+import { rememberVaultOwnerKey, vaultOwnerHeaders } from "@/lib/vault-owner-client"
 
 const ADDRESS_RE = /^0x[a-fA-F0-9]{40}$/
-export const MAX_WALLETS = 12
+export const MAX_WALLETS = MAX_SAVED_WALLETS
 
 export interface VaultWallet {
   address: string
@@ -24,11 +26,14 @@ export function walletDisplayName(w: { address: string; label: string | null } |
   return w?.label || shortAddress(address)
 }
 
+type WalletsResponse = { wallets: SavedWallet[]; ownerKey?: string | null }
+
 const fetcher = async (url: string) => {
-  const res = await fetch(url)
+  const res = await fetch(url, { headers: vaultOwnerHeaders() })
   const json = await res.json()
   if (!res.ok) throw new Error(json?.error || "Failed to load saved wallets")
-  return json as { wallets: SavedWallet[] }
+  rememberVaultOwnerKey(json?.ownerKey)
+  return json as WalletsResponse
 }
 
 export function useSavedWallets() {
@@ -82,6 +87,7 @@ export function WalletManager({
   const [formError, setFormError] = useState<string | null>(null)
 
   const savedCount = wallets.filter((w) => w.kind === "saved").length
+  // The connected wallet is always queried live, so it never counts toward the limit.
   const trimmed = input.trim()
   const isValid = ADDRESS_RE.test(trimmed)
   const atCap = savedCount >= MAX_WALLETS
@@ -92,11 +98,12 @@ export function WalletManager({
     try {
       const res = await fetch(url, {
         method,
-        headers: body ? { "content-type": "application/json" } : undefined,
+        headers: vaultOwnerHeaders(body ? { "content-type": "application/json" } : undefined),
         body: body ? JSON.stringify(body) : undefined,
       })
       const json = await res.json()
       if (!res.ok) throw new Error(json?.error || "Request failed")
+      rememberVaultOwnerKey(json?.ownerKey)
       await mutate(json, { revalidate: false })
       return true
     } catch (e) {
@@ -141,7 +148,7 @@ export function WalletManager({
           <Wallet className="h-4 w-4" aria-hidden="true" />
           WALLETS
           <span className="text-gray-500">
-            {savedCount}/{MAX_WALLETS} saved
+            {savedCount}/{MAX_WALLETS} added
           </span>
         </h2>
         {savedCount > 0 && (
@@ -164,8 +171,8 @@ export function WalletManager({
         </div>
       ) : wallets.length === 0 ? (
         <p className="mt-3 text-xs leading-relaxed text-gray-400 text-pretty">
-          Add every wallet you hold TobyWorld assets in. They&apos;re remembered on this device so you only enter them
-          once.
+          Add every wallet you hold TobyWorld assets in, up to {MAX_WALLETS}. They&apos;re remembered on this device
+          so you only enter them once.
         </p>
       ) : (
         <ul className="mt-3 flex flex-wrap gap-2" role="list">
@@ -227,7 +234,7 @@ export function WalletManager({
             className="inline-flex flex-1 items-center justify-center gap-1.5 rounded bg-[#7B61FF] px-4 py-2 text-sm text-white transition-colors hover:bg-[#1652F0] disabled:cursor-not-allowed disabled:bg-gray-700 disabled:text-gray-400 sm:flex-none"
           >
             <Plus className="h-4 w-4" aria-hidden="true" />
-            Save
+            Add wallet
           </button>
           <button
             type="button"
@@ -237,7 +244,7 @@ export function WalletManager({
               onFocusChange(trimmed.toLowerCase())
               setInput("")
             }}
-            title="Look without saving"
+            title="Look without adding"
             className="flex-1 rounded border border-[#7B61FF]/40 px-4 py-2 text-sm text-white transition-colors hover:bg-[#7B61FF]/15 disabled:cursor-not-allowed disabled:opacity-40 sm:flex-none"
           >
             Peek
@@ -358,8 +365,8 @@ function WalletChip({
           type="button"
           onClick={onSave}
           disabled={busy}
-          aria-label={`Save ${title}`}
-          title="Save to your vault"
+          aria-label={`Add ${title}`}
+          title="Add to your vault"
           className="rounded-full p-1 text-[#B7A9FF] hover:bg-[#7B61FF]/20 disabled:opacity-40"
         >
           <Plus className="h-3.5 w-3.5" aria-hidden="true" />

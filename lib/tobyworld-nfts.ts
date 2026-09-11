@@ -588,7 +588,10 @@ function sortByTokenId(items: OwnedNft[]) {
   })
 }
 
-export const MAX_WALLETS_PER_QUERY = 12
+/** How many wallets a visitor can keep in their vault. */
+export const MAX_SAVED_WALLETS = 11
+/** Saved wallets plus the live connected wallet plus one transient peek. */
+export const MAX_WALLETS_PER_QUERY = MAX_SAVED_WALLETS + 2
 
 /**
  * Fetch every TobyWorld NFT held across one or more wallets and merge them into

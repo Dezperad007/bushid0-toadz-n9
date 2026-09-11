@@ -2,7 +2,7 @@ import { type NextRequest, NextResponse } from "next/server"
 import { ethers } from "ethers"
 import { supabase } from "@/lib/database"
 import { ensureVaultOwnerKey, getVaultOwnerKey } from "@/lib/vault-identity"
-import { MAX_WALLETS_PER_QUERY } from "@/lib/tobyworld-nfts"
+import { MAX_SAVED_WALLETS } from "@/lib/tobyworld-nfts"
 
 export interface SavedWallet {
   id: string
@@ -30,12 +30,12 @@ async function listFor(ownerKey: string): Promise<SavedWallet[]> {
   return (data ?? []) as SavedWallet[]
 }
 
-/** GET /api/vault/wallets — this visitor's saved wallets. */
-export async function GET() {
+/** GET /api/vault/wallets — this visitor's saved wallets. Echoes the owner key so the client can store it. */
+export async function GET(request: NextRequest) {
   try {
-    const ownerKey = await getVaultOwnerKey()
+    const ownerKey = await getVaultOwnerKey(request)
     const wallets = ownerKey ? await listFor(ownerKey) : []
-    return NextResponse.json({ wallets })
+    return NextResponse.json({ wallets, ownerKey })
   } catch (error) {
     console.error("[v0] /api/vault/wallets GET failed:", error)
     return NextResponse.json({ error: "Could not load saved wallets." }, { status: 500 })
@@ -57,14 +57,14 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const ownerKey = await ensureVaultOwnerKey()
+    const ownerKey = await ensureVaultOwnerKey(request)
     const current = await listFor(ownerKey)
     if (current.some((w) => w.address === address)) {
-      return NextResponse.json({ wallets: current })
+      return NextResponse.json({ wallets: current, ownerKey })
     }
-    if (current.length >= MAX_WALLETS_PER_QUERY) {
+    if (current.length >= MAX_SAVED_WALLETS) {
       return NextResponse.json(
-        { error: `You can save up to ${MAX_WALLETS_PER_QUERY} wallets.`, wallets: current },
+        { error: `You can add up to ${MAX_SAVED_WALLETS} wallets.`, wallets: current, ownerKey },
         { status: 400 },
       )
     }
@@ -75,10 +75,10 @@ export async function POST(request: NextRequest) {
       position: current.length,
     })
     if (error) throw error
-    return NextResponse.json({ wallets: await listFor(ownerKey) })
+    return NextResponse.json({ wallets: await listFor(ownerKey), ownerKey })
   } catch (error) {
     console.error("[v0] /api/vault/wallets POST failed:", error)
-    return NextResponse.json({ error: "Could not save that wallet." }, { status: 500 })
+    return NextResponse.json({ error: "Could not add that wallet." }, { status: 500 })
   }
 }
 
@@ -94,7 +94,7 @@ export async function PATCH(request: NextRequest) {
   if (!id) return NextResponse.json({ error: "id is required." }, { status: 400 })
 
   try {
-    const ownerKey = await getVaultOwnerKey()
+    const ownerKey = await getVaultOwnerKey(request)
     if (!ownerKey) return NextResponse.json({ error: "No saved wallets." }, { status: 404 })
     const { error } = await supabase
       .from("vault_saved_wallets")
@@ -102,7 +102,7 @@ export async function PATCH(request: NextRequest) {
       .eq("owner_key", ownerKey)
       .eq("id", id)
     if (error) throw error
-    return NextResponse.json({ wallets: await listFor(ownerKey) })
+    return NextResponse.json({ wallets: await listFor(ownerKey), ownerKey })
   } catch (error) {
     console.error("[v0] /api/vault/wallets PATCH failed:", error)
     return NextResponse.json({ error: "Could not rename that wallet." }, { status: 500 })
@@ -115,11 +115,11 @@ export async function DELETE(request: NextRequest) {
   if (!id) return NextResponse.json({ error: "id is required." }, { status: 400 })
 
   try {
-    const ownerKey = await getVaultOwnerKey()
+    const ownerKey = await getVaultOwnerKey(request)
     if (!ownerKey) return NextResponse.json({ error: "No saved wallets." }, { status: 404 })
     const { error } = await supabase.from("vault_saved_wallets").delete().eq("owner_key", ownerKey).eq("id", id)
     if (error) throw error
-    return NextResponse.json({ wallets: await listFor(ownerKey) })
+    return NextResponse.json({ wallets: await listFor(ownerKey), ownerKey })
   } catch (error) {
     console.error("[v0] /api/vault/wallets DELETE failed:", error)
     return NextResponse.json({ error: "Could not remove that wallet." }, { status: 500 })
