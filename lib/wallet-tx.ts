@@ -1,0 +1,193 @@
+/**
+ * Client-side signing rails shared by every swap surface in the toad agent.
+ *
+ * Every guard here exists so a user can never sign something other than what
+ * the UI showed them:
+ *   - the provider must be on Base (8453) before any tx is sent
+ *   - the provider's active account must equal the wallet the UI is showing
+ *   - quantities are hex-encoded (wallets reject decimal strings)
+ *   - approvals from /api/swap/build are exact-amount, never unlimited
+ *
+ * The server only ever returns UNSIGNED calldata. No private key exists here.
+ */
+
+export const BASE_CHAIN_ID_HEX = "0x2105"
+export const BASE_CHAIN_ID = 8453
+
+export type Eip1193Provider = {
+  request: (args: { method: string; params?: unknown[] | object }) => Promise<any>
+}
+
+export type UnsignedTx = { to: string; data: string; value?: string; gas?: string; kind?: string }
+
+type MiniAppSdk = { wallet?: { getEthereumProvider?: () => Promise<any> } } | null | undefined
+
+/** Prefer the mini-app provider (Farcaster / Base App), then an injected wallet. */
+export async function getSigningProvider(sdk: MiniAppSdk): Promise<Eip1193Provider | null> {
+  if (sdk?.wallet?.getEthereumProvider) {
+    try {
+      const p = await sdk.wallet.getEthereumProvider()
+      if (p?.request) return p
+    } catch {
+      /* fall through to injected */
+    }
+  }
+  if (typeof window !== "undefined" && (window as any).ethereum?.request) {
+    return (window as any).ethereum
+  }
+  return null
+}
+
+/** True when a provider that can sign is reachable (does not prompt). */
+export async function hasSigningProvider(sdk: MiniAppSdk): Promise<boolean> {
+  return (await getSigningProvider(sdk)) !== null
+}
+
+export function toHexQuantity(value?: string | number | bigint | null): string {
+  if (value === undefined || value === null || value === "" || value === "0" || value === 0) return "0x0"
+  if (typeof value === "string" && value.startsWith("0x")) return value
+  return `0x${BigInt(value).toString(16)}`
+}
+
+export function isUserRejection(err: unknown): boolean {
+  const e = err as { code?: number; message?: string } | undefined
+  if (e?.code === 4001) return true
+  return /reject|denied|cancell?ed|user refused|user closed/i.test(e?.message ?? "")
+}
+
+export function shortAddress(addr: string): string {
+  return addr.length > 12 ? `${addr.slice(0, 6)}…${addr.slice(-4)}` : addr
+}
+
+/** Switch the wallet to Base, adding the network if the wallet has never seen it. */
+export async function ensureBaseChain(provider: Eip1193Provider): Promise<void> {
+  let current: string | null = null
+  try {
+    current = await provider.request({ method: "eth_chainId" })
+  } catch {
+    /* some mini-app providers don't expose eth_chainId; they are Base-only */
+  }
+  if (!current || current.toLowerCase() === BASE_CHAIN_ID_HEX) return
+
+  try {
+    await provider.request({ method: "wallet_switchEthereumChain", params: [{ chainId: BASE_CHAIN_ID_HEX }] })
+  } catch (err) {
+    const code = (err as { code?: number })?.code
+    if (code === 4902) {
+      await provider.request({
+        method: "wallet_addEthereumChain",
+        params: [
+          {
+            chainId: BASE_CHAIN_ID_HEX,
+            chainName: "Base",
+            nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+            rpcUrls: ["https://mainnet.base.org"],
+            blockExplorerUrls: ["https://basescan.org"],
+          },
+        ],
+      })
+    } else if (isUserRejection(err)) {
+      throw new Error("Switch your wallet to Base to continue.")
+    } else {
+      throw new Error("This wallet is not on Base. Switch networks and try again.")
+    }
+  }
+
+  const after: string = await provider.request({ method: "eth_chainId" }).catch(() => BASE_CHAIN_ID_HEX)
+  if (after.toLowerCase() !== BASE_CHAIN_ID_HEX) {
+    throw new Error("Wallet is still not on Base. Switch networks and try again.")
+  }
+}
+
+/**
+ * Make sure the account that will sign is the wallet the UI is showing.
+ * Prevents a swap from silently draining a different account.
+ */
+export async function assertActiveAccount(provider: Eip1193Provider, expected: string): Promise<string> {
+  let accounts: string[] = []
+  try {
+    accounts = await provider.request({ method: "eth_accounts" })
+  } catch {
+    accounts = []
+  }
+  if (!accounts?.length) {
+    accounts = await provider.request({ method: "eth_requestAccounts" })
+  }
+  const active = accounts?.[0]
+  if (!active) throw new Error("No account is unlocked in your wallet.")
+  if (active.toLowerCase() !== expected.toLowerCase()) {
+    throw new Error(
+      `Your wallet is signed in as ${shortAddress(active)}, but this pond belongs to ${shortAddress(expected)}. Switch accounts in your wallet and try again.`,
+    )
+  }
+  return active
+}
+
+/** Run every preflight guard once; returns a provider that is safe to send with. */
+export async function prepareSigner(sdk: MiniAppSdk, wallet: string): Promise<Eip1193Provider> {
+  const provider = await getSigningProvider(sdk)
+  if (!provider) {
+    throw new Error("No signing wallet found. Open this app inside your wallet, Base App, or Farcaster to trade.")
+  }
+  await ensureBaseChain(provider)
+  await assertActiveAccount(provider, wallet)
+  return provider
+}
+
+export type SendPhase = "approving" | "signing"
+
+/**
+ * Sign an ordered list of unsigned txs (optional exact approval, then swap).
+ * Resolves with the LAST hash (the swap itself).
+ */
+export async function sendSequential(
+  provider: Eip1193Provider,
+  wallet: string,
+  txs: UnsignedTx[],
+  onPhase?: (phase: SendPhase, index: number) => void,
+): Promise<string> {
+  if (!txs.length) throw new Error("Nothing to sign.")
+  let hash = ""
+  for (let i = 0; i < txs.length; i++) {
+    const tx = txs[i]
+    const isApproval = tx.kind === "approve" || (txs.length > 1 && i === 0)
+    onPhase?.(isApproval ? "approving" : "signing", i)
+
+    hash = await provider.request({
+      method: "eth_sendTransaction",
+      params: [
+        {
+          from: wallet,
+          to: tx.to,
+          data: tx.data,
+          value: toHexQuantity(tx.value),
+          ...(tx.gas ? { gas: toHexQuantity(tx.gas) } : {}),
+        },
+      ],
+    })
+
+    // Let the approval land before the swap tries to spend it.
+    if (isApproval) await new Promise((r) => setTimeout(r, 2500))
+  }
+  return hash
+}
+
+/** Poll /api/swap/status until the tx is (pre)confirmed, reverted, or we give up. */
+export async function waitForSwap(
+  hash: string,
+  opts: { intervalMs?: number; maxPolls?: number } = {},
+): Promise<"confirmed" | "reverted" | "timeout"> {
+  const { intervalMs = 400, maxPolls = 40 } = opts
+  for (let i = 0; i < maxPolls; i++) {
+    try {
+      const r = await fetch(`/api/swap/status?hash=${hash}`)
+      const s = await r.json()
+      if (s.status === "preconfirmed" || s.status === "confirmed") return "confirmed"
+      if (s.status === "failed" || s.status === "reverted") return "reverted"
+    } catch {
+      /* keep polling */
+    }
+    await new Promise((r) => setTimeout(r, intervalMs))
+  }
+  return "timeout"
+}

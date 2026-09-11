@@ -1,448 +1,640 @@
 "use client"
 
-import { useState, useEffect } from "react"
-import { ArrowDownUp, Loader2, ChevronDown, TrendingUp, TrendingDown } from "lucide-react"
+import { useEffect, useMemo, useState } from "react"
+import useSWR from "swr"
+import {
+  ArrowDownUp,
+  Loader2,
+  ChevronDown,
+  TrendingUp,
+  TrendingDown,
+  ShieldCheck,
+  ShieldAlert,
+  TriangleAlert,
+  ExternalLink,
+  Check,
+  Search,
+  X,
+} from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { useFarcasterSDK } from "@/hooks/use-farcaster-sdk"
-import useSWR from "swr"
+import { hasSigningProvider, isUserRejection, prepareSigner, sendSequential, waitForSwap } from "@/lib/wallet-tx"
+import type { WalletToken } from "@/app/api/wallet/tokens/route"
 
-// Comprehensive Base tokens list - Popular + Bushido Toadz ecosystem
-const POPULAR_TOKENS = [
-  // Native & Wrapped
-  { symbol: "ETH", name: "Ethereum", address: "0x0000000000000000000000000000000000000000", decimals: 18, logo: "https://assets.coingecko.com/coins/images/279/small/ethereum.png" },
-  { symbol: "WETH", name: "Wrapped ETH", address: "0x4200000000000000000000000000000000000006", decimals: 18, logo: "https://assets.coingecko.com/coins/images/2518/small/weth.png" },
-  // Stablecoins
-  { symbol: "USDC", name: "USD Coin", address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", decimals: 6, logo: "https://assets.coingecko.com/coins/images/6319/small/usdc.png" },
-  { symbol: "USDbC", name: "USD Base Coin", address: "0xd9aAEc86B65D86f6A7B5B1b0c42FFA531710b6CA", decimals: 6, logo: "https://assets.coingecko.com/coins/images/6319/small/usdc.png" },
-  { symbol: "DAI", name: "Dai", address: "0x50c5725949A6F0c72E6C4a641F24049A917DB0Cb", decimals: 18, logo: "https://assets.coingecko.com/coins/images/9956/small/dai-multi-collateral-mcd.png" },
-  // Bushido Toadz Ecosystem
-  { symbol: "TOBY", name: "Toby", address: "0xb8d98a102b0079b69ffbc760c8d857a31653e56e", decimals: 18, logo: "/toby-logo.png" },
-  // NOTE: these two were previously WRONG. 0x0c03ce…639f7b is the TIG token,
-  // and 0xc7ed5c…aaa50a has no tradeable Base pair at all — selecting
-  // "TABOSHI" here used to buy a completely different asset. Addresses below
-  // are verified on-chain and match the claim/registry contracts.
-  { symbol: "TABOSHI", name: "Taboshi", address: "0x3a1a33cf4553db61f0db2c1e1721cd480b02789f", decimals: 18, logo: "/taboshi-logo.png" },
-  { symbol: "PATIENCE", name: "Patience", address: "0x6D96f18F00B815B2109A3766E79F6A7aD7785624", decimals: 18, logo: "/patience-logo.png" },
-  // Popular Base Memecoins
-  { symbol: "BRETT", name: "Brett", address: "0x532f27101965dd16442E59d40670FaF5eBB142E4", decimals: 18, logo: "https://assets.coingecko.com/coins/images/35529/small/brett.png" },
-  { symbol: "DEGEN", name: "Degen", address: "0x4ed4E862860beD51a9570b96d89aF5E1B0Efefed", decimals: 18, logo: "https://assets.coingecko.com/coins/images/34515/small/degen.png" },
-  { symbol: "TOSHI", name: "Toshi", address: "0xAC1Bd2486aAf3B5C0fc3Fd868558b082a531B2B4", decimals: 18, logo: "https://assets.coingecko.com/coins/images/31126/small/toshi.png" },
-  { symbol: "HIGHER", name: "Higher", address: "0x0578d8A44db98B23BF096A382e016e29a5Ce0ffe", decimals: 18, logo: "https://assets.coingecko.com/coins/images/36084/small/higher.png" },
-  // DeFi Tokens
-  { symbol: "AERO", name: "Aerodrome", address: "0x940181a94A35A4569E4529A3CDfB74e38FD98631", decimals: 18, logo: "https://assets.coingecko.com/coins/images/31745/small/aero.png" },
-  { symbol: "WELL", name: "Moonwell", address: "0xA88594D404727625A9437C3f886C7643872296AE", decimals: 18, logo: "https://assets.coingecko.com/coins/images/26132/small/well.png" },
-  // Liquid Staking
-  { symbol: "cbETH", name: "Coinbase ETH", address: "0x2Ae3F1Ec7F1F5012CFEab0185bfc7aa3cf0DEc22", decimals: 18, logo: "https://assets.coingecko.com/coins/images/27008/small/cbeth.png" },
-  { symbol: "rETH", name: "Rocket Pool ETH", address: "0xB6fe221Fe9EeF5aBa221c348bA20A1Bf5e73624c", decimals: 18, logo: "https://assets.coingecko.com/coins/images/20764/small/reth.png" },
+const NATIVE_ETH = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE"
+
+export type TradeToken = {
+  symbol: string
+  name: string
+  address: string
+  decimals: number
+  logo: string | null
+  verified: boolean
+  balance?: string
+  balanceUSD?: number
+  source: "wallet" | "curated" | "search"
+}
+
+// Always-available pairs. Anything else comes from the wallet scan or live search.
+const CURATED: TradeToken[] = [
+  { symbol: "ETH", name: "Ethereum", address: NATIVE_ETH, decimals: 18, logo: "https://assets.coingecko.com/coins/images/279/small/ethereum.png", verified: true, source: "curated" },
+  { symbol: "USDC", name: "USD Coin", address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", decimals: 6, logo: "https://assets.coingecko.com/coins/images/6319/small/usdc.png", verified: true, source: "curated" },
+  { symbol: "TOBY", name: "Toby", address: "0xb8d98a102b0079b69ffbc760c8d857a31653e56e", decimals: 18, logo: "/toby-logo.png", verified: true, source: "curated" },
+  { symbol: "TABOSHI", name: "Taboshi", address: "0x3a1a33cf4553db61f0db2c1e1721cd480b02789f", decimals: 18, logo: "/taboshi-logo.png", verified: true, source: "curated" },
+  { symbol: "PATIENCE", name: "Patience", address: "0x6D96f18F00B815B2109A3766E79F6A7aD7785624", decimals: 18, logo: "/patience-logo.png", verified: true, source: "curated" },
+  { symbol: "WETH", name: "Wrapped ETH", address: "0x4200000000000000000000000000000000000006", decimals: 18, logo: "https://assets.coingecko.com/coins/images/2518/small/weth.png", verified: true, source: "curated" },
+  { symbol: "DEGEN", name: "Degen", address: "0x4ed4E862860beD51a9570b96d89aF5E1B0Efefed", decimals: 18, logo: "https://assets.coingecko.com/coins/images/34515/small/degen.png", verified: true, source: "curated" },
+  { symbol: "BRETT", name: "Brett", address: "0x532f27101965dd16442E59d40670FaF5eBB142E4", decimals: 18, logo: "https://assets.coingecko.com/coins/images/35529/small/brett.png", verified: true, source: "curated" },
+  { symbol: "TOSHI", name: "Toshi", address: "0xAC1Bd2486aAf3B5C0fc3Fd868558b082a531B2B4", decimals: 18, logo: "https://assets.coingecko.com/coins/images/31126/small/toshi.png", verified: true, source: "curated" },
+  { symbol: "AERO", name: "Aerodrome", address: "0x940181a94A35A4569E4529A3CDfB74e38FD98631", decimals: 18, logo: "https://assets.coingecko.com/coins/images/31745/small/aero.png", verified: true, source: "curated" },
+  { symbol: "cbETH", name: "Coinbase ETH", address: "0x2Ae3F1Ec7F1F5012CFEab0185bfc7aa3cf0DEc22", decimals: 18, logo: "https://assets.coingecko.com/coins/images/27008/small/cbeth.png", verified: true, source: "curated" },
 ]
 
-// Fetcher for SWR
-const fetcher = (url: string) => fetch(url).then(r => r.json())
+const SLIPPAGE_OPTIONS = [50, 100, 300] as const
+
+const fetcher = (url: string) => fetch(url).then((r) => r.json())
+const sameAddr = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+
+type Quote = {
+  routeSummary: unknown
+  sell: { symbol: string; amount: string; usd: number }
+  buy: { symbol: string; amount: string; usd: number }
+  priceImpactPct: number | null
+  gasUsd: number
+  rate: string
+  hops: number
+  feeBps: number
+  feeAmount: string
+  warnings: string[]
+}
+
+type Phase = "idle" | "building" | "approving" | "signing" | "pending" | "done" | "error"
 
 interface ToadAgentTradeProps {
   walletAddress: string | null
 }
 
 export function ToadAgentTrade({ walletAddress }: ToadAgentTradeProps) {
-  const [fromToken, setFromToken] = useState(POPULAR_TOKENS[0])
-  const [toToken, setToToken] = useState(POPULAR_TOKENS[1])
-  const [fromAmount, setFromAmount] = useState("")
-  const [toAmount, setToAmount] = useState("")
-  const [isLoading, setIsLoading] = useState(false)
-  const [isQuoting, setIsQuoting] = useState(false)
-  const [showFromTokens, setShowFromTokens] = useState(false)
-  const [showToTokens, setShowToTokens] = useState(false)
-  const [quote, setQuote] = useState<any>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [txHash, setTxHash] = useState<string | null>(null)
-  const [txStatus, setTxStatus] = useState<'pending' | 'preconfirmed' | 'confirmed' | null>(null)
-  const [swapProvider, setSwapProvider] = useState<string | null>(null) // Track which provider is used
   const { sdk } = useFarcasterSDK()
-  
-  // Fetch live prices
-  const { data: priceData } = useSWR(
-    '/api/market-data?symbols=ETH,USDC,WETH&marketData=false',
-    fetcher,
-    { refreshInterval: 30000 } // Refresh every 30s
-  )
-  
-  // Fetch user's wallet token balances
-  const { data: walletTokens } = useSWR(
+  const [fromToken, setFromToken] = useState<TradeToken>(CURATED[0])
+  const [toToken, setToToken] = useState<TradeToken>(CURATED[2])
+  const [fromAmount, setFromAmount] = useState("")
+  const [quote, setQuote] = useState<Quote | null>(null)
+  const [isQuoting, setIsQuoting] = useState(false)
+  const [slippageBps, setSlippageBps] = useState<(typeof SLIPPAGE_OPTIONS)[number]>(100)
+  const [openPicker, setOpenPicker] = useState<"from" | "to" | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [phase, setPhase] = useState<Phase>("idle")
+  const [txHash, setTxHash] = useState<string | null>(null)
+  const [canSign, setCanSign] = useState<boolean | null>(null)
+
+  useEffect(() => {
+    let alive = true
+    hasSigningProvider(sdk).then((ok) => alive && setCanSign(ok))
+    return () => {
+      alive = false
+    }
+  }, [sdk])
+
+  const { data: priceData } = useSWR("/api/market-data?symbols=ETH&marketData=false", fetcher, {
+    refreshInterval: 30_000,
+  })
+
+  const { data: walletData, mutate: refreshWallet } = useSWR<{ tokens?: WalletToken[] }>(
     walletAddress ? `/api/wallet/tokens?address=${walletAddress}` : null,
     fetcher,
-    { refreshInterval: 60000 } // Refresh every 60s
+    { refreshInterval: 60_000, revalidateOnFocus: false },
   )
-  
-  // Get balance for a specific token
-  const getTokenBalance = (tokenAddress: string) => {
-    if (!walletTokens?.tokens) return null
-    const token = walletTokens.tokens.find((t: any) => 
-      t.address.toLowerCase() === tokenAddress.toLowerCase() ||
-      (tokenAddress === "0x0000000000000000000000000000000000000000" && t.symbol === "ETH")
-    )
-    return token ? { balance: parseFloat(token.balance), balanceUSD: token.balanceUSD } : null
-  }
 
-  // Fetch quote when amount changes
+  // Wallet holdings first (with balances), then curated pairs the wallet doesn't hold.
+  const tokenList = useMemo<TradeToken[]>(() => {
+    const held: TradeToken[] = (walletData?.tokens ?? [])
+      .filter((t) => !t.suspicious && (t.price !== null || t.verified))
+      .map((t) => ({
+        symbol: t.symbol,
+        name: t.name,
+        address: t.isNative ? NATIVE_ETH : t.address,
+        decimals: t.decimals,
+        logo: t.logo ?? CURATED.find((c) => sameAddr(c.address, t.address))?.logo ?? null,
+        verified: t.verified,
+        balance: t.balance,
+        balanceUSD: t.balanceUSD,
+        source: "wallet",
+      }))
+    const extra = CURATED.filter((c) => !held.some((h) => sameAddr(h.address, c.address)))
+    return [...held, ...extra]
+  }, [walletData])
+
+  const balanceOf = (t: TradeToken) => tokenList.find((x) => sameAddr(x.address, t.address))
+
+  // Quote on every change (debounced). Routes come from KyberSwap and are executable.
   useEffect(() => {
-    const fetchQuote = async () => {
-      if (!fromAmount || parseFloat(fromAmount) <= 0) {
-        setToAmount("")
-        setQuote(null)
-        return
-      }
-
+    if (!fromAmount || Number(fromAmount) <= 0) {
+      setQuote(null)
+      setError(null)
+      return
+    }
+    let cancelled = false
+    const run = async () => {
       setIsQuoting(true)
       setError(null)
-      
       try {
-        // Real routed quote (KyberSwap) — the old /api/swap/quote only returned
-        // a DexScreener price *estimate* with no router calldata, so the swap
-        // could never actually execute.
         const params = new URLSearchParams({
-          sellToken: fromToken.symbol,
-          buyToken: toToken.symbol,
+          sellToken: fromToken.address,
+          buyToken: toToken.address,
           amount: fromAmount,
         })
-
-        const response = await fetch(`/api/swap/route-quote?${params}`)
-        const data = await response.json()
-
-        if (!response.ok || data.error || !data.quote) {
-          setError(data.error || "No route found for this pair")
-          setToAmount("")
+        const res = await fetch(`/api/swap/route-quote?${params}`)
+        const j = await res.json()
+        if (cancelled) return
+        if (!res.ok || j.error || !j.quote) {
           setQuote(null)
-          setSwapProvider(null)
+          setError(j.error ?? "No route found for this pair.")
         } else {
-          setToAmount(Number(data.quote.buy.amount).toFixed(6))
-          setQuote(data.quote)
-          setSwapProvider("kyberswap")
+          setQuote(j.quote)
         }
-      } catch (err) {
-        console.error("Quote error:", err)
-        setError("Failed to get quote")
-        setSwapProvider(null)
+      } catch {
+        if (!cancelled) {
+          setQuote(null)
+          setError("Could not fetch a quote.")
+        }
       } finally {
-        setIsQuoting(false)
+        if (!cancelled) setIsQuoting(false)
       }
     }
+    const t = setTimeout(run, 450)
+    return () => {
+      cancelled = true
+      clearTimeout(t)
+    }
+  }, [fromAmount, fromToken.address, toToken.address])
 
-    const debounce = setTimeout(fetchQuote, 500)
-    return () => clearTimeout(debounce)
-  }, [fromAmount, fromToken, toToken])
-
-  const handleSwapTokens = () => {
-    const temp = fromToken
+  const flip = () => {
     setFromToken(toToken)
-    setToToken(temp)
-    setFromAmount(toAmount)
-    setToAmount(fromAmount)
+    setToToken(fromToken)
+    setFromAmount(quote ? quote.buy.amount : "")
+    setPhase("idle")
+    setTxHash(null)
+  }
+
+  const pick = (side: "from" | "to", t: TradeToken) => {
+    if (side === "from") {
+      if (sameAddr(t.address, toToken.address)) setToToken(fromToken)
+      setFromToken(t)
+    } else {
+      if (sameAddr(t.address, fromToken.address)) setFromToken(toToken)
+      setToToken(t)
+    }
+    setOpenPicker(null)
+    setPhase("idle")
+    setTxHash(null)
   }
 
   const handleTrade = async () => {
     if (!walletAddress || !quote) return
-    
-    setIsLoading(true)
     setError(null)
-    
+    setTxHash(null)
+    setPhase("building")
     try {
-      // Build the real router calldata (handles ERC-20 approval first when needed)
-      const response = await fetch("/api/swap/build", {
+      const provider = await prepareSigner(sdk, walletAddress)
+
+      const res = await fetch("/api/swap/build", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           wallet: walletAddress,
-          routeSummary: quote.routeSummary,
-          sellToken: fromToken.symbol,
-          buyToken: toToken.symbol,
+          sellToken: fromToken.address,
+          buyToken: toToken.address,
           amount: fromAmount,
+          slippageBps,
         }),
       })
+      const build = await res.json()
+      if (!res.ok || build.error) throw new Error(build.error ?? "Could not build this swap.")
+      if (!Array.isArray(build.txs) || build.txs.length === 0) throw new Error("Router returned nothing to sign.")
 
-      const data = await response.json()
+      const hash = await sendSequential(provider, walletAddress, build.txs, (p) => setPhase(p))
+      setTxHash(hash)
+      setPhase("pending")
 
-      if (!response.ok || data.error) {
-        setError(data.error || "Could not build this swap")
-      } else if (Array.isArray(data.txs) && data.txs.length > 0) {
-        // Send transaction via wallet
-        let provider
-        if (sdk?.wallet?.getEthereumProvider) {
-          provider = await sdk.wallet.getEthereumProvider()
-        } else if (typeof window !== "undefined" && (window as any).ethereum) {
-          provider = (window as any).ethereum
-        }
-
-        if (provider) {
-          // Approval (if present) must land before the swap
-          let txHash: string = ""
-          for (const tx of data.txs) {
-            txHash = await provider.request({
-              method: "eth_sendTransaction",
-              params: [{
-                from: walletAddress,
-                to: tx.to,
-                data: tx.data,
-                value: tx.value ?? "0x0",
-              }],
-            })
-            console.log("[v0] Sent", tx.kind ?? "tx", txHash)
-          }
-
-          console.log('[v0] Transaction submitted:', txHash)
-          setTxHash(txHash)
-          setTxStatus('pending')
-
-          // Poll Flashblocks status instead of waiting for receipt
-          let pollCount = 0
-          const pollInterval = setInterval(async () => {
-            try {
-              const statusRes = await fetch(`/api/swap/status?hash=${txHash}`)
-              const statusData = await statusRes.json()
-              
-              if (statusData.status === 'preconfirmed' || statusData.status === 'confirmed') {
-                console.log('[v0] Transaction', statusData.status)
-                setTxStatus(statusData.status as any)
-                clearInterval(pollInterval)
-                
-                // Reset form on success
-                setFromAmount("")
-                setToAmount("")
-                setQuote(null)
-              }
-
-              pollCount++
-              if (pollCount > 10) {
-                console.log('[v0] Max polls reached, clearing')
-                clearInterval(pollInterval)
-              }
-            } catch (err) {
-              console.error('[v0] Poll error:', err)
-            }
-          }, 200) // Poll every 200ms (Flashblock interval)
-        }
+      const outcome = await waitForSwap(hash)
+      if (outcome === "reverted") {
+        setError("The swap reverted on-chain. No tokens were exchanged.")
+        setPhase("error")
+        return
       }
-    } catch (err: any) {
-      console.error("Trade error:", err)
-      setError(err.message || "Trade failed")
-    } finally {
-      setIsLoading(false)
+      setPhase("done")
+      setFromAmount("")
+      setQuote(null)
+      setTimeout(() => refreshWallet(), 3000)
+    } catch (e: any) {
+      if (isUserRejection(e)) {
+        setPhase("idle")
+        return
+      }
+      setError(e?.message ?? "Trade failed.")
+      setPhase("error")
     }
   }
 
-  const TokenSelector = ({ 
-    token, 
-    onSelect, 
-    isOpen, 
-    setIsOpen,
-    excludeToken 
-  }: { 
-    token: typeof POPULAR_TOKENS[0]
-    onSelect: (t: typeof POPULAR_TOKENS[0]) => void
-    isOpen: boolean
-    setIsOpen: (v: boolean) => void
-    excludeToken: typeof POPULAR_TOKENS[0]
-  }) => {
-    const [search, setSearch] = useState("")
-    
-    const filteredTokens = POPULAR_TOKENS
-      .filter(t => t.address !== excludeToken.address)
-      .filter(t => 
-        search === "" || 
-        t.symbol.toLowerCase().includes(search.toLowerCase()) ||
-        t.name.toLowerCase().includes(search.toLowerCase())
-      )
-    
-    return (
-      <div className="relative flex-shrink-0">
-        <button
-          onClick={() => setIsOpen(!isOpen)}
-          className="flex items-center gap-1.5 bg-zinc-700 hover:bg-zinc-600 rounded-lg px-2 py-1.5 transition-colors"
-        >
-          <img src={token.logo} alt={token.symbol} className="w-4 h-4 rounded-full" />
-          <span className="text-xs font-medium text-white">{token.symbol}</span>
-          <ChevronDown className="w-3 h-3 text-zinc-400" />
-        </button>
-        
-        {isOpen && (
-          <div className="absolute top-full mt-1 right-0 bg-zinc-800 border border-zinc-700 rounded-lg shadow-xl z-50 min-w-[160px] max-h-[280px] overflow-hidden flex flex-col">
-            {/* Search input */}
-            <div className="p-1.5 border-b border-zinc-700">
-              <input
-                type="text"
-                placeholder="Search..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="w-full bg-zinc-900 text-xs text-white px-2 py-1 rounded outline-none placeholder-zinc-500"
-                autoFocus
-              />
-            </div>
-            {/* Token list */}
-            <div className="overflow-y-auto flex-1 max-h-[200px]">
-              {filteredTokens.map((t) => (
-                <button
-                  key={t.address}
-                  onClick={() => { onSelect(t); setIsOpen(false); setSearch("") }}
-                  className="flex items-center gap-1.5 w-full px-2 py-1.5 hover:bg-zinc-700 transition-colors"
-                >
-                  <img src={t.logo} alt={t.symbol} className="w-4 h-4 rounded-full" />
-                  <div className="flex-1 text-left">
-                    <span className="text-xs text-white block">{t.symbol}</span>
-                    <span className="text-[10px] text-zinc-500 block truncate">{t.name}</span>
-                  </div>
-                </button>
-              ))}
-              {filteredTokens.length === 0 && (
-                <div className="px-2 py-3 text-center">
-                  <p className="text-[10px] text-zinc-500">No tokens found</p>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-      </div>
-    )
-  }
-
-  // Helper to get price info
-  const getTokenPrice = (symbol: string) => {
-    return priceData?.prices?.[symbol] || null
-  }
+  const impact = quote?.priceImpactPct ?? null
+  const impactSevere = impact !== null && impact <= -10
+  const impactWarn = impact !== null && impact <= -3 && !impactSevere
+  const minReceived = quote ? Number(quote.buy.amount) * (1 - slippageBps / 10_000) : null
+  const busy = phase === "building" || phase === "approving" || phase === "signing" || phase === "pending"
+  const fromBal = balanceOf(fromToken)
+  const insufficient = !!fromBal?.balance && Number(fromAmount || 0) > Number(fromBal.balance)
 
   return (
-    <div className="p-3 space-y-2.5 overflow-y-auto max-h-[400px]">
-      {/* Live Price Header - Compact */}
+    <div className="relative h-[440px]">
+      {openPicker && (
+        <TokenSheet
+          side={openPicker}
+          list={tokenList}
+          onSelect={(t) => pick(openPicker, t)}
+          onClose={() => setOpenPicker(null)}
+        />
+      )}
+    <div className="h-full space-y-2.5 overflow-y-auto p-3">
       {priceData?.prices?.ETH && (
-        <div className="flex items-center justify-between bg-zinc-800/50 rounded-lg px-2.5 py-1.5">
+        <div className="flex items-center justify-between rounded-lg bg-zinc-800/50 px-2.5 py-1.5">
           <div className="flex items-center gap-1.5">
-            <img src="https://assets.coingecko.com/coins/images/279/small/ethereum.png" alt="ETH" className="w-4 h-4" />
-            <span className="text-xs text-white font-medium">ETH</span>
+            <img src={CURATED[0].logo!} alt="" className="h-4 w-4" />
+            <span className="text-xs font-medium text-white">ETH</span>
           </div>
           <div className="flex items-center gap-1.5">
-            <span className="text-xs text-white">${priceData.prices.ETH.price.toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>
-            <span className={`text-[10px] flex items-center ${priceData.prices.ETH.change24h >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
-              {priceData.prices.ETH.change24h >= 0 ? <TrendingUp className="w-2.5 h-2.5" /> : <TrendingDown className="w-2.5 h-2.5" />}
+            <span className="text-xs text-white">
+              ${priceData.prices.ETH.price.toLocaleString(undefined, { maximumFractionDigits: 0 })}
+            </span>
+            <span
+              className={`flex items-center text-[10px] ${
+                priceData.prices.ETH.change24h >= 0 ? "text-emerald-400" : "text-red-400"
+              }`}
+            >
+              {priceData.prices.ETH.change24h >= 0 ? (
+                <TrendingUp className="h-2.5 w-2.5" />
+              ) : (
+                <TrendingDown className="h-2.5 w-2.5" />
+              )}
               {Math.abs(priceData.prices.ETH.change24h).toFixed(1)}%
             </span>
           </div>
         </div>
       )}
-      
-      {/* From Token - Compact */}
-      <div className="bg-zinc-800 rounded-xl p-3">
-        <div className="flex justify-between items-center">
-          <span className="text-[10px] text-zinc-500 uppercase tracking-wide">You pay</span>
-          {(() => {
-            const bal = getTokenBalance(fromToken.address)
-            return bal ? (
-              <button 
-                onClick={() => setFromAmount(bal.balance.toFixed(6))}
-                className="text-[10px] text-zinc-400 hover:text-emerald-400 transition-colors"
-              >
-                Bal: {bal.balance.toFixed(4)} (${bal.balanceUSD.toFixed(2)})
-              </button>
-            ) : null
-          })()}
+
+      {canSign === false && walletAddress && (
+        <div className="flex gap-1.5 rounded-md border border-amber-500/30 bg-amber-950/30 px-2 py-1.5 text-[10px] leading-relaxed text-amber-300">
+          <ShieldAlert className="mt-0.5 h-3 w-3 shrink-0" />
+          <span>Read-only view. Open this app inside your wallet, Base App, or Farcaster to sign trades.</span>
         </div>
-        <div className="flex items-center gap-2 mt-1">
+      )}
+
+      {/* You pay */}
+      <div className="rounded-xl bg-zinc-800 p-3">
+        <div className="flex items-center justify-between">
+          <span className="text-[10px] uppercase tracking-wide text-zinc-500">You pay</span>
+          {fromBal?.balance && (
+            <button
+              onClick={() => setFromAmount(fromBal.balance!)}
+              className="text-[10px] text-zinc-400 transition-colors hover:text-emerald-400"
+            >
+              Bal: {formatBalance(fromBal.balance)}
+              {fromBal.balanceUSD ? ` ($${fromBal.balanceUSD.toFixed(2)})` : ""} · Max
+            </button>
+          )}
+        </div>
+        <div className="mt-1 flex items-center gap-2">
           <input
             type="number"
+            inputMode="decimal"
+            min="0"
             value={fromAmount}
-            onChange={(e) => setFromAmount(e.target.value)}
+            onChange={(e) => {
+              setFromAmount(e.target.value)
+              setPhase("idle")
+              setTxHash(null)
+            }}
             placeholder="0.0"
-            className="flex-1 bg-transparent text-xl font-medium text-white outline-none placeholder-zinc-600 min-w-0"
+            className="min-w-0 flex-1 bg-transparent text-xl font-medium text-white outline-none placeholder-zinc-600"
           />
-          <TokenSelector
-            token={fromToken}
-            onSelect={setFromToken}
-            isOpen={showFromTokens}
-            setIsOpen={setShowFromTokens}
-            excludeToken={toToken}
-          />
+          <TokenTrigger token={fromToken} onOpen={() => setOpenPicker("from")} />
         </div>
+        {insufficient && <p className="mt-1 text-[10px] text-red-400">Exceeds your {fromToken.symbol} balance.</p>}
       </div>
 
-      {/* Swap Button - Smaller */}
-      <div className="flex justify-center -my-1 relative z-10">
+      <div className="relative z-10 -my-1 flex justify-center">
         <button
-          onClick={handleSwapTokens}
-          className="w-8 h-8 bg-zinc-700 hover:bg-zinc-600 border-2 border-zinc-900 rounded-lg flex items-center justify-center transition-colors"
+          onClick={flip}
+          aria-label="Flip pair"
+          className="flex h-8 w-8 items-center justify-center rounded-lg border-2 border-zinc-900 bg-zinc-700 transition-colors hover:bg-zinc-600"
         >
-          <ArrowDownUp className="w-3.5 h-3.5 text-white" />
+          <ArrowDownUp className="h-3.5 w-3.5 text-white" />
         </button>
       </div>
 
-      {/* To Token - Compact */}
-      <div className="bg-zinc-800 rounded-xl p-3">
-        <div className="flex justify-between items-center">
-          <span className="text-[10px] text-zinc-500 uppercase tracking-wide">You receive</span>
-          {isQuoting && <Loader2 className="w-2.5 h-2.5 text-zinc-500 animate-spin" />}
+      {/* You receive */}
+      <div className="rounded-xl bg-zinc-800 p-3">
+        <div className="flex items-center justify-between">
+          <span className="text-[10px] uppercase tracking-wide text-zinc-500">You receive</span>
+          {isQuoting && <Loader2 className="h-2.5 w-2.5 animate-spin text-zinc-500" />}
         </div>
-        <div className="flex items-center gap-2 mt-1">
+        <div className="mt-1 flex items-center gap-2">
           <input
             type="text"
-            value={toAmount}
+            value={quote ? Number(quote.buy.amount).toLocaleString(undefined, { maximumFractionDigits: 6 }) : ""}
             readOnly
             placeholder="0.0"
-            className="flex-1 bg-transparent text-xl font-medium text-white outline-none placeholder-zinc-600 min-w-0"
+            className="min-w-0 flex-1 bg-transparent text-xl font-medium text-white outline-none placeholder-zinc-600"
           />
-          <TokenSelector
-            token={toToken}
-            onSelect={setToToken}
-            isOpen={showToTokens}
-            setIsOpen={setShowToTokens}
-            excludeToken={fromToken}
-          />
+          <TokenTrigger token={toToken} onOpen={() => setOpenPicker("to")} />
         </div>
+        {quote && quote.buy.usd > 0 && <p className="mt-1 text-[10px] text-zinc-500">≈ ${quote.buy.usd.toFixed(2)}</p>}
       </div>
 
-      {/* Provider Badge - Shows which swap service is being used */}
-      {swapProvider && (
-        <div className="bg-zinc-800/50 rounded-lg px-2.5 py-1.5 flex items-center justify-between">
-          <span className="text-[10px] text-zinc-500">Price from</span>
-          <div className="flex items-center gap-1.5">
-            <span className={`text-xs font-medium px-2 py-0.5 rounded ${
-              swapProvider === "dexscreener-estimate"
-                ? "bg-blue-900/50 text-blue-400"
-                : "bg-zinc-700 text-zinc-300"
-            }`}>
-              {swapProvider === "dexscreener-estimate" ? "DexScreener" : "0x"}
-            </span>
-            {swapProvider === "dexscreener-estimate" && (
-              <span className="text-[10px] text-blue-400 font-medium">Estimate</span>
+      {/* Quote details */}
+      {quote && (
+        <div className="rounded-lg bg-zinc-800/50 px-2.5 py-2">
+          <dl className="space-y-1 text-[11px]">
+            <Row label="Rate" value={`1 ${quote.sell.symbol} = ${formatRate(quote.rate)} ${quote.buy.symbol}`} />
+            <Row
+              label="Price impact"
+              value={impact !== null ? `${impact.toFixed(2)}%` : "unknown"}
+              tone={impactSevere ? "bad" : impactWarn ? "warn" : "ok"}
+            />
+            <Row
+              label="Min. received"
+              value={
+                minReceived !== null
+                  ? `${minReceived.toLocaleString(undefined, { maximumFractionDigits: 6 })} ${quote.buy.symbol}`
+                  : "—"
+              }
+            />
+            <Row label="Network fee" value={`~$${quote.gasUsd.toFixed(4)}`} />
+            {quote.feeBps > 0 && (
+              <Row label={`Platform fee (${quote.feeBps / 100}%)`} value={`${quote.feeAmount} ${quote.sell.symbol}`} />
             )}
-          </div>
+            <div className="flex items-center justify-between gap-2">
+              <dt className="text-zinc-500">Max slippage</dt>
+              <dd className="flex rounded bg-zinc-900 p-0.5">
+                {SLIPPAGE_OPTIONS.map((bps) => (
+                  <button
+                    key={bps}
+                    onClick={() => setSlippageBps(bps)}
+                    className={`rounded px-1.5 py-px font-mono text-[10px] ${
+                      slippageBps === bps ? "bg-zinc-600 text-white" : "text-zinc-400 hover:text-white"
+                    }`}
+                  >
+                    {bps / 100}%
+                  </button>
+                ))}
+              </dd>
+            </div>
+          </dl>
+          {quote.warnings.length > 0 && (
+            <ul className="mt-2 space-y-1 border-t border-amber-500/20 pt-2">
+              {quote.warnings.map((w) => (
+                <li key={w} className="flex gap-1.5 text-[10px] leading-relaxed text-amber-300/90">
+                  <TriangleAlert className="mt-0.5 h-3 w-3 shrink-0" />
+                  <span>{w}</span>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       )}
-      
-      {/* Error - Compact */}
+
       {error && (
-        <div className="bg-red-900/20 border border-red-900/50 rounded-lg px-2 py-1.5">
-          <p className="text-[10px] text-red-400">{error}</p>
+        <div className="flex gap-1.5 rounded-lg border border-red-900/50 bg-red-900/20 px-2 py-1.5">
+          <ShieldAlert className="mt-0.5 h-3 w-3 shrink-0 text-red-400" />
+          <p className="text-[10px] leading-relaxed text-red-400">{error}</p>
         </div>
       )}
 
-      {/* Trade Button - Smaller */}
-      <Button
-        onClick={handleTrade}
-        disabled={!walletAddress || !quote || isLoading || !fromAmount}
-        className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-medium py-3 rounded-xl disabled:opacity-50 disabled:cursor-not-allowed text-sm"
-      >
-        {isLoading ? (
-          <Loader2 className="w-4 h-4 animate-spin" />
-        ) : !walletAddress ? (
-          "Connect Wallet"
-        ) : !fromAmount ? (
-          "Enter Amount"
-        ) : !quote ? (
-          "Getting Quote..."
-        ) : (
-          "Swap"
-        )}
-      </Button>
+      {phase === "done" && txHash ? (
+        <div className="flex items-center justify-between rounded-xl border border-emerald-700/50 bg-emerald-900/30 px-3 py-2.5">
+          <span className="flex items-center gap-1.5 text-xs font-medium text-emerald-400">
+            <Check className="h-4 w-4" />
+            Swap landed
+          </span>
+          <a
+            href={`https://basescan.org/tx/${txHash}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex items-center gap-1 text-[11px] text-zinc-400 underline-offset-2 hover:text-emerald-400 hover:underline"
+          >
+            BaseScan <ExternalLink className="h-3 w-3" />
+          </a>
+        </div>
+      ) : (
+        <Button
+          onClick={handleTrade}
+          disabled={!walletAddress || !quote || busy || !fromAmount || insufficient || canSign === false}
+          className={`w-full rounded-xl py-3 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-50 ${
+            impactSevere ? "bg-amber-600 hover:bg-amber-500" : "bg-emerald-600 hover:bg-emerald-500"
+          }`}
+        >
+          {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+          {!walletAddress
+            ? "Connect wallet"
+            : !fromAmount
+              ? "Enter amount"
+              : insufficient
+                ? "Insufficient balance"
+                : isQuoting && !quote
+                  ? "Getting quote..."
+                  : !quote
+                    ? "No route"
+                    : phase === "building"
+                      ? "Checking wallet..."
+                      : phase === "approving"
+                        ? "Approve in wallet..."
+                        : phase === "signing"
+                          ? "Confirm in wallet..."
+                          : phase === "pending"
+                            ? "Landing on Base..."
+                            : impactSevere
+                              ? "Swap anyway"
+                              : "Swap"}
+        </Button>
+      )}
 
-      <p className="text-[10px] text-zinc-600 text-center">
-        Powered by DexScreener + Uniswap
+      <p className="text-center text-[10px] text-zinc-600">
+        Routed by KyberSwap on Base · You sign in your own wallet · Not financial advice
       </p>
+    </div>
+    </div>
+  )
+}
+
+function TokenTrigger({ token, onOpen }: { token: TradeToken; onOpen: () => void }) {
+  return (
+    <button
+      onClick={onOpen}
+      className="flex flex-shrink-0 items-center gap-1.5 rounded-lg bg-zinc-700 px-2 py-1.5 transition-colors hover:bg-zinc-600"
+    >
+      {token.logo ? (
+        <img src={token.logo} alt="" className="h-4 w-4 rounded-full" />
+      ) : (
+        <span className="flex h-4 w-4 items-center justify-center rounded-full bg-zinc-600 text-[8px] text-zinc-300">
+          {token.symbol.slice(0, 2)}
+        </span>
+      )}
+      <span className="max-w-[72px] truncate text-xs font-medium text-white">{token.symbol}</span>
+      <ChevronDown className="h-3 w-3 text-zinc-400" />
+    </button>
+  )
+}
+
+/** Full-panel token sheet: the agent panel is too short for a floating dropdown. */
+function TokenSheet({
+  side,
+  list,
+  onSelect,
+  onClose,
+}: {
+  side: "from" | "to"
+  list: TradeToken[]
+  onSelect: (t: TradeToken) => void
+  onClose: () => void
+}) {
+  const [search, setSearch] = useState("")
+  const q = search.trim()
+  const local = list.filter(
+    (t) =>
+      !q ||
+      t.symbol.toLowerCase().includes(q.toLowerCase()) ||
+      t.name.toLowerCase().includes(q.toLowerCase()) ||
+      sameAddr(t.address, q),
+  )
+  // Live search once the local list runs thin, so any Base token is tradeable.
+  const shouldSearch = q.length >= 2 && local.length < 4
+  const { data: remote, isLoading: searching } = useSWR<{ tokens?: any[] }>(
+    shouldSearch ? `/api/tokens/search?q=${encodeURIComponent(q)}&limit=8` : null,
+    fetcher,
+    { dedupingInterval: 5_000 },
+  )
+  const remoteTokens: TradeToken[] = (remote?.tokens ?? [])
+    .filter((r) => !local.some((l) => sameAddr(l.address, r.address)))
+    .map((r) => ({
+      symbol: r.symbol,
+      name: r.name,
+      address: r.address,
+      decimals: r.decimals,
+      logo: r.imageUrl ?? null,
+      verified: !!r.isCurated,
+      source: "search" as const,
+    }))
+
+  const held = local.filter((t) => t.source === "wallet")
+  const others = local.filter((t) => t.source !== "wallet")
+
+  return (
+    <div className="absolute inset-0 z-20 flex flex-col bg-zinc-900">
+      <div className="flex items-center justify-between border-b border-zinc-800 px-3 py-2">
+        <span className="text-xs font-medium text-white">{side === "from" ? "You pay" : "You receive"}</span>
+        <button onClick={onClose} aria-label="Close token list" className="rounded p-1 text-zinc-400 hover:text-white">
+          <X className="h-3.5 w-3.5" />
+        </button>
+      </div>
+      <div className="flex items-center gap-1.5 border-b border-zinc-800 px-3 py-2">
+        <Search className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
+        <input
+          type="text"
+          placeholder="Search symbol, name or paste 0x address"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          className="w-full bg-transparent text-xs text-white outline-none placeholder-zinc-500"
+          autoFocus
+        />
+        {searching && <Loader2 className="h-3 w-3 animate-spin text-zinc-500" />}
+      </div>
+      <div className="flex-1 overflow-y-auto py-1">
+        {held.length > 0 && <SheetLabel>In your wallet</SheetLabel>}
+        {held.map((t) => (
+          <SheetRow key={`w-${t.address}`} t={t} onSelect={onSelect} />
+        ))}
+        {others.length > 0 && <SheetLabel>Popular on Base</SheetLabel>}
+        {others.map((t) => (
+          <SheetRow key={`c-${t.address}`} t={t} onSelect={onSelect} />
+        ))}
+        {remoteTokens.length > 0 && <SheetLabel>Live search</SheetLabel>}
+        {remoteTokens.map((t) => (
+          <SheetRow key={`s-${t.address}`} t={t} onSelect={onSelect} />
+        ))}
+        {local.length === 0 && remoteTokens.length === 0 && !searching && (
+          <p className="px-3 py-6 text-center text-[11px] text-zinc-500">
+            {q.length < 2 ? "Type to search" : "No Base token found"}
+          </p>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function SheetLabel({ children }: { children: React.ReactNode }) {
+  return <p className="px-3 pb-1 pt-2 text-[10px] uppercase tracking-wide text-zinc-500">{children}</p>
+}
+
+function SheetRow({ t, onSelect }: { t: TradeToken; onSelect: (t: TradeToken) => void }) {
+  return (
+    <button
+      onClick={() => onSelect(t)}
+      className="flex w-full items-center gap-2 px-3 py-1.5 transition-colors hover:bg-zinc-800"
+    >
+      {t.logo ? (
+        <img src={t.logo} alt="" className="h-6 w-6 rounded-full" />
+      ) : (
+        <span className="flex h-6 w-6 items-center justify-center rounded-full bg-zinc-700 text-[9px] text-zinc-300">
+          {t.symbol.slice(0, 2)}
+        </span>
+      )}
+      <div className="min-w-0 flex-1 text-left">
+        <span className="flex items-center gap-1 text-xs text-white">
+          <span className="truncate">{t.symbol}</span>
+          {t.verified && <ShieldCheck className="h-3 w-3 shrink-0 text-emerald-500" />}
+          {t.source === "search" && !t.verified && (
+            <span className="rounded bg-zinc-700 px-1 text-[8px] uppercase text-zinc-400">unverified</span>
+          )}
+        </span>
+        <span className="block truncate text-[10px] text-zinc-500">{t.name}</span>
+      </div>
+      {t.balance && Number(t.balance) > 0 && (
+        <div className="shrink-0 text-right">
+          <span className="block text-[11px] text-zinc-200">{formatBalance(t.balance)}</span>
+          {!!t.balanceUSD && <span className="block text-[9px] text-zinc-500">${t.balanceUSD.toFixed(2)}</span>}
+        </div>
+      )}
+    </button>
+  )
+}
+
+function formatBalance(balance: string) {
+  const n = Number(balance)
+  if (!Number.isFinite(n)) return balance
+  if (n >= 1_000_000) return n.toLocaleString(undefined, { notation: "compact", maximumFractionDigits: 2 })
+  if (n >= 1) return n.toLocaleString(undefined, { maximumFractionDigits: 3 })
+  return n.toLocaleString(undefined, { maximumSignificantDigits: 3 })
+}
+
+function formatRate(rate: string) {
+  const n = Number(rate)
+  if (!Number.isFinite(n) || n === 0) return rate
+  if (n >= 1_000_000) return n.toLocaleString(undefined, { notation: "compact", maximumFractionDigits: 2 })
+  if (n >= 1) return n.toLocaleString(undefined, { maximumFractionDigits: 4 })
+  return n.toLocaleString(undefined, { maximumSignificantDigits: 4 })
+}
+
+function Row({ label, value, tone = "ok" }: { label: string; value: string; tone?: "ok" | "warn" | "bad" }) {
+  return (
+    <div className="flex items-center justify-between gap-2">
+      <dt className="text-zinc-500">{label}</dt>
+      <dd
+        className={`truncate font-mono ${
+          tone === "bad" ? "text-red-400" : tone === "warn" ? "text-amber-400" : "text-zinc-300"
+        }`}
+      >
+        {value}
+      </dd>
     </div>
   )
 }
