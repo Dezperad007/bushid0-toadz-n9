@@ -63,9 +63,14 @@ export function WalletCorner({
     )
   }
 
+  // Radix's modal menu sets `pointer-events: none` on <body> while open. Opening the
+  // picker dialog from a menu item before the menu has closed leaves that stuck, so the
+  // dialog can't be clicked. Non-modal menu + deferring the action past the close avoids it.
+  const afterClose = (fn: () => void) => () => setTimeout(fn, 0)
+
   return (
     <div className="fixed right-3 top-3 z-30" style={{ top: "max(0.75rem, env(safe-area-inset-top))" }}>
-      <DropdownMenu>
+      <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild>
           <button type="button" disabled={isLoading} className={pillClass} aria-label="Wallet menu">
             <span
@@ -92,13 +97,13 @@ export function WalletCorner({
             {copied ? <Check className="size-3.5" aria-hidden="true" /> : <Copy className="size-3.5" aria-hidden="true" />}
             {copied ? "Copied" : "Copy address"}
           </DropdownMenuItem>
-          <DropdownMenuItem onClick={onSwitch} className="gap-2 text-xs focus:bg-white/10 focus:text-white">
+          <DropdownMenuItem onSelect={afterClose(onSwitch)} className="gap-2 text-xs focus:bg-white/10 focus:text-white">
             <RefreshCw className="size-3.5" aria-hidden="true" />
             Switch wallet
           </DropdownMenuItem>
           <DropdownMenuSeparator className="bg-white/10" />
           <DropdownMenuItem
-            onClick={onDisconnect}
+            onSelect={afterClose(onDisconnect)}
             className="gap-2 text-xs text-red-300 focus:bg-red-950/40 focus:text-red-200"
           >
             <LogOut className="size-3.5" aria-hidden="true" />

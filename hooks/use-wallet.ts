@@ -294,7 +294,9 @@ export function useWallet(sdk: SDK | null, isFarcasterEnv = false) {
       cancelled = true
       cleanup?.()
     }
-  }, [sdk, state.isConnected, state.walletType])
+    // walletName distinguishes two injected wallets (MetaMask -> Rabby) so the old
+    // provider's listeners are dropped when the user switches between them.
+  }, [sdk, state.isConnected, state.walletType, state.walletName])
 
   const connectWith = useCallback(
     async (method: WalletMethod, rdns: string | undefined, picker: boolean) => {

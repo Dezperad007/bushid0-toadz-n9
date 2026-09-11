@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button"
 export default function NotificationsPage() {
   const [notificationStatus, setNotificationStatus] = useState<any>(null)
   const [isLoading, setIsLoading] = useState(true)
+  const [adminSecret, setAdminSecret] = useState("")
 
   useEffect(() => {
     fetchNotificationStatus()
@@ -26,11 +27,17 @@ export default function NotificationsPage() {
   }
 
   const sendBroadcastNotification = async () => {
+    if (!adminSecret) {
+      alert("Enter the CRON_SECRET to send a broadcast")
+      return
+    }
+    if (!confirm("Send this notification to every user with notifications enabled?")) return
     try {
       const response = await fetch("/api/send-notification", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
+          Authorization: `Bearer ${adminSecret}`,
         },
         body: JSON.stringify({
           notificationId: `broadcast-${Date.now()}`,
@@ -103,9 +110,19 @@ export default function NotificationsPage() {
           <div className="bg-gray-900 p-4 rounded-lg">
             <h3 className="text-lg font-semibold mb-3">Actions</h3>
             <div className="space-y-3">
+              <label className="block text-sm text-gray-400">
+                Admin secret (CRON_SECRET)
+                <input
+                  type="password"
+                  value={adminSecret}
+                  onChange={(e) => setAdminSecret(e.target.value)}
+                  autoComplete="off"
+                  className="mt-1 block w-full max-w-sm rounded border border-gray-700 bg-gray-800 px-3 py-2 text-white"
+                />
+              </label>
               <Button
                 onClick={sendBroadcastNotification}
-                disabled={!notificationStatus?.totalUsersWithNotifications}
+                disabled={!notificationStatus?.totalUsersWithNotifications || !adminSecret}
                 className="bg-orange-600 hover:bg-orange-700 disabled:bg-gray-600"
               >
                 Send Broadcast Notification

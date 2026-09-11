@@ -1,11 +1,16 @@
 import { type NextRequest, NextResponse } from "next/server"
 import { sendBaseDashboardNotifications } from "@/lib/base-app-notifications"
+import { authorizeNotificationSender } from "@/lib/notification-auth"
 
 const NEYNAR_API_KEY = process.env.NEYNAR_API_KEY!
 
 // Send a notification to specific FIDs via Neynar (Farcaster) AND to all opted-in
 // Base App users via the official Base Dashboard Notifications API.
+// Requires `Authorization: Bearer <CRON_SECRET>`.
 export async function POST(request: NextRequest) {
+  const denied = authorizeNotificationSender(request)
+  if (denied) return denied
+
   try {
     const { fids, fid, title, body, targetUrl, targetPath } = await request.json()
 

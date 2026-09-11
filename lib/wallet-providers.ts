@@ -247,14 +247,17 @@ export function listWalletOptions(sdk: MiniAppSdk, isFarcasterEnv: boolean): Wal
  * disconnect first; everything else falls back to a plain `eth_requestAccounts`.
  */
 export async function requestAccountsWithPicker(provider: Eip1193Provider): Promise<string[]> {
+  // The Coinbase SDK remembers its session and hands back the same account without any
+  // UI, so the only way to offer a different account is to drop the session first.
+  if (provider === coinbaseSdkProvider) {
+    if (typeof provider.disconnect === "function") await provider.disconnect().catch(() => {})
+    return provider.request({ method: "eth_requestAccounts" })
+  }
   try {
     await provider.request({ method: "wallet_requestPermissions", params: [{ eth_accounts: {} }] })
   } catch (err: any) {
     // 4001 = user closed the picker; anything else means the method isn't supported.
     if (err?.code === 4001) throw err
-    if (provider === coinbaseSdkProvider && typeof provider.disconnect === "function") {
-      await provider.disconnect().catch(() => {})
-    }
   }
   return provider.request({ method: "eth_requestAccounts" })
 }
