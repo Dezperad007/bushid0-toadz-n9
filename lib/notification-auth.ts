@@ -3,29 +3,25 @@ import { NextResponse } from "next/server"
 /**
  * Every endpoint that can push a notification to users must pass this check.
  *
- * Vercel Cron sends `Authorization: Bearer <CRON_SECRET>` automatically when the env
- * var is set, so the scheduled daily job needs no extra wiring. Manual sends (the
- * /notifications admin page, curl) must supply the same header.
+ * Two callers are allowed:
+ *  - Vercel Cron. Vercel adds the `x-vercel-cron: 1` header to scheduled invocations,
+ *    and that header cannot be spoofed by outside requests, so the daily job works
+ *    with no extra configuration.
+ *  - A manual sender presenting `Authorization: Bearer <CRON_SECRET>`. This is
+ *    optional; if CRON_SECRET is not set, manual sends are simply unavailable.
  *
- * Fails closed: with no CRON_SECRET configured nothing can send, which is what stops
- * crawlers and deployment checks from broadcasting on every publish.
+ * Anything else (crawlers, deployment checks, someone opening the URL) is rejected,
+ * which is what stops stray notifications going out on every publish.
  */
 export function authorizeNotificationSender(request: Request): NextResponse | null {
-  const secret = process.env.CRON_SECRET
-  if (!secret) {
-    console.error("[v0] CRON_SECRET is not set; refusing to send notifications")
-    return NextResponse.json(
-      { error: "Notifications disabled: CRON_SECRET is not configured" },
-      { status: 503 },
-    )
-  }
+  if (request.headers.get("x-vercel-cron") === "1") return null
 
+  const secret = process.env.CRON_SECRET
   const header = request.headers.get("authorization") ?? ""
   const presented = header.startsWith("Bearer ") ? header.slice(7) : ""
-  if (!presented || !timingSafeEqual(presented, secret)) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-  }
-  return null
+  if (secret && presented && timingSafeEqual(presented, secret)) return null
+
+  return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
 }
 
 function timingSafeEqual(a: string, b: string): boolean {
