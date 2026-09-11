@@ -284,7 +284,14 @@ export function useWallet(sdk: SDK | null, isFarcasterEnv = false) {
     let cancelled = false
 
     ;(async () => {
-      const provider = await getActiveProvider(sdk)
+      // Extensions announce themselves via EIP-6963 asynchronously; if we look before the
+      // wallet has answered we'd never subscribe, so poll briefly until it shows up.
+      let provider: Awaited<ReturnType<typeof getActiveProvider>> = null
+      for (let attempt = 0; attempt < 20 && !cancelled; attempt++) {
+        provider = await getActiveProvider(sdk)
+        if (provider) break
+        await new Promise((r) => setTimeout(r, 500))
+      }
       if (!provider || cancelled || typeof provider.on !== "function") return
 
       const handleChainChanged = (raw: unknown) => {
@@ -293,20 +300,23 @@ export function useWallet(sdk: SDK | null, isFarcasterEnv = false) {
         if (chainId !== BASE_CHAIN_ID) setTimeout(() => switchProviderToBase(provider), 1000)
       }
       const handleAccountsChanged = (accounts: string[]) => {
+        console.log("[v0] accountsChanged", accounts)
         if (!accounts?.length) {
           writeActiveWallet(null)
           setState((prev) => ({ ...prev, address: null, isConnected: false, chainId: null, walletType: null, walletName: null }))
         } else {
-          // Follow the wallet's active account, unless the account the user chose in-app is
-          // still exposed — then keep it (MetaMask re-orders the list but keeps permissions).
-          setState((prev) => {
-            const keep = prev.address && accounts.some((a) => a.toLowerCase() === prev.address!.toLowerCase())
-            return keep ? prev : { ...prev, address: accounts[0], isConnected: true }
-          })
+          // Wallets put their active account first, so a switch inside the extension
+          // (Coinbase Wallet, MetaMask, Rabby) is reflected here immediately.
+          setState((prev) => ({ ...prev, address: accounts[0], isConnected: true }))
         }
       }
       const handleDisconnect = () => handleAccountsChanged([])
 
+      console.log("[v0] wallet listeners attached", {
+        isCoinbaseExt: !!provider.isCoinbaseWallet,
+        isMetaMask: !!provider.isMetaMask,
+        inIframe: window.self !== window.top,
+      })
       provider.on("chainChanged", handleChainChanged)
       provider.on("accountsChanged", handleAccountsChanged)
       provider.on("disconnect", handleDisconnect)
@@ -348,6 +358,16 @@ export function useWallet(sdk: SDK | null, isFarcasterEnv = false) {
       } else {
         accounts = await provider.request({ method: "eth_requestAccounts" })
       }
+      console.log("[v0] connectWith", {
+        method,
+        rdns,
+        walletName,
+        picker,
+        chosen,
+        inIframe: typeof window !== "undefined" && window.self !== window.top,
+        accounts,
+        current: stateRef.current.address,
+      })
       if (!accounts?.length) throw new Error("No account was authorized.")
 
       let address: string
