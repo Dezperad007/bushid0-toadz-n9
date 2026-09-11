@@ -8,6 +8,9 @@ export const dynamic = "force-dynamic"
 // Initialize Supabase client for persistent storage
 const supabase = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
 
+/** Toads with no recorded activity inside this window are hidden from the board (data is kept). */
+const ACTIVE_WINDOW_DAYS = 90
+
 interface LeaderboardUser {
   fid: number
   username: string
@@ -376,10 +379,13 @@ export async function GET(request: NextRequest): Promise<NextResponse<Leaderboar
 
     console.log(`🏆 Fetching SUPABASE leaderboard - Page: ${page}, Limit: ${limit}, Search: "${search}"`)
 
-    // Build query for Supabase
+    // Only rank toads active within the window; dormant profiles keep their data but drop off the board.
+    const activeSince = new Date(Date.now() - ACTIVE_WINDOW_DAYS * 24 * 60 * 60 * 1000).toISOString()
+
     let query = supabase
       .from("user_profiles")
       .select("*")
+      .gte("last_activity", activeSince)
       .order("total_points", { ascending: false })
       .order("last_activity", { ascending: false, nullsFirst: false })
 
@@ -397,6 +403,7 @@ export async function GET(request: NextRequest): Promise<NextResponse<Leaderboar
     const { count: totalCount } = await supabase
       .from("user_profiles")
       .select("*", { count: "exact", head: true })
+      .gte("last_activity", activeSince)
 
     // Add pagination
     const startIndex = (page - 1) * limit
@@ -466,8 +473,9 @@ export async function GET(request: NextRequest): Promise<NextResponse<Leaderboar
         const { count: usersAbove } = await supabase
           .from("user_profiles")
           .select("*", { count: "exact", head: true })
+          .gte("last_activity", activeSince)
           .gt("total_points", currentUser.total_points || 0)
-        
+
         const rank = (usersAbove || 0) + 1
         
         // Lookup custom profile by wallet address

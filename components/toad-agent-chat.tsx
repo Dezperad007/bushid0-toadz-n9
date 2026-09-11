@@ -351,10 +351,10 @@ export function ToadAgentChat() {
                           key={suggestion}
                           type="button"
                           onClick={() => {
-                            if (isLoading || !hasSubscription || !userAddress) return
+                            if (isLoading || !userAddress) return
                             sendMessage({ text: suggestion }, { body: { walletAddress: userAddress } })
                           }}
-                          disabled={isLoading || !hasSubscription || !userAddress}
+                          disabled={isLoading || !userAddress}
                           className="rounded-full border border-zinc-700 bg-zinc-800/60 px-3 py-1.5 text-xs text-zinc-300 transition-colors hover:border-emerald-500/50 hover:text-emerald-400 disabled:cursor-not-allowed disabled:opacity-50"
                         >
                           {suggestion}

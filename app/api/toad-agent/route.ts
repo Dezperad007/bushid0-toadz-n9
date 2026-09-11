@@ -582,15 +582,9 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Wallet address required' }, { status: 400 })
     }
 
-    // toad agent∅07 is free to use — no subscription required.
-    console.log('[v0] Agent access granted (free tier), starting streamText')
-
-    // Track agent usage (fire-and-forget; never blocks the response).
+    // toad agent∅07 is free for every connected wallet.
     const actorFid: number | null = null
-    void track.agentMessage(actorFid, walletAddress, {
-      messageCount: messages?.length ?? 0,
-      subscribed: false,
-    })
+    void track.agentMessage(actorFid, walletAddress, { messageCount: messages?.length ?? 0 })
 
   // Get base URL for internal API calls - use the request's origin, corrected
   // for proxied localhost (https -> http) so self-fetches don't fail with

@@ -63,7 +63,7 @@ export const track = {
   agentMessage: (
     fid: number | null,
     walletAddress: string | null,
-    meta: { messageCount?: number; subscribed?: boolean } = {},
+    meta: { messageCount?: number } = {},
   ) => logActivity({ category: "agent", eventType: "agent_message", fid, walletAddress, metadata: meta }),
 
   agentToolCall: (
