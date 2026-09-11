@@ -9,6 +9,7 @@ import { useFarcasterSDK } from "@/hooks/use-farcaster-sdk"
 import { useQuickAuth } from "@/hooks/use-quick-auth"
 import { useWallet } from "@/hooks/use-wallet"
 import { WalletPicker } from "@/components/wallet/wallet-picker"
+import { WalletCorner } from "@/components/wallet/wallet-corner"
 import { readActiveWallet, type WalletOption } from "@/lib/wallet-providers"
 import { getSigningProvider } from "@/lib/wallet-tx"
 import { useWagmiClaim } from "@/hooks/use-wagmi-claim"
@@ -1943,6 +1944,16 @@ Seek the mystical tracker: ${baseUrl}`
             aria-hidden="true"
           />
           <div className="fixed inset-0 bg-[#001F3F]/80" aria-hidden="true" />
+          <WalletCorner
+            address={wallet.address}
+            walletName={wallet.walletName}
+            isConnected={wallet.isConnected}
+            isLoading={wallet.isLoading}
+            isOnBase={isOnBase}
+            onConnect={handleEnterSwamp}
+            onSwitch={() => setShowWalletPicker(true)}
+            onDisconnect={handleDisconnectWallet}
+          />
           <div className="relative z-10 overflow-y-auto overflow-x-hidden border-2 border-[#7B61FF] rounded-lg p-4 sm:p-5 text-white w-full max-w-md text-center max-h-[90vh] bg-[#001F3F]/40 backdrop-blur-sm">
             <div className="relative z-10">
 
@@ -2124,68 +2135,22 @@ Seek the mystical tracker: ${baseUrl}`
               <div className="text-sm font-serif font-semibold mb-3 tracking-wide">Test Your Will</div>
 
               {!wallet.isConnected ? (
-                <div className="space-y-2">
-                  <Button
-                    onClick={handleEnterSwamp}
-                    disabled={wallet.isLoading}
-                    className="w-full bg-blue-600 hover:bg-blue-700 text-xs py-2"
-                  >
-                    {wallet.isLoading ? "Connecting..." : "Enter the Swamp"}
-                  </Button>
-                </div>
+                <button
+                  type="button"
+                  onClick={handleEnterSwamp}
+                  disabled={wallet.isLoading}
+                  className="w-full text-xs text-gray-400 underline-offset-4 hover:text-gray-200 hover:underline disabled:opacity-60"
+                >
+                  {wallet.isLoading ? "Connecting..." : "Connect a wallet to enter the swamp"}
+                </button>
               ) : (
                 // Connected wallet display
                 <div className="space-y-2 text-xs">
-                  <div className="flex justify-between">
-                    <span>Address:</span>
-                    <span className="font-mono">
-                      {wallet.address?.slice(0, 6)}...{wallet.address?.slice(-4)}
-                    </span>
-                  </div>
                   <div className="flex justify-between">
                     <span>Network:</span>
                     <span className={isOnBase ? "text-green-400" : "text-yellow-400"}>
                       {isOnBase ? "Base ✅" : "Wrong Network"}
                     </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>Wallet:</span>
-                    <span
-                      className={
-                        wallet.walletType === "farcaster"
-                          ? "text-purple-400 font-medium"
-                          : wallet.walletType === "coinbase"
-                            ? "text-blue-400 font-medium"
-                            : "text-gray-200 font-medium"
-                      }
-                    >
-                      {wallet.walletName ??
-                        (wallet.walletType === "farcaster"
-                          ? "Farcaster"
-                          : wallet.walletType === "coinbase"
-                            ? "Coinbase Wallet"
-                            : "Browser wallet")}
-                    </span>
-                  </div>
-                  <div className="flex gap-2 pt-1">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => setShowWalletPicker(true)}
-                      disabled={wallet.isLoading}
-                      className="flex-1 border-gray-600 bg-transparent text-xs text-gray-200 hover:bg-gray-800 hover:text-white"
-                    >
-                      Switch wallet
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={handleDisconnectWallet}
-                      disabled={wallet.isLoading}
-                      className="flex-1 border-red-900/60 bg-transparent text-xs text-red-300 hover:bg-red-950/40 hover:text-red-200"
-                    >
-                      Disconnect
-                    </Button>
                   </div>
                   {isOnBase && currentBalances.userAddress && (
                     <>
