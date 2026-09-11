@@ -8,9 +8,6 @@ export const dynamic = "force-dynamic"
 // Initialize Supabase client for persistent storage
 const supabase = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
 
-/** Toads with no recorded activity inside this window are hidden from the board (data is kept). */
-const ACTIVE_WINDOW_DAYS = 90
-
 interface LeaderboardUser {
   fid: number
   username: string
