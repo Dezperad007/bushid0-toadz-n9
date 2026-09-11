@@ -6,7 +6,6 @@ import { DefaultChatTransport } from "ai"
 import { useAccount } from "wagmi"
 import { Button } from "@/components/ui/button"
 import { X, Send, Bot, Sparkles, MessageCircle, ArrowLeftRight, Zap, Maximize2, Minimize2 } from "lucide-react"
-import { ToadAgentPaywall } from "./toad-agent-paywall"
 import { ToadAgentTrade } from "./toad-agent-trade"
 import { ToadAgentArmySwap } from "./toad-agent-army-swap"
 import { ToolResult } from "./agent/tool-result"
@@ -19,8 +18,6 @@ export function ToadAgentChat() {
   const [isExpanded, setIsExpanded] = useState(false)
   const [activeTab, setActiveTab] = useState<TabType>("chat")
   const [input, setInput] = useState("")
-  const [hasSubscription, setHasSubscription] = useState(false)
-  const [isCheckingSubscription, setIsCheckingSubscription] = useState(true)
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const { address: wagmiAddress, isConnected: wagmiConnected } = useAccount()
@@ -96,40 +93,6 @@ export function ToadAgentChat() {
 
   const isLoading = status === "streaming" || status === "submitted"
 
-  // Check subscription status when wallet changes
-  useEffect(() => {
-    const checkSubscription = async () => {
-      console.log('[v0] checkSubscription called:', { userAddress, isConnected })
-      if (!userAddress || !isConnected) {
-        console.log('[v0] No wallet or not connected, skipping subscription check')
-        setHasSubscription(false)
-        setIsCheckingSubscription(false)
-        return
-      }
-
-      setIsCheckingSubscription(true)
-      try {
-        console.log('[v0] Fetching subscription status for:', userAddress)
-        const response = await fetch(`/api/agent/subscription-status?wallet=${userAddress}`)
-        console.log('[v0] Subscription status API response status:', response.status)
-        const data = await response.json()
-        console.log('[v0] Subscription status response:', { 
-          hasSubscription: data.hasSubscription,
-          error: data.error,
-          message: data.message 
-        })
-        setHasSubscription(data.hasSubscription)
-      } catch (error) {
-        console.error('[v0] Error checking subscription:', error)
-        setHasSubscription(false)
-      } finally {
-        setIsCheckingSubscription(false)
-      }
-    }
-
-    checkSubscription()
-  }, [userAddress, isConnected])
-
   // Auto-scroll to bottom when new messages arrive
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" })
@@ -147,16 +110,14 @@ export function ToadAgentChat() {
     console.log('[v0] handleSubmit called:', { 
       input: input.trim(), 
       isLoading, 
-      hasSubscription, 
       userAddress,
       wagmiAddress,
       directAddress 
     })
-    if (!input.trim() || isLoading || !hasSubscription || !userAddress) {
+    if (!input.trim() || isLoading || !userAddress) {
       console.log('[v0] handleSubmit blocked - missing:', {
         hasInput: !!input.trim(),
         notLoading: !isLoading,
-        hasSubscription,
         hasUserAddress: !!userAddress
       })
       return
@@ -308,7 +269,7 @@ export function ToadAgentChat() {
             </div>
             
             {/* Tabs */}
-            {hasSubscription && (
+            {isConnected && (
               <div className="flex gap-1 mt-3 bg-zinc-800/50 rounded-lg p-1">
                 <button
                   onClick={() => setActiveTab("chat")}
@@ -348,20 +309,14 @@ export function ToadAgentChat() {
           </div>
 
           {/* Content Area */}
-          {!isConnected || isCheckingSubscription ? (
+          {!isConnected ? (
             <div className="flex items-center justify-center h-full">
               <div className="text-center py-8">
                 <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-gradient-to-br from-emerald-500/20 to-green-600/20 flex items-center justify-center">
                   <Bot className="w-8 h-8 text-emerald-500" />
                 </div>
-                <p className="text-zinc-400 text-sm mb-2">
-                  {isCheckingSubscription ? "Checking access..." : "Enter swamp to begin"}
-                </p>
+                <p className="text-zinc-400 text-sm mb-2">Enter swamp to begin</p>
               </div>
-            </div>
-          ) : !hasSubscription ? (
-            <div className="flex items-center justify-center h-full p-4">
-              <ToadAgentPaywall onPaymentComplete={() => setHasSubscription(true)} />
             </div>
           ) : activeTab === "trade" ? (
             <ToadAgentTrade walletAddress={userAddress || null} />

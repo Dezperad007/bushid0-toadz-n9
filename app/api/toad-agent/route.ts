@@ -582,52 +582,14 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Wallet address required' }, { status: 400 })
     }
 
-    // Check subscription status
-    console.log('[v0] Checking subscription for:', walletAddress)
-    const { data: subscription, error: subError } = await supabase
-      .from('agent_subscriptions')
-      .select('*')
-      .eq('wallet_address', walletAddress.toLowerCase())
-      .eq('status', 'active')
-      .gt('expires_at', new Date().toISOString())
-      .order('expires_at', { ascending: false })
-      .limit(1)
-      .maybeSingle()
-
-    console.log('[v0] Subscription query result:', {
-      hasSubscription: !!subscription,
-      subError: subError?.code,
-      subErrorMsg: subError?.message,
-      subscription: subscription
-        ? { id: subscription.id, status: subscription.status, expires_at: subscription.expires_at }
-        : null,
-    })
-
-    // maybeSingle() returns data:null with no error for 0 rows, so any error here is real
-    if (subError) {
-      console.error('[v0] Subscription check error:', subError)
-      return NextResponse.json({ error: 'Failed to verify subscription' }, { status: 500 })
-    }
-
-    // No active subscription found
-    if (!subscription) {
-      console.log('[v0] No active subscription found')
-      return NextResponse.json(
-        {
-          error: 'Subscription required',
-          message: 'You need an active subscription to use toad agent∅07. Subscribe for 2 USDC/month.',
-        },
-        { status: 403 },
-      )
-    }
-
-    console.log('[v0] Subscription verified, starting streamText')
+    // toad agent∅07 is free to use — no subscription required.
+    console.log('[v0] Agent access granted (free tier), starting streamText')
 
     // Track agent usage (fire-and-forget; never blocks the response).
-    const actorFid: number | null = subscription?.fid ?? null
+    const actorFid: number | null = null
     void track.agentMessage(actorFid, walletAddress, {
       messageCount: messages?.length ?? 0,
-      subscribed: true,
+      subscribed: false,
     })
 
   // Get base URL for internal API calls - use the request's origin, corrected
