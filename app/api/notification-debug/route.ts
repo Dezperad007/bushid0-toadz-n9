@@ -118,7 +118,7 @@ export async function GET() {
     "For Farcaster notifications: Users must 'Add' the mini app in Warpcast first",
     "For Coinbase Wallet: Push notifications not yet supported (only in-app notifications)",
     "Cron job runs at 08:00 UTC daily - check Vercel dashboard for logs",
-    "Use /api/test-notification to send a test notification to all Farcaster users"
+    "Manual sends go through POST /api/send-notification with Authorization: Bearer <CRON_SECRET>"
   )
 
   return NextResponse.json(debug)

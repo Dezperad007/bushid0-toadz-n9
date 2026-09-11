@@ -1,353 +1,583 @@
 "use client"
 
-import { useState, useEffect } from "react"
-import { Loader2, Check, Coins, Zap } from "lucide-react"
+import { useEffect, useMemo, useState } from "react"
+import useSWR from "swr"
+import {
+  Loader2,
+  Check,
+  Coins,
+  Zap,
+  RefreshCw,
+  ShieldCheck,
+  ShieldAlert,
+  TriangleAlert,
+  ExternalLink,
+  X,
+  ChevronDown,
+} from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { useFarcasterSDK } from "@/hooks/use-farcaster-sdk"
+import { hasSigningProvider, isUserRejection, prepareSigner, sendSequential, waitForSwap } from "@/lib/wallet-tx"
+import type { WalletToken } from "@/app/api/wallet/tokens/route"
 
-interface DustToken {
-  address: string
-  symbol: string
-  name: string
-  balance: string
-  balanceUSD: number
-  decimals: number
-  logo?: string
-  selected: boolean
+const fetcher = (url: string) => fetch(url).then((r) => r.json())
+
+const TARGETS = {
+  USDC: { symbol: "USDC", address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913" },
+  ETH: { symbol: "ETH", address: "ETH" },
+  TOBY: { symbol: "TOBY", address: "0xb8d98a102b0079b69ffbc760c8d857a31653e56e" },
+} as const
+type TargetKey = keyof typeof TARGETS
+
+const THRESHOLDS = [5, 25, 100] as const
+
+type QuoteInfo = {
+  outAmount: string
+  outUsd: number
+  priceImpactPct: number | null
+  warnings: string[]
 }
+
+type RowStatus =
+  | { kind: "idle" }
+  | { kind: "quoting" }
+  | { kind: "quoted"; quote: QuoteInfo }
+  | { kind: "no-route"; reason: string }
+  | { kind: "approving" }
+  | { kind: "signing" }
+  | { kind: "pending"; hash: string }
+  | { kind: "done"; hash: string }
+  | { kind: "failed"; reason: string }
+  | { kind: "skipped" }
+
+type Step = "pick" | "review" | "sweeping" | "summary"
 
 interface ToadAgentArmySwapProps {
   walletAddress: string | null
 }
 
 export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
-  const [dustTokens, setDustTokens] = useState<DustToken[]>([])
-  const [isLoading, setIsLoading] = useState(false)
-  const [isFetching, setIsFetching] = useState(false)
-  const [outputToken, setOutputToken] = useState<"USDC" | "ETH">("USDC")
-  const [error, setError] = useState<string | null>(null)
-  const [txStatus, setTxStatus] = useState<string | null>(null)
   const { sdk } = useFarcasterSDK()
+  const { data, error: fetchError, isLoading, mutate } = useSWR<{ tokens?: WalletToken[]; error?: string }>(
+    walletAddress ? `/api/wallet/tokens?address=${walletAddress}` : null,
+    fetcher,
+    { refreshInterval: 60_000, revalidateOnFocus: false },
+  )
 
-  const DUST_THRESHOLD_USD = 100 // Tokens under $100 are considered dust (increased)
+  const [threshold, setThreshold] = useState<(typeof THRESHOLDS)[number]>(25)
+  const [target, setTarget] = useState<TargetKey>("USDC")
+  const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [status, setStatus] = useState<Record<string, RowStatus>>({})
+  const [step, setStep] = useState<Step>("pick")
+  const [showUnpriced, setShowUnpriced] = useState(false)
+  const [banner, setBanner] = useState<string | null>(null)
+  const [canSign, setCanSign] = useState<boolean | null>(null)
 
-  // Fetch wallet token balances
   useEffect(() => {
-    const fetchDustTokens = async () => {
-      if (!walletAddress) return
-      
-      setIsFetching(true)
-      setError(null)
-      
-      try {
-        // Fetch Base tokens
-        const response = await fetch(`/api/wallet/tokens?address=${walletAddress}`)
-        const data = await response.json()
-        
-        if (data.error) {
-          setError(data.error)
-          return
-        }
+    let alive = true
+    hasSigningProvider(sdk).then((ok) => alive && setCanSign(ok))
+    return () => {
+      alive = false
+    }
+  }, [sdk])
 
-        // Filter to dust tokens (under threshold, exclude native ETH/stables, include all memecoins)
-        const dust = data.tokens
-          .filter((t: any) => {
-            // Always include small cap tokens and memecoins
-            const isMemeOrSmallCap = ['TOBY', 'TABOSHI', 'PATIENCE', 'BRETT', 'DEGEN', 'TOSHI', 'HIGHER', 'AERO', 'WELL'].includes(t.symbol)
-            
-            // Exclude native tokens and stables from dust sweep
-            const isNativeOrStable = ['ETH', 'USDC', 'USDT', 'DAI', 'USDbC', 'WETH', 'cbETH', 'rETH'].includes(t.symbol)
-            
-            if (isNativeOrStable) return false
-            if (isMemeOrSmallCap && t.balanceUSD > 0.001) return true
-            
-            return t.balanceUSD < DUST_THRESHOLD_USD && t.balanceUSD > 0.01
+  const tokens = data?.tokens ?? []
+
+  const { dust, unpriced } = useMemo(() => {
+    const candidates = tokens.filter(
+      (t) => !t.isNative && !t.isStable && !t.isEthLike && !t.suspicious && t.symbol.toUpperCase() !== target,
+    )
+    return {
+      dust: candidates.filter((t) => t.price !== null && t.balanceUSD >= 0.01 && t.balanceUSD < threshold),
+      unpriced: candidates.filter((t) => t.price === null),
+    }
+  }, [tokens, threshold, target])
+
+  // Default-select every priced dust token whenever the candidate set changes.
+  useEffect(() => {
+    setSelected(new Set(dust.map((t) => t.address.toLowerCase())))
+    setStatus({})
+    setStep("pick")
+  }, [dust.map((t) => t.address).join(","), threshold, target])
+
+  const visible = showUnpriced ? [...dust, ...unpriced] : dust
+  const selectedTokens = visible.filter((t) => selected.has(t.address.toLowerCase()))
+  const totalUsd = selectedTokens.reduce((s, t) => s + t.balanceUSD, 0)
+
+  const toggle = (addr: string) => {
+    if (step !== "pick") return
+    const key = addr.toLowerCase()
+    setSelected((prev) => {
+      const next = new Set(prev)
+      next.has(key) ? next.delete(key) : next.add(key)
+      return next
+    })
+  }
+
+  const reset = () => {
+    setStatus({})
+    setStep("pick")
+    setBanner(null)
+  }
+
+  // Step 1: get a real route for every selected token; drop the ones with no market.
+  const reviewSweep = async () => {
+    if (!walletAddress || selectedTokens.length === 0) return
+    setBanner(null)
+    setStep("review")
+    setStatus(Object.fromEntries(selectedTokens.map((t) => [t.address.toLowerCase(), { kind: "quoting" }])))
+
+    const queue = [...selectedTokens]
+    const worker = async () => {
+      while (queue.length) {
+        const t = queue.shift()!
+        const key = t.address.toLowerCase()
+        try {
+          const res = await fetch("/api/swap/route-quote", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ sellToken: t.address, buyToken: TARGETS[target].address, amount: t.balance }),
           })
-          .map((t: any) => ({ ...t, selected: true }))
-          .sort((a: DustToken, b: DustToken) => b.balanceUSD - a.balanceUSD)
-
-        setDustTokens(dust)
-      } catch (err) {
-        console.error("Fetch error:", err)
-        setError("Failed to fetch tokens")
-      } finally {
-        setIsFetching(false)
+          const j = await res.json()
+          if (!res.ok || j.error || !j.quote) {
+            setStatus((s) => ({ ...s, [key]: { kind: "no-route", reason: j.error ?? "No route" } }))
+            setSelected((prev) => {
+              const n = new Set(prev)
+              n.delete(key)
+              return n
+            })
+            continue
+          }
+          const q = j.quote
+          setStatus((s) => ({
+            ...s,
+            [key]: {
+              kind: "quoted",
+              quote: {
+                outAmount: String(q.buy?.amount ?? ""),
+                outUsd: Number(q.buy?.usd ?? 0),
+                priceImpactPct: q.priceImpactPct ?? null,
+                warnings: Array.isArray(q.warnings) ? q.warnings : [],
+              },
+            },
+          }))
+        } catch {
+          setStatus((s) => ({ ...s, [key]: { kind: "no-route", reason: "Quote failed" } }))
+        }
       }
     }
-
-    fetchDustTokens()
-  }, [walletAddress])
-
-  const toggleToken = (address: string) => {
-    setDustTokens(prev => 
-      prev.map(t => 
-        t.address === address ? { ...t, selected: !t.selected } : t
-      )
-    )
+    await Promise.all([worker(), worker(), worker()])
   }
 
-  const selectAll = () => {
-    setDustTokens(prev => prev.map(t => ({ ...t, selected: true })))
-  }
+  // Step 2: user signs each swap in their own wallet, one at a time.
+  const executeSweep = async () => {
+    if (!walletAddress) return
+    const plan = selectedTokens.filter((t) => status[t.address.toLowerCase()]?.kind === "quoted")
+    if (plan.length === 0) return
 
-  const deselectAll = () => {
-    setDustTokens(prev => prev.map(t => ({ ...t, selected: false })))
-  }
+    setStep("sweeping")
+    setBanner(null)
 
-  const selectedTokens = dustTokens.filter(t => t.selected)
-  const totalValue = selectedTokens.reduce((sum, t) => sum + t.balanceUSD, 0)
-
-  const handleArmySwap = async () => {
-    if (!walletAddress || selectedTokens.length === 0) return
-    
-    setIsLoading(true)
-    setError(null)
-    setTxStatus("Preparing batch swap...")
-    
+    let provider
     try {
-      // Get provider
-      let provider
-      if (sdk?.wallet?.getEthereumProvider) {
-        provider = await sdk.wallet.getEthereumProvider()
-      } else if (typeof window !== "undefined" && (window as any).ethereum) {
-        provider = (window as any).ethereum
-      }
+      provider = await prepareSigner(sdk, walletAddress)
+    } catch (e: any) {
+      setBanner(e?.message ?? "Wallet is not ready.")
+      setStep("review")
+      return
+    }
 
-      if (!provider) {
-        throw new Error("No wallet provider found")
-      }
-
-      // Process each token sequentially
-      for (let i = 0; i < selectedTokens.length; i++) {
-        const token = selectedTokens[i]
-        setTxStatus(`Swapping ${token.symbol} (${i + 1}/${selectedTokens.length})...`)
-
-        // Build real router calldata. The previous implementation called
-        // /api/swap/execute, which hit the sunset 0x v1 endpoint (now 404) with
-        // an API key that was never configured — so every swap here failed.
-        const response = await fetch("/api/swap/build", {
+    for (const t of plan) {
+      const key = t.address.toLowerCase()
+      try {
+        setStatus((s) => ({ ...s, [key]: { kind: "signing" } }))
+        const res = await fetch("/api/swap/build", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             wallet: walletAddress,
-            sellToken: token.address,
-            buyToken: outputToken === "USDC"
-              ? "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
-              : "ETH",
-            amount: token.balance,
+            sellToken: t.address,
+            buyToken: TARGETS[target].address,
+            amount: t.balance,
+            slippageBps: 150,
           }),
         })
+        const build = await res.json()
+        if (!res.ok || build.error) throw new Error(build.error ?? "Could not build swap")
 
-        const data = await response.json()
-
-        if (!response.ok || data.error) {
-          console.error(`Swap error for ${token.symbol}:`, data.error)
-          continue // Skip failed tokens
+        const hash = await sendSequential(provider, walletAddress, build.txs ?? [], (phase) =>
+          setStatus((s) => ({ ...s, [key]: { kind: phase } })),
+        )
+        setStatus((s) => ({ ...s, [key]: { kind: "pending", hash } }))
+        const outcome = await waitForSwap(hash, { intervalMs: 500, maxPolls: 30 })
+        setStatus((s) => ({
+          ...s,
+          [key]:
+            outcome === "reverted"
+              ? { kind: "failed", reason: "Reverted on-chain. Nothing moved." }
+              : { kind: "done", hash },
+        }))
+      } catch (e: any) {
+        if (isUserRejection(e)) {
+          // The user bailed — stop the whole sweep rather than keep prompting.
+          setStatus((s) => ({ ...s, [key]: { kind: "skipped" } }))
+          setBanner("Sweep paused: you declined a signature. Remaining tokens were not touched.")
+          break
         }
-
-        if (Array.isArray(data.txs) && data.txs.length > 0) {
-          try {
-            // data.txs is ordered: approval (when needed) then the swap
-            for (const tx of data.txs) {
-              if (tx.kind === "approve") {
-                setTxStatus(`Approving ${token.symbol}...`)
-              }
-              await provider.request({
-                method: "eth_sendTransaction",
-                params: [{
-                  from: walletAddress,
-                  to: tx.to,
-                  data: tx.data,
-                  value: tx.value ?? "0x0",
-                }],
-              })
-              if (tx.kind === "approve") {
-                await new Promise(r => setTimeout(r, 2000))
-              }
-            }
-          } catch (txErr: any) {
-            console.error(`Tx error for ${token.symbol}:`, txErr.message)
-            // Continue with next token
-          }
-        }
+        setStatus((s) => ({ ...s, [key]: { kind: "failed", reason: e?.message ?? "Failed" } }))
       }
-
-      setTxStatus("Army swap complete!")
-      
-      // Refresh token list after a delay
-      setTimeout(() => {
-        setTxStatus(null)
-        // Re-fetch tokens
-      }, 3000)
-
-    } catch (err: any) {
-      console.error("Army swap error:", err)
-      setError(err.message || "Batch swap failed")
-    } finally {
-      setIsLoading(false)
     }
+
+    setStep("summary")
+    setTimeout(() => mutate(), 4000)
   }
 
   if (!walletAddress) {
     return (
-      <div className="flex flex-col items-center justify-center h-full py-6">
-        <Coins className="w-10 h-10 text-zinc-600 mb-3" />
-        <p className="text-zinc-400 text-xs">Connect wallet to sweep dust</p>
+      <div className="flex h-full flex-col items-center justify-center py-6">
+        <Coins className="mb-3 h-10 w-10 text-zinc-600" />
+        <p className="text-xs text-zinc-400">Connect a wallet to sweep dust</p>
       </div>
     )
   }
 
-  if (isFetching) {
+  if (isLoading && !data) {
     return (
-      <div className="flex flex-col items-center justify-center h-full py-6">
-        <Loader2 className="w-6 h-6 text-emerald-500 animate-spin mb-3" />
-        <p className="text-zinc-400 text-xs">Scanning for dust...</p>
+      <div className="flex h-full flex-col items-center justify-center py-6">
+        <Loader2 className="mb-3 h-6 w-6 animate-spin text-emerald-500" />
+        <p className="text-xs text-zinc-400">Scanning every token on Base...</p>
       </div>
     )
   }
+
+  const quotedCount = selectedTokens.filter((t) => status[t.address.toLowerCase()]?.kind === "quoted").length
+  const quoting = step === "review" && selectedTokens.some((t) => status[t.address.toLowerCase()]?.kind === "quoting")
+  const quotedUsd = selectedTokens.reduce((s, t) => {
+    const st = status[t.address.toLowerCase()]
+    return st?.kind === "quoted" ? s + st.quote.outUsd : s
+  }, 0)
+  const doneCount = Object.values(status).filter((s) => s.kind === "done").length
 
   return (
-    <div className="p-3 space-y-2.5 h-full flex flex-col overflow-hidden">
-      {/* Header - Compact */}
-      <div className="flex items-center justify-between flex-shrink-0">
+    <div className="flex h-full flex-col gap-2.5 overflow-hidden p-3">
+      {/* Header */}
+      <div className="flex flex-shrink-0 items-center justify-between">
         <div>
-          <h3 className="text-xs font-medium text-white flex items-center gap-1.5">
-            <Zap className="w-3.5 h-3.5 text-yellow-400" />
-            Army Swap
+          <h3 className="flex items-center gap-1.5 text-xs font-medium text-white">
+            <Zap className="h-3.5 w-3.5 text-yellow-400" />
+            Army Sweep
           </h3>
-          <p className="text-[10px] text-zinc-500">Sweep tokens into {outputToken}</p>
+          <p className="text-[10px] text-zinc-500">
+            {tokens.length} tokens found · {dust.length} under ${threshold}
+          </p>
         </div>
-        
-        {/* Output Token Toggle - Smaller */}
-        <div className="flex bg-zinc-800 rounded-md p-0.5">
-          <button
-            onClick={() => setOutputToken("USDC")}
-            className={`px-2 py-0.5 text-[10px] rounded transition-colors ${
-              outputToken === "USDC" 
-                ? "bg-emerald-600 text-white" 
-                : "text-zinc-400 hover:text-white"
-            }`}
-          >
-            USDC
-          </button>
-          <button
-            onClick={() => setOutputToken("ETH")}
-            className={`px-2 py-0.5 text-[10px] rounded transition-colors ${
-              outputToken === "ETH" 
-                ? "bg-emerald-600 text-white" 
-                : "text-zinc-400 hover:text-white"
-            }`}
-          >
-            ETH
-          </button>
+        <button
+          onClick={() => mutate()}
+          className="rounded p-1 text-zinc-500 hover:text-emerald-400"
+          aria-label="Rescan wallet"
+          disabled={step === "sweeping"}
+        >
+          <RefreshCw className="h-3.5 w-3.5" />
+        </button>
+      </div>
+
+      {/* Controls */}
+      <div className="flex flex-shrink-0 items-center justify-between gap-2 text-[10px]">
+        <div className="flex items-center gap-1">
+          <span className="text-zinc-500">Under</span>
+          <div className="flex rounded-md bg-zinc-800 p-0.5">
+            {THRESHOLDS.map((v) => (
+              <button
+                key={v}
+                onClick={() => step === "pick" && setThreshold(v)}
+                disabled={step !== "pick"}
+                className={`rounded px-1.5 py-0.5 transition-colors ${
+                  threshold === v ? "bg-zinc-600 text-white" : "text-zinc-400 hover:text-white"
+                }`}
+              >
+                ${v}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="flex items-center gap-1">
+          <span className="text-zinc-500">Into</span>
+          <div className="flex rounded-md bg-zinc-800 p-0.5">
+            {(Object.keys(TARGETS) as TargetKey[]).map((k) => (
+              <button
+                key={k}
+                onClick={() => step === "pick" && setTarget(k)}
+                disabled={step !== "pick"}
+                className={`rounded px-1.5 py-0.5 transition-colors ${
+                  target === k ? "bg-emerald-600 text-white" : "text-zinc-400 hover:text-white"
+                }`}
+              >
+                {k}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
-      
-      {/* Cross-chain toggle - hidden until Ethereum RPC is available */}
-      {/* TODO: Re-enable when we have reliable cross-chain support */}
 
-      {/* Token List - Scrollable */}
-      <div className="flex-1 overflow-y-auto space-y-1.5 min-h-0 max-h-[200px]">
-        {dustTokens.length === 0 ? (
-          <div className="text-center py-6">
-            <Coins className="w-8 h-8 text-zinc-600 mx-auto mb-2" />
-            <p className="text-zinc-400 text-xs">No dust tokens found</p>
-            <p className="text-zinc-600 text-[10px]">Tokens under ${DUST_THRESHOLD_USD} appear here</p>
+      {canSign === false && (
+        <div className="flex flex-shrink-0 gap-1.5 rounded-md border border-amber-500/30 bg-amber-950/30 px-2 py-1.5 text-[10px] leading-relaxed text-amber-300">
+          <ShieldAlert className="mt-0.5 h-3 w-3 shrink-0" />
+          <span>Read-only view. Open this app inside your wallet, Base App, or Farcaster to sign sweeps.</span>
+        </div>
+      )}
+
+      {(fetchError || data?.error) && (
+        <div className="flex-shrink-0 rounded-md border border-red-900/50 bg-red-900/20 px-2 py-1">
+          <p className="text-[10px] text-red-400">{data?.error ?? "Could not scan this wallet."}</p>
+        </div>
+      )}
+
+      {/* Token list */}
+      <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto">
+        {visible.length === 0 ? (
+          <div className="py-6 text-center">
+            <Coins className="mx-auto mb-2 h-8 w-8 text-zinc-600" />
+            <p className="text-xs text-zinc-400">No dust under ${threshold}</p>
+            <p className="text-[10px] text-zinc-600">Raise the threshold or rescan</p>
           </div>
         ) : (
           <>
-            {/* Select All / Deselect All */}
-            <div className="flex gap-2 text-[10px] flex-shrink-0">
-              <button onClick={selectAll} className="text-emerald-400 hover:text-emerald-300">
-                Select All
-              </button>
-              <span className="text-zinc-600">|</span>
-              <button onClick={deselectAll} className="text-zinc-400 hover:text-zinc-300">
-                Deselect All
-              </button>
-            </div>
+            {step === "pick" && (
+              <div className="flex gap-2 text-[10px]">
+                <button
+                  onClick={() => setSelected(new Set(visible.map((t) => t.address.toLowerCase())))}
+                  className="text-emerald-400 hover:text-emerald-300"
+                >
+                  Select all
+                </button>
+                <span className="text-zinc-600">|</span>
+                <button onClick={() => setSelected(new Set())} className="text-zinc-400 hover:text-zinc-300">
+                  Clear
+                </button>
+              </div>
+            )}
 
-            {dustTokens.map((token) => (
+            {visible.map((t) => {
+              const key = t.address.toLowerCase()
+              const isSel = selected.has(key)
+              const st = status[key] ?? { kind: "idle" as const }
+              return (
+                <button
+                  key={t.address}
+                  onClick={() => toggle(t.address)}
+                  disabled={step !== "pick"}
+                  className={`flex w-full items-center gap-2 rounded-lg border p-2 text-left transition-all ${
+                    isSel
+                      ? "border-emerald-700/50 bg-emerald-900/30"
+                      : "border-transparent bg-zinc-800/50 hover:border-zinc-700"
+                  } ${st.kind === "no-route" || st.kind === "skipped" ? "opacity-50" : ""}`}
+                >
+                  <div
+                    className={`flex h-4 w-4 flex-shrink-0 items-center justify-center rounded transition-colors ${
+                      isSel ? "bg-emerald-600" : "border border-zinc-600"
+                    }`}
+                  >
+                    {isSel && <Check className="h-2.5 w-2.5 text-white" />}
+                  </div>
+
+                  <div className="flex h-6 w-6 flex-shrink-0 items-center justify-center overflow-hidden rounded-full bg-zinc-700">
+                    {t.logo ? (
+                      <img src={t.logo} alt="" className="h-full w-full object-cover" />
+                    ) : (
+                      <span className="text-[10px] text-zinc-400">{t.symbol.slice(0, 2)}</span>
+                    )}
+                  </div>
+
+                  <div className="min-w-0 flex-1">
+                    <p className="flex items-center gap-1 truncate text-xs font-medium text-white">
+                      {t.symbol}
+                      {t.verified && <ShieldCheck className="h-3 w-3 shrink-0 text-emerald-500" />}
+                    </p>
+                    <p className="truncate text-[10px] text-zinc-500">
+                      <RowDetail status={st} balance={t.balance} target={target} />
+                    </p>
+                  </div>
+
+                  <div className="flex-shrink-0 text-right">
+                    <p className="text-xs font-medium text-emerald-400">
+                      {t.price !== null ? `$${t.balanceUSD.toFixed(2)}` : "—"}
+                    </p>
+                    <RowBadge status={st} />
+                  </div>
+                </button>
+              )
+            })}
+
+            {unpriced.length > 0 && step === "pick" && (
               <button
-                key={token.address}
-                onClick={() => toggleToken(token.address)}
-                className={`w-full flex items-center gap-2 p-2 rounded-lg transition-all ${
-                  token.selected 
-                    ? "bg-emerald-900/30 border border-emerald-700/50" 
-                    : "bg-zinc-800/50 border border-transparent hover:border-zinc-700"
-                }`}
+                onClick={() => setShowUnpriced((v) => !v)}
+                className="flex w-full items-center justify-center gap-1 py-1 text-[10px] text-zinc-500 hover:text-zinc-300"
               >
-                <div className={`w-4 h-4 rounded flex items-center justify-center transition-colors flex-shrink-0 ${
-                  token.selected 
-                    ? "bg-emerald-600" 
-                    : "border border-zinc-600"
-                }`}>
-                  {token.selected && <Check className="w-2.5 h-2.5 text-white" />}
-                </div>
-                
-                <div className="w-6 h-6 rounded-full bg-zinc-700 flex items-center justify-center overflow-hidden flex-shrink-0">
-                  {token.logo ? (
-                    <img src={token.logo} alt={token.symbol} className="w-full h-full object-cover" />
-                  ) : (
-                    <span className="text-[10px] text-zinc-400">{token.symbol.slice(0, 2)}</span>
-                  )}
-                </div>
-                
-                <div className="flex-1 text-left min-w-0">
-                  <p className="text-xs font-medium text-white truncate">{token.symbol}</p>
-                  <p className="text-[10px] text-zinc-500">{parseFloat(token.balance).toFixed(4)}</p>
-                </div>
-                
-                <div className="text-right flex-shrink-0">
-                  <p className="text-xs text-emerald-400 font-medium">${token.balanceUSD.toFixed(2)}</p>
-                </div>
+                <ChevronDown className={`h-3 w-3 transition-transform ${showUnpriced ? "rotate-180" : ""}`} />
+                {showUnpriced ? "Hide" : "Show"} {unpriced.length} unpriced (likely no market)
               </button>
-            ))}
+            )}
           </>
         )}
       </div>
 
-      {/* Error - Compact */}
-      {error && (
-        <div className="bg-red-900/20 border border-red-900/50 rounded-md px-2 py-1 flex-shrink-0">
-          <p className="text-[10px] text-red-400">{error}</p>
+      {banner && (
+        <div className="flex flex-shrink-0 items-start gap-1.5 rounded-md border border-amber-500/30 bg-amber-950/30 px-2 py-1.5">
+          <TriangleAlert className="mt-0.5 h-3 w-3 shrink-0 text-amber-400" />
+          <p className="flex-1 text-[10px] leading-relaxed text-amber-300">{banner}</p>
+          <button onClick={() => setBanner(null)} aria-label="Dismiss">
+            <X className="h-3 w-3 text-amber-400/70" />
+          </button>
         </div>
       )}
 
-      {/* Status - Compact */}
-      {txStatus && (
-        <div className="bg-emerald-900/20 border border-emerald-900/50 rounded-md px-2 py-1 flex-shrink-0">
-          <p className="text-[10px] text-emerald-400 flex items-center gap-1.5">
-            <Loader2 className="w-2.5 h-2.5 animate-spin" />
-            {txStatus}
-          </p>
-        </div>
-      )}
+      {/* Footer actions */}
+      {visible.length > 0 && (
+        <div className="flex-shrink-0 space-y-2 border-t border-zinc-800 pt-2">
+          {step === "pick" && (
+            <>
+              <div className="flex justify-between text-xs">
+                <span className="text-zinc-400">{selectedTokens.length} selected</span>
+                <span className="font-medium text-emerald-400">${totalUsd.toFixed(2)}</span>
+              </div>
+              <Button
+                onClick={reviewSweep}
+                disabled={selectedTokens.length === 0 || canSign === false}
+                className="w-full rounded-lg bg-emerald-600 py-2.5 text-xs font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
+              >
+                Review sweep
+              </Button>
+            </>
+          )}
 
-      {/* Summary & Execute - Compact */}
-      {selectedTokens.length > 0 && (
-        <div className="space-y-2 flex-shrink-0 pt-1 border-t border-zinc-800">
-          <div className="flex justify-between text-xs">
-            <span className="text-zinc-400">{selectedTokens.length} tokens</span>
-            <span className="text-emerald-400 font-medium">${totalValue.toFixed(2)}</span>
-          </div>
-          
-          <Button
-            onClick={handleArmySwap}
-            disabled={isLoading || selectedTokens.length === 0}
-            className="w-full bg-gradient-to-r from-emerald-600 to-green-600 hover:from-emerald-500 hover:to-green-500 text-white font-medium py-2.5 rounded-lg disabled:opacity-50 text-xs"
-          >
-            {isLoading ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : (
-              <>
-                <Zap className="w-3 h-3 mr-1.5" />
-                Sweep to {outputToken}
-              </>
-            )}
-          </Button>
+          {step === "review" && (
+            <>
+              <div className="flex justify-between text-xs">
+                <span className="text-zinc-400">
+                  {quoting ? "Finding routes..." : `${quotedCount} routable`}
+                </span>
+                <span className="font-medium text-emerald-400">
+                  ≈ {quotedUsd > 0 ? `$${quotedUsd.toFixed(2)}` : "—"} {target}
+                </span>
+              </div>
+              <div className="flex gap-2">
+                <Button
+                  onClick={reset}
+                  variant="outline"
+                  className="flex-1 rounded-lg border-zinc-700 bg-transparent py-2.5 text-xs text-zinc-300 hover:bg-zinc-800"
+                >
+                  Back
+                </Button>
+                <Button
+                  onClick={executeSweep}
+                  disabled={quoting || quotedCount === 0}
+                  className="flex-[2] rounded-lg bg-emerald-600 py-2.5 text-xs font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
+                >
+                  {quoting ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <>
+                      <Zap className="mr-1.5 h-3 w-3" />
+                      Sign {quotedCount} swap{quotedCount === 1 ? "" : "s"}
+                    </>
+                  )}
+                </Button>
+              </div>
+              <p className="text-center text-[10px] leading-relaxed text-zinc-600">
+                Each swap is a separate signature in your wallet. Approvals are exact-amount, never unlimited.
+              </p>
+            </>
+          )}
+
+          {step === "sweeping" && (
+            <div className="flex items-center justify-center gap-2 py-2 text-xs text-emerald-400">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Confirm each swap in your wallet...
+            </div>
+          )}
+
+          {step === "summary" && (
+            <>
+              <div className="flex justify-between text-xs">
+                <span className="text-zinc-400">Sweep finished</span>
+                <span className="font-medium text-emerald-400">
+                  {doneCount} swap{doneCount === 1 ? "" : "s"} landed
+                </span>
+              </div>
+              <Button
+                onClick={() => {
+                  reset()
+                  mutate()
+                }}
+                className="w-full rounded-lg bg-zinc-800 py-2.5 text-xs font-medium text-white hover:bg-zinc-700"
+              >
+                Rescan wallet
+              </Button>
+            </>
+          )}
         </div>
       )}
     </div>
   )
+}
+
+function RowDetail({ status, balance, target }: { status: RowStatus; balance: string; target: string }) {
+  const bal = Number(balance)
+  const balText = bal >= 1000 ? bal.toLocaleString(undefined, { maximumFractionDigits: 0 }) : bal.toFixed(4)
+  switch (status.kind) {
+    case "quoted": {
+      const imp = status.quote.priceImpactPct
+      return (
+        <>
+          → {Number(status.quote.outAmount).toLocaleString(undefined, { maximumFractionDigits: 6 })} {target}
+          {imp !== null && imp <= -3 && <span className="text-amber-400"> · {imp.toFixed(1)}% impact</span>}
+        </>
+      )
+    }
+    case "no-route":
+      return <span className="text-zinc-500">{status.reason}</span>
+    case "failed":
+      return <span className="text-red-400">{status.reason}</span>
+    case "done":
+    case "pending":
+      return (
+        <a
+          href={`https://basescan.org/tx/${status.hash}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={(e) => e.stopPropagation()}
+          className="inline-flex items-center gap-0.5 text-zinc-400 underline-offset-2 hover:text-emerald-400 hover:underline"
+        >
+          BaseScan <ExternalLink className="h-2.5 w-2.5" />
+        </a>
+      )
+    default:
+      return <>{balText}</>
+  }
+}
+
+function RowBadge({ status }: { status: RowStatus }) {
+  const cls = "mt-0.5 inline-block rounded px-1 py-px text-[9px] font-medium"
+  switch (status.kind) {
+    case "quoting":
+      return <Loader2 className="ml-auto mt-0.5 h-3 w-3 animate-spin text-zinc-500" />
+    case "quoted":
+      return <span className={`${cls} bg-emerald-900/60 text-emerald-300`}>ready</span>
+    case "no-route":
+      return <span className={`${cls} bg-zinc-800 text-zinc-500`}>no route</span>
+    case "approving":
+      return <span className={`${cls} bg-blue-900/60 text-blue-300`}>approve…</span>
+    case "signing":
+      return <span className={`${cls} bg-blue-900/60 text-blue-300`}>sign…</span>
+    case "pending":
+      return <span className={`${cls} bg-blue-900/60 text-blue-300`}>landing…</span>
+    case "done":
+      return <span className={`${cls} bg-emerald-600 text-white`}>done</span>
+    case "failed":
+      return <span className={`${cls} bg-red-900/60 text-red-300`}>failed</span>
+    case "skipped":
+      return <span className={`${cls} bg-zinc-800 text-zinc-500`}>skipped</span>
+    default:
+      return null
+  }
 }

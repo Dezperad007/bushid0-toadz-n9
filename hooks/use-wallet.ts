@@ -1,21 +1,89 @@
 "use client"
 
-import { useState, useEffect, useCallback } from "react"
-// @ts-ignore - try miniapp-sdk first, fall back to frame-sdk
+import { useState, useEffect, useCallback, useMemo, useRef } from "react"
+import {
+  type Eip1193Provider,
+  type WalletMethod,
+  type WalletOption,
+  getActiveProvider,
+  isMobileBrowser,
+  listWalletOptions,
+  markUserDisconnected,
+  readActiveWallet,
+  requestAccountsWithPicker,
+  resolveProvider,
+  revokeProvider,
+  switchLimitation,
+  wasUserDisconnected,
+  writeActiveWallet,
+} from "@/lib/wallet-providers"
+
 type SDK = any
+
+export type WalletType = WalletMethod
 
 export interface WalletState {
   address: string | null
   isConnected: boolean
   isLoading: boolean
   chainId: number | null
-  walletType: "coinbase" | "farcaster" | null
+  walletType: WalletType | null
+  /** Human label for the connected wallet, e.g. "MetaMask" or "Base App wallet". */
+  walletName: string | null
   preferredWallet: "coinbase" | "farcaster"
   baseAppProfile: any | null
   isHydrated: boolean
 }
 
+export type ConnectOptions = {
+  method?: WalletMethod
+  rdns?: string
+  /** Force the wallet's account picker even if an account is already authorized. */
+  picker?: boolean
+  /** Use this specific account (must be one the wallet has exposed to the site). */
+  address?: string
+}
+
+/**
+ * Thrown when a wallet exposes more than one account during a switch: the UI should let
+ * the user pick one and call `connectWallet` again with `address` set.
+ */
+export class AccountChoiceRequired extends Error {
+  constructor(
+    public readonly accounts: string[],
+    public readonly method: WalletMethod,
+    public readonly rdns: string | undefined,
+    public readonly walletName: string,
+  ) {
+    super("Choose an account")
+    this.name = "AccountChoiceRequired"
+  }
+}
+
 const WALLET_STORAGE_KEY = "toby_wallet_state"
+// Fired whenever any useWallet instance persists or clears the wallet so every other
+// instance on the page (e.g. the layout-level agent) picks up the change immediately.
+const WALLET_SYNC_EVENT = "toby-wallet-sync"
+const BASE_CHAIN_ID = 8453
+
+type StoredWallet = Pick<WalletState, "address" | "chainId" | "walletType" | "walletName">
+
+const readStoredWallet = (): StoredWallet | null => {
+  try {
+    const stored = localStorage.getItem(WALLET_STORAGE_KEY)
+    if (!stored) return null
+    const parsed = JSON.parse(stored)
+    if (!parsed?.address) return null
+    return {
+      address: parsed.address,
+      chainId: parsed.chainId || null,
+      walletType: parsed.walletType || null,
+      walletName: parsed.walletName || null,
+    }
+  } catch {
+    return null
+  }
+}
 
 const DEFAULT_STATE: WalletState = {
   address: null,
@@ -23,480 +91,373 @@ const DEFAULT_STATE: WalletState = {
   isLoading: false,
   chainId: null,
   walletType: null,
+  walletName: null,
   preferredWallet: "coinbase",
   baseAppProfile: null,
   isHydrated: false,
 }
 
+const parseChainId = (raw: unknown): number =>
+  typeof raw === "string" ? Number.parseInt(raw, 16) : Number(raw)
+
+async function switchProviderToBase(provider: Eip1193Provider): Promise<boolean> {
+  try {
+    await provider.request({ method: "wallet_switchEthereumChain", params: [{ chainId: "0x2105" }] })
+    return true
+  } catch (switchError: any) {
+    if (switchError?.code !== 4902) return false
+    try {
+      await provider.request({
+        method: "wallet_addEthereumChain",
+        params: [
+          {
+            chainId: "0x2105",
+            chainName: "Base",
+            nativeCurrency: { name: "Ethereum", symbol: "ETH", decimals: 18 },
+            rpcUrls: ["https://mainnet.base.org"],
+            blockExplorerUrls: ["https://basescan.org"],
+          },
+        ],
+      })
+      return true
+    } catch {
+      return false
+    }
+  }
+}
+
 export function useWallet(sdk: SDK | null, isFarcasterEnv = false) {
   const [state, setState] = useState<WalletState>(DEFAULT_STATE)
   const [isHydrated, setIsHydrated] = useState(false)
-  
+  const [walletOptions, setWalletOptions] = useState<WalletOption[]>([])
+  // Lets connectWith compare against the live address without re-creating the callback.
+  const stateRef = useRef(state)
+  stateRef.current = state
+
   // Restore persisted wallet state on mount (client-side only to avoid hydration issues)
   useEffect(() => {
     if (isHydrated) return
     setIsHydrated(true)
-    
-    try {
-      const stored = localStorage.getItem(WALLET_STORAGE_KEY)
-      if (stored) {
-        const parsed = JSON.parse(stored)
-        if (parsed.address) {
-          setState(prev => ({
-            ...prev,
-            address: parsed.address,
-            isConnected: true,
-            chainId: parsed.chainId || null,
-            walletType: parsed.walletType || null,
-            isHydrated: true,
-          }))
-          return
-        }
-      }
-    } catch {
-      // Ignore localStorage errors
-    }
-    
-    // Mark hydrated even if no stored wallet
-    setState(prev => ({ ...prev, isHydrated: true }))
+    const stored = readStoredWallet()
+    setState((prev) => (stored ? { ...prev, ...stored, isConnected: true, isHydrated: true } : { ...prev, isHydrated: true }))
   }, [isHydrated])
 
-  const switchToBase = useCallback(async (): Promise<boolean> => {
-    try {
-      // Try Farcaster SDK first if available
-      if (sdk && state.walletType === "farcaster") {
-        try {
-          const provider = await sdk.wallet.getEthereumProvider()
-
-          if (provider && typeof provider.request === "function") {
-            try {
-              await provider.request({
-                method: "wallet_switchEthereumChain",
-                params: [{ chainId: "0x2105" }],
-              })
-
-              setState((prev) => ({ ...prev, chainId: 8453 }))
-              return true
-            } catch (switchError: any) {
-              if (switchError.code === 4902) {
-                await provider.request({
-                  method: "wallet_addEthereumChain",
-                  params: [
-                    {
-                      chainId: "0x2105",
-                      chainName: "Base",
-                      nativeCurrency: {
-                        name: "Ethereum",
-                        symbol: "ETH",
-                        decimals: 18,
-                      },
-                      rpcUrls: ["https://mainnet.base.org"],
-                      blockExplorerUrls: ["https://basescan.org"],
-                    },
-                  ],
-                })
-
-                setState((prev) => ({ ...prev, chainId: 8453 }))
-                return true
-              }
-              throw switchError
-            }
-          }
-        } catch (error) {
-          // Farcaster SDK failed, fall through to window.ethereum
-        }
-      }
-
-      // Fallback to window.ethereum
-      if (typeof window !== "undefined" && (window as any).ethereum) {
-        const provider = (window as any).ethereum
-
-        try {
-          await provider.request({
-            method: "wallet_switchEthereumChain",
-            params: [{ chainId: "0x2105" }],
-          })
-
-          setState((prev) => ({ ...prev, chainId: 8453 }))
-          return true
-        } catch (switchError: any) {
-          if (switchError.code === 4902) {
-            try {
-              await provider.request({
-                method: "wallet_addEthereumChain",
-                params: [
-                  {
-                    chainId: "0x2105",
-                    chainName: "Base",
-                    nativeCurrency: {
-                      name: "Ethereum",
-                      symbol: "ETH",
-                      decimals: 18,
-                    },
-                    rpcUrls: ["https://mainnet.base.org"],
-                    blockExplorerUrls: ["https://basescan.org"],
-                  },
-                ],
-              })
-
-              setState((prev) => ({ ...prev, chainId: 8453 }))
-              return true
-            } catch (addError) {
-              console.error("Error adding Base network:", addError)
-              return false
-            }
-          }
-
-          console.error("Error switching to Base:", switchError)
-          return false
-        }
-      }
-
-      return false
-    } catch (error) {
-      console.error("Switch to Base error:", error)
-      return false
-    }
-  }, [sdk, state.walletType])
-
+  // Discover which wallets are reachable. EIP-6963 announcements arrive asynchronously,
+  // so re-list shortly after mount.
   useEffect(() => {
-    // Don't run auto-connect until hydration is complete
     if (!isHydrated) return
-    
+    const refresh = () => setWalletOptions(listWalletOptions(sdk, isFarcasterEnv))
+    refresh()
+    const t = setTimeout(refresh, 600)
+    window.addEventListener("eip6963:announceProvider", refresh)
+    return () => {
+      clearTimeout(t)
+      window.removeEventListener("eip6963:announceProvider", refresh)
+    }
+  }, [sdk, isFarcasterEnv, isHydrated])
+
+  // Keep every useWallet instance in lockstep: when another instance (or another tab)
+  // saves or clears the wallet, mirror it here.
+  useEffect(() => {
+    const syncFromStorage = () => {
+      const stored = readStoredWallet()
+      setState((prev) => {
+        if (stored) {
+          if (prev.address === stored.address && prev.isConnected) return prev
+          return { ...prev, ...stored, isConnected: true, isHydrated: true }
+        }
+        if (!prev.isConnected) return prev
+        return { ...prev, address: null, isConnected: false, chainId: null, walletType: null, walletName: null }
+      })
+    }
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === null || event.key === WALLET_STORAGE_KEY) syncFromStorage()
+    }
+    window.addEventListener(WALLET_SYNC_EVENT, syncFromStorage)
+    window.addEventListener("storage", onStorage)
+    return () => {
+      window.removeEventListener(WALLET_SYNC_EVENT, syncFromStorage)
+      window.removeEventListener("storage", onStorage)
+    }
+  }, [])
+
+  const switchToBase = useCallback(async (): Promise<boolean> => {
+    const provider = await getActiveProvider(sdk)
+    if (!provider) return false
+    const ok = await switchProviderToBase(provider)
+    if (ok) setState((prev) => ({ ...prev, chainId: BASE_CHAIN_ID }))
+    return ok
+  }, [sdk])
+
+  // Silent auto-connect: re-attach to the wallet the user last used without prompting.
+  useEffect(() => {
+    if (!isHydrated) return
+    if (wasUserDisconnected()) return // they tapped Disconnect; wait for an explicit connect
     let mounted = true
-    
+
     const autoConnect = async () => {
-      // If we have a stored address, verify it's still connected
-      const storedAddress = state.address
-      
-      // In Farcaster environment, use SDK's getEthereumProvider (it doesn't prompt in Farcaster)
-      // In Base App/Coinbase environment, use window.ethereum only (SDK can prompt there)
-      if (isFarcasterEnv && sdk && typeof sdk.wallet?.getEthereumProvider === "function") {
+      const active = readActiveWallet()
+      const candidates: Array<{ method: WalletMethod; rdns?: string }> = []
+      if (active) candidates.push(active)
+      if (isFarcasterEnv) candidates.push({ method: "farcaster" })
+      candidates.push({ method: "injected" })
+
+      for (const c of candidates) {
+        // Never open the Coinbase SDK popup on page load.
+        if (c.method === "coinbase" && !(window as any).ethereum?.isCoinbaseWallet) {
+          const stored = readStoredWallet()
+          if (stored) continue
+        }
+        const provider = await resolveProvider(c.method, sdk, c.rdns)
+        if (!provider) continue
         try {
-          const provider = await sdk.wallet.getEthereumProvider()
-          if (provider && typeof provider.request === "function") {
-            // Only use eth_accounts (doesn't prompt) - NOT eth_requestAccounts
-            const accounts = await provider.request({ method: "eth_accounts" })
-            
-            if (accounts && accounts.length > 0 && mounted) {
-              const chainIdHex = await provider.request({ method: "eth_chainId" })
-              const chainId = typeof chainIdHex === "string" ? Number.parseInt(chainIdHex, 16) : chainIdHex
-              
-              console.log("[v0] Farcaster auto-connect via SDK:", accounts[0])
-              setState((prev) => ({
-                ...prev,
-                address: accounts[0],
-                isConnected: true,
-                chainId,
-                walletType: "farcaster",
-                isHydrated: true,
-              }))
-              
-              if (chainId !== 8453) {
-                await switchToBase()
-              }
-              return
-            }
-          }
-        } catch (error) {
-          console.log("[v0] Farcaster SDK auto-connect failed:", error)
+          // eth_accounts never prompts; it returns [] when we aren't authorized.
+          const accounts: string[] = await provider.request({ method: "eth_accounts" })
+          if (!accounts?.length || !mounted) continue
+          const chainId = parseChainId(await provider.request({ method: "eth_chainId" }))
+          const option = listWalletOptions(sdk, isFarcasterEnv).find(
+            (o) => o.method === c.method && (!c.rdns || o.rdns === c.rdns),
+          )
+          setState((prev) => ({
+            ...prev,
+            address: accounts[0],
+            isConnected: true,
+            chainId,
+            walletType: c.method,
+            walletName: option?.name ?? prev.walletName,
+            isHydrated: true,
+          }))
+          writeActiveWallet(c)
+          if (chainId !== BASE_CHAIN_ID) await switchProviderToBase(provider)
+          return
+        } catch {
+          /* try next candidate */
         }
       }
-      
-      // For Base App/Coinbase/Web: use window.ethereum only (avoids prompts)
-      if (typeof window !== "undefined") {
-        const provider = (window as any).ethereum
 
-        if (provider) {
-          try {
-            // First try eth_accounts (doesn't prompt - returns [] if not connected)
-            let accounts = await provider.request({ method: "eth_accounts" })
-
-            // NOTE: We do NOT call eth_requestAccounts here because it prompts the user.
-            // The wallet should already be connected from a previous session.
-            // If accounts is empty, the user needs to manually connect via the Connect button.
-
-            if (accounts && accounts.length > 0 && mounted) {
-              const chainId = await provider.request({ method: "eth_chainId" })
-              const chainIdDecimal = Number.parseInt(chainId, 16)
-
-              console.log("[v0] Connected via window.ethereum:", accounts[0])
-              setState((prev) => ({
-                ...prev,
-                address: accounts[0],
-                isConnected: true,
-                chainId: chainIdDecimal,
-                walletType: "coinbase",
-                isHydrated: true,
-              }))
-
-              if (chainIdDecimal !== 8453) {
-                await switchToBase()
-              }
-              return
-            }
-          } catch (error) {
-            console.log("[v0] window.ethereum auto-connect failed:", error)
-          }
-        }
-      }
-      
-      // IMPORTANT: Do NOT clear a persisted wallet just because auto-connect
-      // couldn't verify it here. In the v0 preview (and any plain browser tab)
-      // there is no injected provider, so `eth_accounts` returns nothing -- but
-      // that does NOT mean the user disconnected. Wiping it here was the regression
-      // that made "Available Points" show "---" on reload. Genuine disconnects are
-      // handled by the `disconnectWallet` button and the `accountsChanged` listener
-      // (both of which fire on a real provider event). So we simply keep the stored
-      // address and just mark hydration complete.
-      if (storedAddress && mounted) {
-        setState((prev) => ({ ...prev, isHydrated: true }))
-      }
+      // Nothing verified. Keep any stored address (a plain browser tab may simply have no
+      // extension) — real disconnects come from the Disconnect button or accountsChanged.
     }
 
-    // Run auto-connect quickly - if we have stored state, run immediately
-    // Otherwise delay slightly to ensure providers are ready
-    const delay = state.address ? 100 : 300
-    const timer = setTimeout(autoConnect, delay)
-    
+    const timer = setTimeout(autoConnect, state.address ? 100 : 300)
     return () => {
       mounted = false
       clearTimeout(timer)
     }
-  }, [sdk, switchToBase, isFarcasterEnv, isHydrated, state.address])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sdk, isFarcasterEnv, isHydrated])
 
-  // Persist wallet state to localStorage
+  // Persist wallet state to localStorage and notify sibling instances.
+  // Wait for hydration so a freshly-mounted instance's empty default state
+  // can't wipe a wallet another instance already saved.
   useEffect(() => {
-    if (typeof window === "undefined") return
-    
+    if (typeof window === "undefined" || !state.isHydrated) return
+    const existing = readStoredWallet()
     if (state.address && state.isConnected) {
-      localStorage.setItem(WALLET_STORAGE_KEY, JSON.stringify({
-        address: state.address,
-        chainId: state.chainId,
-        walletType: state.walletType,
-      }))
-    } else if (!state.isConnected) {
+      if (
+        existing?.address === state.address &&
+        existing.chainId === state.chainId &&
+        existing.walletType === state.walletType &&
+        existing.walletName === state.walletName
+      )
+        return
+      localStorage.setItem(
+        WALLET_STORAGE_KEY,
+        JSON.stringify({
+          address: state.address,
+          chainId: state.chainId,
+          walletType: state.walletType,
+          walletName: state.walletName,
+        }),
+      )
+      window.dispatchEvent(new Event(WALLET_SYNC_EVENT))
+    } else if (!state.isConnected && existing) {
       localStorage.removeItem(WALLET_STORAGE_KEY)
+      window.dispatchEvent(new Event(WALLET_SYNC_EVENT))
     }
-  }, [state.address, state.isConnected, state.chainId, state.walletType])
+  }, [state.address, state.isConnected, state.chainId, state.walletType, state.walletName, state.isHydrated])
 
-  // Monitor chain changes
+  // Follow the connected wallet: account switches inside the wallet UI and chain changes.
   useEffect(() => {
-    const setupListeners = async () => {
-      // Setup Farcaster SDK listeners
-      if (sdk && state.walletType === "farcaster") {
-        try {
-          const provider = await sdk.wallet.getEthereumProvider()
+    if (!state.isConnected || !state.walletType) return
+    let cleanup: (() => void) | undefined
+    let cancelled = false
 
-          if (provider) {
-            const handleChainChanged = (chainIdHex: string) => {
-              const chainId = typeof chainIdHex === "string" ? Number.parseInt(chainIdHex, 16) : chainIdHex
-              setState((prev) => ({ ...prev, chainId }))
+    ;(async () => {
+      const provider = await getActiveProvider(sdk)
+      if (!provider || cancelled || typeof provider.on !== "function") return
 
-              if (chainId !== 8453 && state.isConnected) {
-                setTimeout(() => switchToBase(), 1000)
-              }
-            }
-
-            const handleAccountsChanged = (accounts: string[]) => {
-              if (accounts.length === 0) {
-                setState((prev) => ({
-                  ...prev,
-                  address: null,
-                  isConnected: false,
-                  chainId: null,
-                  walletType: null,
-                }))
-              } else {
-                setState((prev) => ({
-                  ...prev,
-                  address: accounts[0],
-                  isConnected: true,
-                }))
-              }
-            }
-
-            if (typeof provider.on === "function") {
-              provider.on("chainChanged", handleChainChanged)
-              provider.on("accountsChanged", handleAccountsChanged)
-
-              return () => {
-                if (typeof provider.removeListener === "function") {
-                  provider.removeListener("chainChanged", handleChainChanged)
-                  provider.removeListener("accountsChanged", handleAccountsChanged)
-                }
-              }
-            }
-          }
-        } catch (error) {
-          // Failed to setup listeners
+      const handleChainChanged = (raw: unknown) => {
+        const chainId = parseChainId(raw)
+        setState((prev) => ({ ...prev, chainId }))
+        if (chainId !== BASE_CHAIN_ID) setTimeout(() => switchProviderToBase(provider), 1000)
+      }
+      const handleAccountsChanged = (accounts: string[]) => {
+        if (!accounts?.length) {
+          writeActiveWallet(null)
+          setState((prev) => ({ ...prev, address: null, isConnected: false, chainId: null, walletType: null, walletName: null }))
+        } else {
+          // Follow the wallet's active account, unless the account the user chose in-app is
+          // still exposed — then keep it (MetaMask re-orders the list but keeps permissions).
+          setState((prev) => {
+            const keep = prev.address && accounts.some((a) => a.toLowerCase() === prev.address!.toLowerCase())
+            return keep ? prev : { ...prev, address: accounts[0], isConnected: true }
+          })
         }
       }
+      const handleDisconnect = () => handleAccountsChanged([])
 
-      // Setup window.ethereum listeners
-      if (typeof window !== "undefined" && (window as any).ethereum && state.walletType === "coinbase") {
-        const provider = (window as any).ethereum
-
-        const handleChainChanged = (chainIdHex: string) => {
-          const chainId = Number.parseInt(chainIdHex, 16)
-          setState((prev) => ({ ...prev, chainId }))
-
-          if (chainId !== 8453 && state.isConnected) {
-            setTimeout(() => switchToBase(), 1000)
-          }
-        }
-
-        const handleAccountsChanged = (accounts: string[]) => {
-          if (accounts.length === 0) {
-            setState((prev) => ({
-              ...prev,
-              address: null,
-              isConnected: false,
-              chainId: null,
-              walletType: null,
-            }))
-          } else {
-            setState((prev) => ({
-              ...prev,
-              address: accounts[0],
-              isConnected: true,
-            }))
-          }
-        }
-
-        provider.on("chainChanged", handleChainChanged)
-        provider.on("accountsChanged", handleAccountsChanged)
-
-        return () => {
-          provider.removeListener("chainChanged", handleChainChanged)
-          provider.removeListener("accountsChanged", handleAccountsChanged)
-        }
+      provider.on("chainChanged", handleChainChanged)
+      provider.on("accountsChanged", handleAccountsChanged)
+      provider.on("disconnect", handleDisconnect)
+      cleanup = () => {
+        provider.removeListener?.("chainChanged", handleChainChanged)
+        provider.removeListener?.("accountsChanged", handleAccountsChanged)
+        provider.removeListener?.("disconnect", handleDisconnect)
       }
+    })()
+
+    return () => {
+      cancelled = true
+      cleanup?.()
     }
+    // walletName distinguishes two injected wallets (MetaMask -> Rabby) so the old
+    // provider's listeners are dropped when the user switches between them.
+  }, [sdk, state.isConnected, state.walletType, state.walletName])
 
-    setupListeners()
-  }, [sdk, state.isConnected, state.walletType, switchToBase])
+  const connectWith = useCallback(
+    async (method: WalletMethod, rdns: string | undefined, picker: boolean, chosen?: string) => {
+      const provider = await resolveProvider(method, sdk, rdns)
+      if (!provider) throw new Error("That wallet isn't available here.")
 
-  const connectWallet = useCallback(async (): Promise<{
-    address: string
-    chainId: number
-    walletType: "coinbase" | "farcaster"
-  } | null> => {
-    setState((prev) => ({ ...prev, isLoading: true }))
+      const option = listWalletOptions(sdk, isFarcasterEnv).find(
+        (o) => o.method === method && (!rdns || o.rdns === rdns),
+      )
+      const walletName =
+        option?.name ?? (method === "farcaster" ? "Farcaster wallet" : method === "coinbase" ? "Coinbase Wallet" : "Browser wallet")
 
-    try {
-      // Strategy 1: Try window.ethereum (Coinbase Wallet browser, Base App injected provider)
-      if (typeof window !== "undefined" && (window as any).ethereum) {
-        const provider = (window as any).ethereum
-
-        try {
-          const accounts = await provider.request({ method: "eth_requestAccounts" })
-
-          if (accounts && accounts.length > 0) {
-            const address = accounts[0]
-            const chainIdHex = await provider.request({ method: "eth_chainId" })
-            const chainId = Number.parseInt(chainIdHex, 16)
-
-            setState((prev) => ({
-              ...prev,
-              address,
-              isConnected: true,
-              chainId,
-              walletType: "coinbase",
-              isLoading: false,
-              isHydrated: true,
-            }))
-
-            if (chainId !== 8453) {
-              await switchToBase()
-            }
-
-            return { address, chainId: 8453, walletType: "coinbase" }
-          }
-        } catch (providerError) {
-          // Fall through to Farcaster SDK
+      let accounts: string[]
+      if (chosen) {
+        // The user already picked from the list we showed; just confirm it's still exposed.
+        accounts = await provider.request({ method: "eth_accounts" }).catch(() => [])
+        if (!accounts.some((a) => a.toLowerCase() === chosen.toLowerCase())) {
+          accounts = await provider.request({ method: "eth_requestAccounts" })
         }
+      } else if (picker) {
+        accounts = await requestAccountsWithPicker(provider)
+      } else {
+        accounts = await provider.request({ method: "eth_requestAccounts" })
+      }
+      if (!accounts?.length) throw new Error("No account was authorized.")
+
+      let address: string
+      if (chosen) {
+        address = accounts.find((a) => a.toLowerCase() === chosen.toLowerCase()) ?? ""
+        if (!address) throw new Error(`${walletName} no longer exposes that account. Switch to it inside ${walletName} and try again.`)
+      } else if (picker) {
+        const currentAddress = stateRef.current.address?.toLowerCase() ?? null
+        const sameWallet =
+          stateRef.current.walletType === method && (readActiveWallet()?.rdns ?? "") === (rdns ?? "")
+        if (accounts.length > 1) throw new AccountChoiceRequired(accounts, method, rdns, walletName)
+        if (sameWallet && currentAddress && accounts[0].toLowerCase() === currentAddress) {
+          throw new Error(switchLimitation(method, walletName))
+        }
+        address = accounts[0]
+      } else {
+        address = accounts[0]
       }
 
-      // Strategy 2: Try Farcaster SDK provider (Base App also exposes this)
-      if (sdk && typeof sdk.wallet?.getEthereumProvider === "function") {
-        try {
-          const provider = await sdk.wallet.getEthereumProvider()
+      let chainId = parseChainId(await provider.request({ method: "eth_chainId" }))
+      if (chainId !== BASE_CHAIN_ID && (await switchProviderToBase(provider))) chainId = BASE_CHAIN_ID
 
-          if (provider && typeof provider.request === "function") {
-            const accounts = await provider.request({ method: "eth_requestAccounts" })
+      markUserDisconnected(false)
+      writeActiveWallet({ method, rdns })
+      setState((prev) => ({
+        ...prev,
+        address,
+        isConnected: true,
+        chainId,
+        walletType: method,
+        walletName,
+        isLoading: false,
+        isHydrated: true,
+      }))
+      return { address, chainId, walletType: method, walletName }
+    },
+    [sdk, isFarcasterEnv],
+  )
 
-            if (accounts && accounts.length > 0) {
-              const address = accounts[0]
-              const chainIdHex = await provider.request({ method: "eth_chainId" })
-              const chainId = typeof chainIdHex === "string" ? Number.parseInt(chainIdHex, 16) : chainIdHex
+  /**
+   * Connect a wallet. With no `method`, picks the natural wallet for the environment
+   * (Farcaster SDK inside Farcaster, Base App inside Base App, first injected wallet on
+   * the web) — pass a `method` from `walletOptions` to let the user choose.
+   */
+  const connectWallet = useCallback(
+    async (options: ConnectOptions = {}) => {
+      setState((prev) => ({ ...prev, isLoading: true }))
+      try {
+        if (options.method) return await connectWith(options.method, options.rdns, !!options.picker, options.address)
 
-              const walletType = isFarcasterEnv ? "farcaster" : "coinbase"
-
-              setState((prev) => ({
-                ...prev,
-                address,
-                isConnected: true,
-                chainId,
-                walletType,
-                isLoading: false,
-                isHydrated: true,
-              }))
-
-              if (chainId !== 8453) {
-                await switchToBase()
-              }
-
-              return { address, chainId: 8453, walletType }
-            }
+        const order: WalletMethod[] = isFarcasterEnv ? ["farcaster", "injected", "coinbase"] : ["injected", "farcaster", "coinbase"]
+        let lastError: unknown = null
+        for (const method of order) {
+          // Only fall into the Coinbase SDK popup when nothing else is present.
+          if (method === "coinbase" && !isFarcasterEnv && !(window as any).ethereum && isMobileBrowser()) {
+            const currentUrl = window.location.href
+            window.location.href = `https://go.cb-w.com/dapp?cb_url=${encodeURIComponent(currentUrl)}`
+            await new Promise((r) => setTimeout(r, 2000))
+            throw new Error("Opening in Coinbase Wallet...")
           }
-        } catch (farcasterError) {
-          // Farcaster SDK connect failed
+          try {
+            return await connectWith(method, undefined, !!options.picker)
+          } catch (err: any) {
+            if (err?.code === 4001) throw new Error("Connection request was rejected.")
+            lastError = err
+          }
         }
-      }
-
-      // Strategy 3: Deep-link to Coinbase Wallet on mobile
-      const userAgent = typeof navigator !== "undefined" ? navigator.userAgent.toLowerCase() : ""
-      const isMobile = /android|iphone|ipad/.test(userAgent)
-
-      if (isMobile && typeof window !== "undefined") {
+        throw lastError instanceof Error ? lastError : new Error("No wallet available. Install Coinbase Wallet or MetaMask.")
+      } catch (error) {
         setState((prev) => ({ ...prev, isLoading: false }))
-        const currentUrl = window.location.href
-        window.location.href = `https://go.cb-w.com/dapp?cb_url=${encodeURIComponent(currentUrl)}`
-        await new Promise((resolve) => setTimeout(resolve, 2000))
-        throw new Error("Redirecting to Coinbase Wallet...")
+        throw error instanceof Error ? error : new Error("Failed to connect wallet. Please try again.")
       }
+    },
+    [connectWith, isFarcasterEnv],
+  )
 
-      throw new Error("No wallet available. Please install Coinbase Wallet.")
-    } catch (error) {
-      setState((prev) => ({ ...prev, isLoading: false }))
-      if (error instanceof Error) throw error
-      throw new Error("Failed to connect wallet. Please try again.")
-    }
-  }, [sdk, switchToBase])
-
+  /** Forget the current wallet and stop silent reconnects until the user connects again. */
   const disconnectWallet = useCallback(async () => {
-    // Clear persisted state
-    if (typeof window !== "undefined") {
-      localStorage.removeItem(WALLET_STORAGE_KEY)
-    }
-    
-    setState({
-      address: null,
-      isConnected: false,
-      isLoading: false,
-      chainId: null,
-      walletType: null,
-      preferredWallet: "coinbase",
-      baseAppProfile: null,
-      isHydrated: true,
-    })
-  }, [])
+    const provider = await getActiveProvider(sdk).catch(() => null)
+    markUserDisconnected(true)
+    writeActiveWallet(null)
+    localStorage.removeItem(WALLET_STORAGE_KEY)
+    window.dispatchEvent(new Event(WALLET_SYNC_EVENT))
+    setState({ ...DEFAULT_STATE, isHydrated: true })
+    await revokeProvider(provider)
+  }, [sdk])
+
+  /**
+   * Switch account or wallet. With a `method`, connects that wallet (showing its picker);
+   * without one, re-opens the picker of the current wallet so the user can choose another
+   * account. Falls back to plain connect when the wallet has no picker.
+   */
+  const switchWallet = useCallback(
+    async (options: ConnectOptions = {}) => {
+      const method = options.method ?? state.walletType ?? undefined
+      const rdns = options.rdns ?? (method === state.walletType ? readActiveWallet()?.rdns : undefined)
+      return connectWallet({ method, rdns, picker: true })
+    },
+    [connectWallet, state.walletType],
+  )
+
+  const userDisconnected = useMemo(() => (isHydrated ? wasUserDisconnected() : false), [isHydrated, state.isConnected])
 
   return {
     ...state,
+    walletOptions,
+    userDisconnected,
     connectWallet,
     disconnectWallet,
+    switchWallet,
     switchToBase,
   }
 }

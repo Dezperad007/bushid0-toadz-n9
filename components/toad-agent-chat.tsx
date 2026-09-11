@@ -6,37 +6,56 @@ import { DefaultChatTransport } from "ai"
 import { useAccount } from "wagmi"
 import { Button } from "@/components/ui/button"
 import { X, Send, Bot, Sparkles, MessageCircle, ArrowLeftRight, Zap, Maximize2, Minimize2 } from "lucide-react"
-import { ToadAgentPaywall } from "./toad-agent-paywall"
 import { ToadAgentTrade } from "./toad-agent-trade"
 import { ToadAgentArmySwap } from "./toad-agent-army-swap"
 import { ToolResult } from "./agent/tool-result"
 import { useFarcasterSDK } from "@/hooks/use-farcaster-sdk"
+import { useWallet } from "@/hooks/use-wallet"
 
 type TabType = "chat" | "trade" | "army"
+
+const isHexAddress = (value: string | null | undefined): value is string =>
+  !!value && /^0x[a-fA-F0-9]{40}$/.test(value)
 
 export function ToadAgentChat() {
   const [isOpen, setIsOpen] = useState(false)
   const [isExpanded, setIsExpanded] = useState(false)
   const [activeTab, setActiveTab] = useState<TabType>("chat")
   const [input, setInput] = useState("")
-  const [hasSubscription, setHasSubscription] = useState(false)
-  const [isCheckingSubscription, setIsCheckingSubscription] = useState(true)
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
-  const { address: wagmiAddress, isConnected: wagmiConnected } = useAccount()
+  const { address: wagmiAddress } = useAccount()
   const { sdk, isFarcasterEnvironment } = useFarcasterSDK()
+  // Same persisted wallet source the rest of the app uses (localStorage + auto-connect).
+  const appWallet = useWallet(sdk, isFarcasterEnvironment)
   const [directAddress, setDirectAddress] = useState<string | null>(null)
+  const [paramAddress, setParamAddress] = useState<string | null>(null)
+
+  // The app passes ?wallet= between pages; read it from location so this layout-level
+  // component doesn't need a Suspense boundary for useSearchParams.
+  useEffect(() => {
+    const fromUrl = new URLSearchParams(window.location.search).get("wallet")
+    if (isHexAddress(fromUrl)) setParamAddress(fromUrl)
+  }, [])
+
+  // The app's wallet is authoritative. When the user explicitly disconnected, don't
+  // resurrect an address from wagmi, the provider, or the URL — that would make
+  // "Disconnect" a no-op in the agent.
+  const userAddress = appWallet.userDisconnected
+    ? null
+    : appWallet.address || wagmiAddress || directAddress || paramAddress || null
+  const isConnected = !!userAddress
+
+  useEffect(() => {
+    if (appWallet.userDisconnected) setDirectAddress(null)
+  }, [appWallet.userDisconnected])
   
-  // Use direct provider address if wagmi doesn't have it (Farcaster context)
-  const userAddress = wagmiAddress || directAddress
-  const isConnected = wagmiConnected || !!directAddress
-  
-  // Get wallet address from direct provider for Farcaster/Base App context
+  // Last-resort: ask an injected/Farcaster provider directly (no prompt)
   useEffect(() => {
     let mounted = true
     
     const getDirectWalletInfo = async () => {
-      if (wagmiAddress) return // Already have address from wagmi
+      if (wagmiAddress || appWallet.address || appWallet.userDisconnected) return
 
       try {
         // In Farcaster environment, use SDK's getEthereumProvider (doesn't prompt in Farcaster)
@@ -78,7 +97,7 @@ export function ToadAgentChat() {
       mounted = false
       clearTimeout(timer)
     }
-  }, [sdk, wagmiAddress, isFarcasterEnvironment])
+  }, [sdk, wagmiAddress, appWallet.address, appWallet.userDisconnected, isFarcasterEnvironment])
 
   const { messages, sendMessage, status } = useChat({
     transport: new DefaultChatTransport({
@@ -95,40 +114,6 @@ export function ToadAgentChat() {
   })
 
   const isLoading = status === "streaming" || status === "submitted"
-
-  // Check subscription status when wallet changes
-  useEffect(() => {
-    const checkSubscription = async () => {
-      console.log('[v0] checkSubscription called:', { userAddress, isConnected })
-      if (!userAddress || !isConnected) {
-        console.log('[v0] No wallet or not connected, skipping subscription check')
-        setHasSubscription(false)
-        setIsCheckingSubscription(false)
-        return
-      }
-
-      setIsCheckingSubscription(true)
-      try {
-        console.log('[v0] Fetching subscription status for:', userAddress)
-        const response = await fetch(`/api/agent/subscription-status?wallet=${userAddress}`)
-        console.log('[v0] Subscription status API response status:', response.status)
-        const data = await response.json()
-        console.log('[v0] Subscription status response:', { 
-          hasSubscription: data.hasSubscription,
-          error: data.error,
-          message: data.message 
-        })
-        setHasSubscription(data.hasSubscription)
-      } catch (error) {
-        console.error('[v0] Error checking subscription:', error)
-        setHasSubscription(false)
-      } finally {
-        setIsCheckingSubscription(false)
-      }
-    }
-
-    checkSubscription()
-  }, [userAddress, isConnected])
 
   // Auto-scroll to bottom when new messages arrive
   useEffect(() => {
@@ -147,16 +132,14 @@ export function ToadAgentChat() {
     console.log('[v0] handleSubmit called:', { 
       input: input.trim(), 
       isLoading, 
-      hasSubscription, 
       userAddress,
       wagmiAddress,
       directAddress 
     })
-    if (!input.trim() || isLoading || !hasSubscription || !userAddress) {
+    if (!input.trim() || isLoading || !userAddress) {
       console.log('[v0] handleSubmit blocked - missing:', {
         hasInput: !!input.trim(),
         notLoading: !isLoading,
-        hasSubscription,
         hasUserAddress: !!userAddress
       })
       return
@@ -308,7 +291,7 @@ export function ToadAgentChat() {
             </div>
             
             {/* Tabs */}
-            {hasSubscription && (
+            {isConnected && (
               <div className="flex gap-1 mt-3 bg-zinc-800/50 rounded-lg p-1">
                 <button
                   onClick={() => setActiveTab("chat")}
@@ -348,20 +331,17 @@ export function ToadAgentChat() {
           </div>
 
           {/* Content Area */}
-          {!isConnected || isCheckingSubscription ? (
-            <div className="flex items-center justify-center h-full">
-              <div className="text-center py-8">
-                <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-gradient-to-br from-emerald-500/20 to-green-600/20 flex items-center justify-center">
+          {!isConnected ? (
+            <div className="flex items-center justify-center h-full px-6">
+              <div className="flex flex-col items-center gap-3 text-center py-8">
+                <div className="w-16 h-16 rounded-full bg-gradient-to-br from-emerald-500/20 to-green-600/20 flex items-center justify-center">
                   <Bot className="w-8 h-8 text-emerald-500" />
                 </div>
-                <p className="text-zinc-400 text-sm mb-2">
-                  {isCheckingSubscription ? "Checking access..." : "Enter swamp to begin"}
+                <p className="text-zinc-300 text-sm">*ribbit* Enter the swamp to begin</p>
+                <p className="text-zinc-500 text-xs">
+                  Tap Reveal on the home page and this toad will find your pond.
                 </p>
               </div>
-            </div>
-          ) : !hasSubscription ? (
-            <div className="flex items-center justify-center h-full p-4">
-              <ToadAgentPaywall onPaymentComplete={() => setHasSubscription(true)} />
             </div>
           ) : activeTab === "trade" ? (
             <ToadAgentTrade walletAddress={userAddress || null} />
@@ -396,10 +376,10 @@ export function ToadAgentChat() {
                           key={suggestion}
                           type="button"
                           onClick={() => {
-                            if (isLoading || !hasSubscription || !userAddress) return
+                            if (isLoading || !userAddress) return
                             sendMessage({ text: suggestion }, { body: { walletAddress: userAddress } })
                           }}
-                          disabled={isLoading || !hasSubscription || !userAddress}
+                          disabled={isLoading || !userAddress}
                           className="rounded-full border border-zinc-700 bg-zinc-800/60 px-3 py-1.5 text-xs text-zinc-300 transition-colors hover:border-emerald-500/50 hover:text-emerald-400 disabled:cursor-not-allowed disabled:opacity-50"
                         >
                           {suggestion}

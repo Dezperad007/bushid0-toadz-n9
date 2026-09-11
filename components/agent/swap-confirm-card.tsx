@@ -3,6 +3,7 @@
 import { useState } from "react"
 import { ArrowDown, Loader2, ShieldAlert, TriangleAlert, ExternalLink, Check, Route } from "lucide-react"
 import { useFarcasterSDK } from "@/hooks/use-farcaster-sdk"
+import { isUserRejection, prepareSigner, sendSequential, type UnsignedTx } from "@/lib/wallet-tx"
 
 export type SwapConfirmData = {
   action: "swapConfirm"
@@ -38,23 +39,15 @@ export function SwapConfirmCard({ data }: { data: SwapConfirmData }) {
   const impactSevere = impact !== null && impact <= -10
   const impactWarn = impact !== null && impact <= -3 && !impactSevere
 
-  async function getProvider() {
-    if (sdk?.wallet?.getEthereumProvider) {
-      try {
-        return await sdk.wallet.getEthereumProvider()
-      } catch {
-        /* fall through to injected provider */
-      }
-    }
-    if (typeof window !== "undefined" && (window as any).ethereum) return (window as any).ethereum
-    return null
-  }
-
   async function handleConfirm() {
     setError(null)
     setPhase("building")
 
     try {
+      // Chain + account guards run BEFORE we build, so a wrong network or a
+      // different unlocked account can never sign this route.
+      const provider = await prepareSigner(sdk, data.wallet)
+
       // Fetch fresh calldata at confirm time so the route can't go stale.
       const res = await fetch("/api/swap/build", {
         method: "POST",
@@ -70,41 +63,11 @@ export function SwapConfirmCard({ data }: { data: SwapConfirmData }) {
       const build = await res.json()
       if (!res.ok || build.error) throw new Error(build.error || "Could not build the swap.")
 
-      const txs: Array<{ to: string; data: string; value?: string; gas?: string }> = build.txs ?? []
+      const txs: UnsignedTx[] = build.txs ?? []
       if (txs.length === 0) throw new Error("The router returned no transaction to sign.")
 
-      const provider = await getProvider()
-      if (!provider) throw new Error("No wallet provider found. Connect a wallet and try again.")
-
-      // The API returns decimal strings; eth_sendTransaction needs hex quantities.
-      const toHex = (v?: string) => {
-        if (!v || v === "0") return "0x0"
-        return v.startsWith("0x") ? v : `0x${BigInt(v).toString(16)}`
-      }
-
-      // `txs` is ordered: an optional ERC-20 approval, then the swap itself.
-      let hash = ""
-      for (let i = 0; i < txs.length; i++) {
-        const tx = txs[i]
-        const isApproval = build.needsApproval && i === 0
-        setPhase(isApproval ? "approving" : "signing")
-
-        hash = await provider.request({
-          method: "eth_sendTransaction",
-          params: [
-            {
-              from: data.wallet,
-              to: tx.to,
-              data: tx.data,
-              value: toHex(tx.value),
-              ...(tx.gas ? { gas: toHex(tx.gas) } : {}),
-            },
-          ],
-        })
-
-        // Give the approval a moment to land before the swap consumes it.
-        if (isApproval) await new Promise((r) => setTimeout(r, 2500))
-      }
+      // `txs` is ordered: an optional exact-amount ERC-20 approval, then the swap.
+      const hash = await sendSequential(provider, data.wallet, txs, (p) => setPhase(p))
 
       console.log("[v0] agent swap submitted:", hash)
       setTxHash(hash)
@@ -137,7 +100,7 @@ export function SwapConfirmCard({ data }: { data: SwapConfirmData }) {
     } catch (e: any) {
       const msg: string = e?.message ?? "Something went wrong."
       // User rejection is not an error worth shouting about.
-      if (/reject|denied|cancell?ed|user refused/i.test(msg) || e?.code === 4001) {
+      if (isUserRejection(e)) {
         setPhase("cancelled")
         return
       }

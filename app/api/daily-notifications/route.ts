@@ -1,6 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server"
 import { createClient } from "@supabase/supabase-js"
 import { sendBaseAppNotifications, sendBaseDashboardNotifications } from "@/lib/base-app-notifications"
+import { authorizeNotificationSender } from "@/lib/notification-auth"
 
 const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
 const NEYNAR_API_KEY = process.env.NEYNAR_API_KEY!
@@ -93,24 +94,8 @@ export async function GET(request: NextRequest) {
   console.log("[v0] NEYNAR_API_KEY present:", !!NEYNAR_API_KEY)
   
   try {
-    // Vercel Cron auth check - allow Vercel cron jobs to run
-    const authHeader = request.headers.get("authorization")
-    const cronSecret = process.env.CRON_SECRET
-    const isVercelCron = request.headers.get("x-vercel-cron") === "1"
-    
-    console.log("[v0] Auth check:", { 
-      hasAuthHeader: !!authHeader, 
-      hasCronSecret: !!cronSecret, 
-      isVercelCron 
-    })
-    
-    // Allow access if: Vercel cron header present OR valid auth header OR no CRON_SECRET configured
-    const isAuthorized = isVercelCron || !cronSecret || authHeader === `Bearer ${cronSecret}`
-    
-    if (!isAuthorized) {
-      console.log("[v0] Unauthorized access attempt")
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-    }
+    const denied = authorizeNotificationSender(request)
+    if (denied) return denied
 
     // Get all users who have played the game (both Farcaster FID and wallet users)
     // Neynar manages Farcaster token storage -- we notify FID-based users
