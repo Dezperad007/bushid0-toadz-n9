@@ -96,7 +96,9 @@ export function isInsideBaseApp(): boolean {
   if (typeof window === "undefined") return false
   const eth = (window as any).ethereum
   const ua = navigator.userAgent
-  return !!(eth?.isCoinbaseWallet || eth?.isCoinbaseBrowser || /CoinbaseWallet|Base App/i.test(ua))
+  // `isCoinbaseWallet` alone is NOT enough: the Coinbase Wallet desktop extension sets it
+  // too. Only the in-app browser sets `isCoinbaseBrowser` / a Coinbase user agent.
+  return !!(eth?.isCoinbaseBrowser || /CoinbaseWallet|Base App/i.test(ua))
 }
 
 export function isMobileBrowser(): boolean {
@@ -271,7 +273,9 @@ export async function requestAccountsWithPicker(provider: Eip1193Provider): Prom
   // UI, so the only way to offer a different account is to drop the session first.
   if (provider === coinbaseSdkProvider) {
     if (typeof provider.disconnect === "function") await provider.disconnect().catch(() => {})
-    return uniqueAddresses([await provider.request({ method: "eth_requestAccounts" })])
+    const accounts = await provider.request({ method: "eth_requestAccounts" })
+    console.log("[v0] requestAccountsWithPicker (coinbase sdk)", { accounts })
+    return uniqueAddresses([accounts])
   }
 
   let permitted: unknown = null
@@ -286,6 +290,13 @@ export async function requestAccountsWithPicker(provider: Eip1193Provider): Prom
 
   const requested = await provider.request({ method: "eth_requestAccounts" })
   const current = await provider.request({ method: "eth_accounts" }).catch(() => [])
+  console.log("[v0] requestAccountsWithPicker", {
+    isCoinbaseExt: !!provider.isCoinbaseWallet,
+    isMetaMask: !!provider.isMetaMask,
+    permitted,
+    requested,
+    current,
+  })
   return uniqueAddresses([requested, permitted, current])
 }
 

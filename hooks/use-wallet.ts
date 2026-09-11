@@ -300,6 +300,7 @@ export function useWallet(sdk: SDK | null, isFarcasterEnv = false) {
         if (chainId !== BASE_CHAIN_ID) setTimeout(() => switchProviderToBase(provider), 1000)
       }
       const handleAccountsChanged = (accounts: string[]) => {
+        console.log("[v0] accountsChanged", accounts)
         if (!accounts?.length) {
           writeActiveWallet(null)
           setState((prev) => ({ ...prev, address: null, isConnected: false, chainId: null, walletType: null, walletName: null }))
@@ -311,6 +312,11 @@ export function useWallet(sdk: SDK | null, isFarcasterEnv = false) {
       }
       const handleDisconnect = () => handleAccountsChanged([])
 
+      console.log("[v0] wallet listeners attached", {
+        isCoinbaseExt: !!provider.isCoinbaseWallet,
+        isMetaMask: !!provider.isMetaMask,
+        inIframe: window.self !== window.top,
+      })
       provider.on("chainChanged", handleChainChanged)
       provider.on("accountsChanged", handleAccountsChanged)
       provider.on("disconnect", handleDisconnect)
@@ -352,6 +358,16 @@ export function useWallet(sdk: SDK | null, isFarcasterEnv = false) {
       } else {
         accounts = await provider.request({ method: "eth_requestAccounts" })
       }
+      console.log("[v0] connectWith", {
+        method,
+        rdns,
+        walletName,
+        picker,
+        chosen,
+        inIframe: typeof window !== "undefined" && window.self !== window.top,
+        accounts,
+        current: stateRef.current.address,
+      })
       if (!accounts?.length) throw new Error("No account was authorized.")
 
       let address: string
