@@ -91,7 +91,13 @@ function VaultContent() {
                 <ArrowLeft className="h-4 w-4" aria-hidden="true" />
                 Home
               </a>
-              <span className="text-[10px] uppercase tracking-[0.25em] text-[#7B61FF]">Base · Vault</span>
+              <span className="text-[10px] uppercase tracking-[0.25em] text-[#7B61FF]">
+                Base ·{" "}
+                <span lang="ja" className="text-xs tracking-[0.15em] [font-family:var(--font-kanji),serif]">
+                  金庫
+                </span>
+                <span className="sr-only"> (Vault)</span>
+              </span>
             </div>
 
             <div className="flex flex-col items-center gap-3 rounded-lg border border-[#7B61FF]/40 bg-[#001F3F] px-5 py-6 text-center">
