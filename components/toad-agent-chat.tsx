@@ -22,7 +22,6 @@ export function ToadAgentChat() {
   const [isExpanded, setIsExpanded] = useState(false)
   const [activeTab, setActiveTab] = useState<TabType>("chat")
   const [input, setInput] = useState("")
-  const [connectError, setConnectError] = useState<string | null>(null)
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const { address: wagmiAddress } = useAccount()
@@ -90,15 +89,6 @@ export function ToadAgentChat() {
       clearTimeout(timer)
     }
   }, [sdk, wagmiAddress, appWallet.address, isFarcasterEnvironment])
-
-  const handleConnect = async () => {
-    setConnectError(null)
-    try {
-      await appWallet.connectWallet()
-    } catch (error) {
-      setConnectError(error instanceof Error ? error.message : "Could not connect wallet")
-    }
-  }
 
   const { messages, sendMessage, status } = useChat({
     transport: new DefaultChatTransport({
@@ -340,17 +330,8 @@ export function ToadAgentChat() {
                 </div>
                 <p className="text-zinc-300 text-sm">*ribbit* Enter the swamp to begin</p>
                 <p className="text-zinc-500 text-xs">
-                  Connect your wallet so this toad can read your pond.
+                  Tap Reveal on the home page and this toad will find your pond.
                 </p>
-                <Button
-                  type="button"
-                  onClick={handleConnect}
-                  disabled={appWallet.isLoading}
-                  className="mt-1 rounded-xl bg-emerald-600 px-5 text-white hover:bg-emerald-500 disabled:opacity-50"
-                >
-                  {appWallet.isLoading ? "Connecting..." : "Connect wallet"}
-                </Button>
-                {connectError && <p className="text-xs text-red-400">{connectError}</p>}
               </div>
             </div>
           ) : activeTab === "trade" ? (

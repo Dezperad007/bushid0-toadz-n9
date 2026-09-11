@@ -16,6 +16,21 @@ export interface WalletState {
 }
 
 const WALLET_STORAGE_KEY = "toby_wallet_state"
+// Fired whenever any useWallet instance persists or clears the wallet so every other
+// instance on the page (e.g. the layout-level agent) picks up the change immediately.
+const WALLET_SYNC_EVENT = "toby-wallet-sync"
+
+const readStoredWallet = (): Pick<WalletState, "address" | "chainId" | "walletType"> | null => {
+  try {
+    const stored = localStorage.getItem(WALLET_STORAGE_KEY)
+    if (!stored) return null
+    const parsed = JSON.parse(stored)
+    if (!parsed?.address) return null
+    return { address: parsed.address, chainId: parsed.chainId || null, walletType: parsed.walletType || null }
+  } catch {
+    return null
+  }
+}
 
 const DEFAULT_STATE: WalletState = {
   address: null,
@@ -60,6 +75,33 @@ export function useWallet(sdk: SDK | null, isFarcasterEnv = false) {
     // Mark hydrated even if no stored wallet
     setState(prev => ({ ...prev, isHydrated: true }))
   }, [isHydrated])
+
+  // Keep every useWallet instance in lockstep: when another instance (or another tab)
+  // saves or clears the wallet, mirror it here.
+  useEffect(() => {
+    const syncFromStorage = () => {
+      const stored = readStoredWallet()
+      setState((prev) => {
+        if (stored) {
+          if (prev.address === stored.address && prev.isConnected) return prev
+          return { ...prev, ...stored, isConnected: true, isHydrated: true }
+        }
+        if (!prev.isConnected) return prev
+        return { ...prev, address: null, isConnected: false, chainId: null, walletType: null }
+      })
+    }
+
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === null || event.key === WALLET_STORAGE_KEY) syncFromStorage()
+    }
+
+    window.addEventListener(WALLET_SYNC_EVENT, syncFromStorage)
+    window.addEventListener("storage", onStorage)
+    return () => {
+      window.removeEventListener(WALLET_SYNC_EVENT, syncFromStorage)
+      window.removeEventListener("storage", onStorage)
+    }
+  }, [])
 
   const switchToBase = useCallback(async (): Promise<boolean> => {
     try {
@@ -265,20 +307,27 @@ export function useWallet(sdk: SDK | null, isFarcasterEnv = false) {
     }
   }, [sdk, switchToBase, isFarcasterEnv, isHydrated, state.address])
 
-  // Persist wallet state to localStorage
+  // Persist wallet state to localStorage and notify sibling instances.
+  // Wait for hydration so a freshly-mounted instance's empty default state
+  // can't wipe a wallet another instance already saved.
   useEffect(() => {
-    if (typeof window === "undefined") return
-    
+    if (typeof window === "undefined" || !state.isHydrated) return
+
+    const existing = readStoredWallet()
+
     if (state.address && state.isConnected) {
+      if (existing?.address === state.address && existing.chainId === state.chainId && existing.walletType === state.walletType) return
       localStorage.setItem(WALLET_STORAGE_KEY, JSON.stringify({
         address: state.address,
         chainId: state.chainId,
         walletType: state.walletType,
       }))
-    } else if (!state.isConnected) {
+      window.dispatchEvent(new Event(WALLET_SYNC_EVENT))
+    } else if (!state.isConnected && existing) {
       localStorage.removeItem(WALLET_STORAGE_KEY)
+      window.dispatchEvent(new Event(WALLET_SYNC_EVENT))
     }
-  }, [state.address, state.isConnected, state.chainId, state.walletType])
+  }, [state.address, state.isConnected, state.chainId, state.walletType, state.isHydrated])
 
   // Monitor chain changes
   useEffect(() => {
@@ -479,6 +528,7 @@ export function useWallet(sdk: SDK | null, isFarcasterEnv = false) {
     // Clear persisted state
     if (typeof window !== "undefined") {
       localStorage.removeItem(WALLET_STORAGE_KEY)
+      window.dispatchEvent(new Event(WALLET_SYNC_EVENT))
     }
     
     setState({
