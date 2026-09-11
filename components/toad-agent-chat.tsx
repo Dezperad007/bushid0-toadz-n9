@@ -38,15 +38,24 @@ export function ToadAgentChat() {
     if (isHexAddress(fromUrl)) setParamAddress(fromUrl)
   }, [])
 
-  const userAddress = wagmiAddress || appWallet.address || directAddress || paramAddress || null
+  // The app's wallet is authoritative. When the user explicitly disconnected, don't
+  // resurrect an address from wagmi, the provider, or the URL — that would make
+  // "Disconnect" a no-op in the agent.
+  const userAddress = appWallet.userDisconnected
+    ? null
+    : appWallet.address || wagmiAddress || directAddress || paramAddress || null
   const isConnected = !!userAddress
+
+  useEffect(() => {
+    if (appWallet.userDisconnected) setDirectAddress(null)
+  }, [appWallet.userDisconnected])
   
   // Last-resort: ask an injected/Farcaster provider directly (no prompt)
   useEffect(() => {
     let mounted = true
     
     const getDirectWalletInfo = async () => {
-      if (wagmiAddress || appWallet.address) return
+      if (wagmiAddress || appWallet.address || appWallet.userDisconnected) return
 
       try {
         // In Farcaster environment, use SDK's getEthereumProvider (doesn't prompt in Farcaster)
@@ -88,7 +97,7 @@ export function ToadAgentChat() {
       mounted = false
       clearTimeout(timer)
     }
-  }, [sdk, wagmiAddress, appWallet.address, isFarcasterEnvironment])
+  }, [sdk, wagmiAddress, appWallet.address, appWallet.userDisconnected, isFarcasterEnvironment])
 
   const { messages, sendMessage, status } = useChat({
     transport: new DefaultChatTransport({

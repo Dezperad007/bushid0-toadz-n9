@@ -22,20 +22,16 @@ export type UnsignedTx = { to: string; data: string; value?: string; gas?: strin
 
 type MiniAppSdk = { wallet?: { getEthereumProvider?: () => Promise<any> } } | null | undefined
 
-/** Prefer the mini-app provider (Farcaster / Base App), then an injected wallet. */
+/**
+ * The provider for the wallet the user actually connected (Farcaster, Coinbase Smart
+ * Wallet, Base App, or a specific EIP-6963 browser wallet). Signing with any other
+ * provider would let a different extension answer for the address the UI is showing.
+ */
 export async function getSigningProvider(sdk: MiniAppSdk): Promise<Eip1193Provider | null> {
-  if (sdk?.wallet?.getEthereumProvider) {
-    try {
-      const p = await sdk.wallet.getEthereumProvider()
-      if (p?.request) return p
-    } catch {
-      /* fall through to injected */
-    }
-  }
-  if (typeof window !== "undefined" && (window as any).ethereum?.request) {
-    return (window as any).ethereum
-  }
-  return null
+  if (typeof window === "undefined") return null
+  const { getActiveProvider } = await import("./wallet-providers")
+  const p = await getActiveProvider(sdk)
+  return p?.request ? p : null
 }
 
 /** True when a provider that can sign is reachable (does not prompt). */

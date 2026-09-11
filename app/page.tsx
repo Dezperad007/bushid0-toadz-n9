@@ -8,6 +8,9 @@ import { MobileOptimizedWrapper } from "@/components/mobile-optimized-wrapper"
 import { useFarcasterSDK } from "@/hooks/use-farcaster-sdk"
 import { useQuickAuth } from "@/hooks/use-quick-auth"
 import { useWallet } from "@/hooks/use-wallet"
+import { WalletPicker } from "@/components/wallet/wallet-picker"
+import { readActiveWallet, type WalletOption } from "@/lib/wallet-providers"
+import { getSigningProvider } from "@/lib/wallet-tx"
 import { useWagmiClaim } from "@/hooks/use-wagmi-claim"
 import { useServerTokenBalance } from "@/hooks/use-server-token-balance"
 import { useCoinbaseBalances } from "@/hooks/use-coinbase-balances"
@@ -253,6 +256,7 @@ export default function ToadTracker() {
     makeAuthenticatedRequest,
   } = useQuickAuth(sdk)
   const wallet = useWallet(sdk, isFarcasterEnvironment)
+  const [showWalletPicker, setShowWalletPicker] = useState(false)
   // Base App uses the standard wagmi/viem stack for transactions (not the Farcaster SDK)
   const { sendClaimFeeViaWagmi } = useWagmiClaim()
 
@@ -707,15 +711,20 @@ export default function ToadTracker() {
     [sdk, isSDKReady, capabilities, isMobileEnvironment],
   )
 
-  // Enhanced connect wallet - always prioritize Coinbase wallet
-  const handleConnectWallet = useCallback(async () => {
+  // Connect (or switch to) a wallet, then load everything that depends on the address.
+  // With no `chosen` option we let the hook pick the natural wallet for the environment;
+  // the picker dialog passes a specific option so the user can choose on the web.
+  const handleConnectWallet = useCallback(async (chosen?: WalletOption, switching = false) => {
     try {
       await triggerHaptic("light")
-      setStatus("Connecting to Coinbase Wallet...")
+      setStatus(chosen ? `Connecting to ${chosen.name}...` : "Connecting wallet...")
 
-      const result = await wallet.connectWallet()
+      const result = chosen
+        ? await wallet.connectWallet({ method: chosen.method, rdns: chosen.rdns, picker: switching })
+        : await wallet.connectWallet()
       if (result) {
-        const walletName = result.walletType === "coinbase" ? "Coinbase Wallet" : "Farcaster Wallet"
+        setShowWalletPicker(false)
+        const walletName = result.walletName
         setStatus(`${walletName} connected: ${result.address.slice(0, 6)}...${result.address.slice(-4)}`)
 
         if (result.chainId !== 8453) {
@@ -806,9 +815,29 @@ export default function ToadTracker() {
       }
     } catch (error) {
       console.error("Wallet connection error:", error)
-      setStatus("Failed to connect wallet. Please install Coinbase Wallet.")
+      setStatus(error instanceof Error ? error.message : "Failed to connect wallet.")
+      throw error
     }
   }, [triggerHaptic, wallet, serverBalances, coinbaseBalances, fetchHolderCounts, balanceSource, fetchUserPoints])
+
+  // Web browsers get a choice of wallets; mini-app hosts (Farcaster, Base App) already
+  // know which wallet the user has, so connect straight away.
+  const handleEnterSwamp = useCallback(() => {
+    const hasChoice = wallet.walletOptions.length > 1
+    if (!isFarcasterEnvironment && !isCoinbaseEnvironment && hasChoice) {
+      setShowWalletPicker(true)
+      return
+    }
+    handleConnectWallet().catch(() => {})
+  }, [wallet.walletOptions.length, isFarcasterEnvironment, isCoinbaseEnvironment, handleConnectWallet])
+
+  const handleDisconnectWallet = useCallback(async () => {
+    await triggerHaptic("light")
+    await wallet.disconnectWallet()
+    setPointsRevealed(false)
+    setUserPoints(null)
+    setStatus("Wallet disconnected")
+  }, [wallet, triggerHaptic])
 
   // EDIT PROFILE HANDLERS
   const handleSaveProfile = useCallback(async () => {
@@ -1619,14 +1648,15 @@ Seek the mystical tracker: ${baseUrl}`
           }
           // Uses wallet_sendCalls (EIP-5792) so smart wallets return a REAL tx hash.
           feeTxHash = await sendFeeViaProvider(farcasterProvider, farcasterFrom)
-        } else if (window.ethereum) {
-          // Standard browser wallet (handles both EOAs and smart wallets).
-          const accounts = await window.ethereum.request({ method: "eth_requestAccounts" }) as string[]
-          const fromAddr = accounts[0]
-          console.log("[v0] branch=window.ethereum from:", fromAddr)
-          feeTxHash = await sendFeeViaProvider(window.ethereum, fromAddr)
         } else {
-          throw new Error("No wallet provider available")
+          // Web: sign with the wallet the user connected (Coinbase Smart Wallet popup,
+          // a specific EIP-6963 extension, ...) rather than whatever owns window.ethereum.
+          const webProvider = await getSigningProvider(sdk)
+          if (!webProvider) throw new Error("No wallet provider available")
+          const accounts = (await webProvider.request({ method: "eth_requestAccounts" })) as string[]
+          const fromAddr = accounts[0]
+          console.log("[v0] branch=active-wallet from:", fromAddr)
+          feeTxHash = await sendFeeViaProvider(webProvider as any, fromAddr)
         }
 
         console.log("[v0] Fee tx hash:", feeTxHash)
@@ -2095,9 +2125,8 @@ Seek the mystical tracker: ${baseUrl}`
 
               {!wallet.isConnected ? (
                 <div className="space-y-2">
-                  {/* Single Connect Button - auto-detects available wallet */}
                   <Button
-                    onClick={handleConnectWallet}
+                    onClick={handleEnterSwamp}
                     disabled={wallet.isLoading}
                     className="w-full bg-blue-600 hover:bg-blue-700 text-xs py-2"
                   >
@@ -2120,14 +2149,43 @@ Seek the mystical tracker: ${baseUrl}`
                     </span>
                   </div>
                   <div className="flex justify-between">
-                        <span>Wallet Type:</span>
-                        {wallet.walletType === "farcaster" ? (
-                          <span className="text-purple-400 font-medium">Farcaster</span>
-                        ) : wallet.walletType === "coinbase" ? (
-                          <span className="text-blue-400 font-medium">Base App</span>
-                        ) : (
-                          <span className="text-gray-400">Unknown</span>
-                        )}
+                    <span>Wallet:</span>
+                    <span
+                      className={
+                        wallet.walletType === "farcaster"
+                          ? "text-purple-400 font-medium"
+                          : wallet.walletType === "coinbase"
+                            ? "text-blue-400 font-medium"
+                            : "text-gray-200 font-medium"
+                      }
+                    >
+                      {wallet.walletName ??
+                        (wallet.walletType === "farcaster"
+                          ? "Farcaster"
+                          : wallet.walletType === "coinbase"
+                            ? "Coinbase Wallet"
+                            : "Browser wallet")}
+                    </span>
+                  </div>
+                  <div className="flex gap-2 pt-1">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setShowWalletPicker(true)}
+                      disabled={wallet.isLoading}
+                      className="flex-1 border-gray-600 bg-transparent text-xs text-gray-200 hover:bg-gray-800 hover:text-white"
+                    >
+                      Switch wallet
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={handleDisconnectWallet}
+                      disabled={wallet.isLoading}
+                      className="flex-1 border-red-900/60 bg-transparent text-xs text-red-300 hover:bg-red-950/40 hover:text-red-200"
+                    >
+                      Disconnect
+                    </Button>
                   </div>
                   {isOnBase && currentBalances.userAddress && (
                     <>
@@ -2658,8 +2716,17 @@ Seek the mystical tracker: ${baseUrl}`
               </div>
             )}
 
-  {/* Edit Profile Modal */}
-  {showEditProfile && (
+      <WalletPicker
+        open={showWalletPicker}
+        onOpenChange={setShowWalletPicker}
+        options={wallet.walletOptions}
+        current={wallet.isConnected ? readActiveWallet() : null}
+        title={wallet.isConnected ? "Switch wallet" : "Enter the Swamp"}
+        onSelect={(option) => handleConnectWallet(option, wallet.isConnected)}
+      />
+
+      {/* Edit Profile Modal */}
+      {showEditProfile && (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
       <div className="bg-gray-900 border border-gray-600 rounded-xl p-6 w-full max-w-sm">
         <h2 className="text-lg font-bold text-white mb-2">Edit Your Profile</h2>
