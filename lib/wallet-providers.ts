@@ -273,9 +273,7 @@ export async function requestAccountsWithPicker(provider: Eip1193Provider): Prom
   // UI, so the only way to offer a different account is to drop the session first.
   if (provider === coinbaseSdkProvider) {
     if (typeof provider.disconnect === "function") await provider.disconnect().catch(() => {})
-    const accounts = await provider.request({ method: "eth_requestAccounts" })
-    console.log("[v0] requestAccountsWithPicker (coinbase sdk)", { accounts })
-    return uniqueAddresses([accounts])
+    return uniqueAddresses([await provider.request({ method: "eth_requestAccounts" })])
   }
 
   let permitted: unknown = null
@@ -290,13 +288,6 @@ export async function requestAccountsWithPicker(provider: Eip1193Provider): Prom
 
   const requested = await provider.request({ method: "eth_requestAccounts" })
   const current = await provider.request({ method: "eth_accounts" }).catch(() => [])
-  console.log("[v0] requestAccountsWithPicker", {
-    isCoinbaseExt: !!provider.isCoinbaseWallet,
-    isMetaMask: !!provider.isMetaMask,
-    permitted,
-    requested,
-    current,
-  })
   return uniqueAddresses([requested, permitted, current])
 }
 

@@ -17,7 +17,14 @@ import {
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { useFarcasterSDK } from "@/hooks/use-farcaster-sdk"
-import { hasSigningProvider, isUserRejection, prepareSigner, sendSequential, waitForSwap } from "@/lib/wallet-tx"
+import {
+  fetchFreshWalletTokens,
+  hasSigningProvider,
+  isUserRejection,
+  prepareSigner,
+  sendSequential,
+  waitForSwap,
+} from "@/lib/wallet-tx"
 import type { WalletToken } from "@/app/api/wallet/tokens/route"
 
 const fetcher = (url: string) => fetch(url).then((r) => r.json())
@@ -209,7 +216,8 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
           setStatus((s) => ({ ...s, [key]: { kind: phase } })),
         )
         setStatus((s) => ({ ...s, [key]: { kind: "pending", hash } }))
-        const outcome = await waitForSwap(hash, { intervalMs: 500, maxPolls: 30 })
+        // "timeout" = still propagating; only a real 0x0 receipt counts as a revert.
+        const outcome = await waitForSwap(hash, { intervalMs: 750, maxPolls: 40 })
         setStatus((s) => ({
           ...s,
           [key]:
@@ -229,7 +237,17 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
     }
 
     setStep("summary")
-    setTimeout(() => mutate(), 4000)
+    rescanWallet()
+  }
+
+  // Chain-verified rescan so swept tokens leave the list immediately, with a
+  // second pass once the indexer has priced whatever was bought.
+  const rescanWallet = () => {
+    if (!walletAddress) return
+    const pull = () =>
+      mutate(fetchFreshWalletTokens<{ tokens?: WalletToken[]; error?: string }>(walletAddress), { revalidate: false })
+    pull()
+    setTimeout(pull, 12_000)
   }
 
   if (!walletAddress) {
@@ -272,7 +290,7 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
           </p>
         </div>
         <button
-          onClick={() => mutate()}
+          onClick={rescanWallet}
           className="rounded p-1 text-zinc-500 hover:text-emerald-400"
           aria-label="Rescan wallet"
           disabled={step === "sweeping"}
@@ -507,7 +525,7 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
               <Button
                 onClick={() => {
                   reset()
-                  mutate()
+                  rescanWallet()
                 }}
                 className="w-full rounded-lg bg-zinc-800 py-2.5 text-xs font-medium text-white hover:bg-zinc-700"
               >
