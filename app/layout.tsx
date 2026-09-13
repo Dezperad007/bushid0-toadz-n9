@@ -13,7 +13,7 @@ const raleway = Raleway({ subsets: ["latin"], variable: "--font-raleway" })
 const cinzel = Cinzel({ subsets: ["latin"], variable: "--font-cinzel" })
 
 const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || "https://toadtracker.vercel.app"
-const logoUrl = `${baseUrl}/bushido-toad-tracker-logo.png`
+const logoUrl = `${baseUrl}/bushido-toad-tracker-logo.png?v=2`
 
 export const metadata: Metadata = {
   title: "Be BUSHIDO , Be Rewarded - Ancient Toad Wisdom",
@@ -32,11 +32,11 @@ export const metadata: Metadata = {
       { url: '/icon-144.png', sizes: '144x144', type: 'image/png' },
       { url: '/icon-192.png', sizes: '192x192', type: 'image/png' },
       { url: '/icon-512.png', sizes: '512x512', type: 'image/png' },
-      { url: '/bushido-toad-tracker-logo.png', sizes: '1024x1024', type: 'image/png' },
+      { url: '/bushido-toad-tracker-logo.png?v=2', sizes: '1024x1024', type: 'image/png' },
     ],
     apple: [
       { url: '/apple-touch-icon.png', sizes: '180x180', type: 'image/png' },
-      { url: '/bushido-toad-tracker-logo.png', sizes: '1024x1024', type: 'image/png' },
+      { url: '/bushido-toad-tracker-logo.png?v=2', sizes: '1024x1024', type: 'image/png' },
     ],
     shortcut: '/favicon.ico',
     other: [
@@ -106,7 +106,7 @@ export const metadata: Metadata = {
           type: "launch_miniapp",
           name: "Bushido Toad Tracker",
           url: baseUrl,
-          splashImageUrl: `${baseUrl}/api/app-icon`,
+          splashImageUrl: `${baseUrl}/api/app-icon?v=2`,
           splashBackgroundColor: "#001F3F",
         },
       },
@@ -121,7 +121,7 @@ export const metadata: Metadata = {
           type: "launch_frame",
           name: "Bushido Toad Tracker",
           url: baseUrl,
-          splashImageUrl: `${baseUrl}/api/app-icon`,
+          splashImageUrl: `${baseUrl}/api/app-icon?v=2`,
           splashBackgroundColor: "#001F3F",
         },
       },
@@ -134,7 +134,7 @@ export const metadata: Metadata = {
       type: "launch_frame",
       name: "Bushido Toad Tracker",
       url: baseUrl,
-      splashImageUrl: `${baseUrl}/api/app-icon`,
+      splashImageUrl: `${baseUrl}/api/app-icon?v=2`,
       splashBackgroundColor: "#001F3F",
     }),
 
@@ -160,9 +160,9 @@ export default function RootLayout({
         <link rel="icon" href="/icon-144.png" type="image/png" sizes="144x144" />
         <link rel="icon" href="/icon-192.png" type="image/png" sizes="192x192" />
         <link rel="icon" href="/icon-512.png" type="image/png" sizes="512x512" />
-        <link rel="icon" href="/bushido-toad-tracker-logo.png" type="image/png" sizes="1024x1024" />
+        <link rel="icon" href="/bushido-toad-tracker-logo.png?v=2" type="image/png" sizes="1024x1024" />
         <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180" />
-        <link rel="apple-touch-icon" href="/bushido-toad-tracker-logo.png" sizes="1024x1024" />
+        <link rel="apple-touch-icon" href="/bushido-toad-tracker-logo.png?v=2" sizes="1024x1024" />
         <link rel="apple-touch-startup-image" href="/splash-icon.png" />
 
         <link rel="shortcut icon" href="/favicon.ico" />
