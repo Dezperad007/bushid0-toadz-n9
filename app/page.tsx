@@ -234,6 +234,7 @@ export default function ToadTracker() {
   const [hasPromptedNotifications, setHasPromptedNotifications] = useState(false) // Only prompt once per session
   const [weeklyCountdown, setWeeklyCountdown] = useState("") // Live countdown display
   const [showNotificationShare, setShowNotificationShare] = useState(false) // Notification share modal
+  const [notificationShareSeed, setNotificationShareSeed] = useState<number | null>(null)
   // const [nextClaimTime, setNextClaimTime] = useState<string | null>(null)
   const FETCH_COOLDOWN = 30000 // 30 seconds between automatic fetches
 
@@ -291,15 +292,18 @@ export default function ToadTracker() {
     const urlParams = new URLSearchParams(window.location.search)
     const notifParam = urlParams.get("notif")
     const shareParam = urlParams.get("share")
+    const messageParam = Number(urlParams.get("m"))
     
     if (notifParam === "daily" && shareParam === "1") {
-      // Show the notification share modal
+      // Show the notification share modal, seeded with the message they tapped
+      setNotificationShareSeed(Number.isInteger(messageParam) ? messageParam : null)
       setShowNotificationShare(true)
       
       // Clean up URL params without triggering navigation
       const url = new URL(window.location.href)
       url.searchParams.delete("notif")
       url.searchParams.delete("share")
+      url.searchParams.delete("m")
       window.history.replaceState({}, "", url.toString())
     }
   }, [])
@@ -2602,7 +2606,7 @@ Seek the mystical tracker: ${baseUrl}`
                         onClick={(e) => {
                           e.preventDefault()
                           e.stopPropagation()
-                          handleExternalLink("https://shop.slice.so/store/2223")
+                          handleExternalLink("https://slice.so/store/2223?ref=0xAF3Ef1251132c81decA221561B8E07C78Fe4A146")
                           setTimeout(() => setShowMerchDropdown(false), 100)
                         }}
                         className="w-full text-left px-4 py-3 text-white hover:bg-gray-700 transition-colors text-sm flex items-center gap-2"
@@ -2896,10 +2900,11 @@ Seek the mystical tracker: ${baseUrl}`
         <XHandleLink />
         
         {/* Notification Share Modal */}
-        <NotificationShareModal 
-          isOpen={showNotificationShare} 
-          onClose={() => setShowNotificationShare(false)} 
-        />
+<NotificationShareModal
+  isOpen={showNotificationShare}
+  onClose={() => setShowNotificationShare(false)}
+  seed={notificationShareSeed}
+  />
       </SafeAreaWrapper>
     </MobileOptimizedWrapper>
   )
