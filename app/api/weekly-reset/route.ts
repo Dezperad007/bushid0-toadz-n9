@@ -5,7 +5,7 @@ import { supabaseServiceRole } from "@/lib/supabase-server"
 // Schedule: "0 4 * * 0" in vercel.json
 export async function GET(request: NextRequest) {
   // Check if this is a legitimate cron request
-  const isVercelCron = request.headers.get("x-vercel-cron") === "1"
+  const isVercelCron = Boolean(request.headers.get("x-vercel-cron-schedule"))
   console.log(`[v0] Request source: ${isVercelCron ? "Vercel Cron" : "Manual/External"}`)
   try {
     const startTime = new Date().toISOString()

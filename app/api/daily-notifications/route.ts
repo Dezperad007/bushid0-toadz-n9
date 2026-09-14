@@ -2,7 +2,7 @@ import { type NextRequest, NextResponse } from "next/server"
 import { createHash } from "crypto"
 import { createClient } from "@supabase/supabase-js"
 import { sendBaseAppNotifications, sendBaseDashboardNotifications } from "@/lib/base-app-notifications"
-import { authorizeNotificationSender } from "@/lib/notification-auth"
+import { authorizeNotificationSender, isVercelCronRequest } from "@/lib/notification-auth"
 import { pickDailyMessage, DAILY_MESSAGES } from "@/lib/toby-lore"
 import { appendRun, hasRunToday, utcDayKey, type NotificationRun } from "@/lib/notification-run-log"
 
@@ -85,7 +85,7 @@ export async function GET(request: NextRequest) {
   if (denied) return denied
 
   const url = new URL(request.url)
-  const isCron = request.headers.get("x-vercel-cron") === "1"
+  const isCron = isVercelCronRequest(request)
   const force = url.searchParams.get("force") === "1"
   const previewOnly = url.searchParams.get("preview") === "1"
   const now = new Date()
