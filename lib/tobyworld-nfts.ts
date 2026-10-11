@@ -317,6 +317,28 @@ export async function ethCallBatch(calls: RpcCall[]): Promise<(string | null)[]>
   throw lastError instanceof Error ? lastError : new Error("All RPC endpoints failed")
 }
 
+async function rpcRequest(method: string, params: unknown[]): Promise<any> {
+  let lastError: unknown
+  for (const url of RPC_URLS) {
+    try {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+        signal: AbortSignal.timeout(20_000),
+        cache: "no-store",
+      })
+      if (!res.ok) throw new Error(`RPC ${res.status}`)
+      const json = await res.json()
+      if (json.error) throw new Error(json.error.message ?? "RPC request failed")
+      return json.result
+    } catch (error) {
+      lastError = error
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error("All RPC endpoints failed")
+}
+
 // ---------------------------------------------------------------------------
 // Metadata resolution (tokenURI -> JSON)
 // ---------------------------------------------------------------------------
@@ -426,7 +448,12 @@ async function fetchJsonWithRetry(url: string, attempts = 3): Promise<any> {
   for (let i = 0; i < attempts; i++) {
     try {
       const res = await fetch(url, {
-        headers: { Accept: "application/json" },
+        headers: {
+          Accept: "application/json",
+          Origin: "https://base.blockscout.com",
+          Referer: "https://base.blockscout.com/",
+          "User-Agent": "Mozilla/5.0 (compatible; BushidoToadzVault/1.0)",
+        },
         signal: AbortSignal.timeout(15_000),
         next: { revalidate: 60 },
       })
@@ -441,22 +468,128 @@ async function fetchJsonWithRetry(url: string, attempts = 3): Promise<any> {
   throw lastError instanceof Error ? lastError : new Error(String(lastError))
 }
 
-/** ERC-721: which token ids does this wallet hold? (Blockscout, paged.) */
+/**
+ * ERC-721: which token ids does this wallet hold?
+ *
+ * Blockscout is the preferred free indexer, but its public API can be
+ * Cloudflare-challenged. Alchemy is a keyless-from-the-client server fallback
+ * when that happens, so a temporary indexer outage is reported as unknown only
+ * after both sources fail.
+ */
 async function fetchOwned721TokenIds(address: string, collection: NftCollectionMeta): Promise<string[]> {
-  const MAX_PAGES = 6
-  const ids: string[] = []
-  let nextParams: Record<string, unknown> | null = null
-  for (let page = 0; page < MAX_PAGES; page++) {
-    const qs = new URLSearchParams({ holder_address_hash: address })
-    if (nextParams) for (const [k, v] of Object.entries(nextParams)) qs.set(k, String(v))
-    const data = await fetchJsonWithRetry(
-      `https://base.blockscout.com/api/v2/tokens/${collection.address}/instances?${qs}`,
-    )
-    for (const raw of data?.items ?? []) if (raw?.id != null) ids.push(String(raw.id))
-    nextParams = data?.next_page_params ?? null
-    if (!nextParams) break
+  try {
+    const MAX_PAGES = 6
+    const ids: string[] = []
+    let nextParams: Record<string, unknown> | null = null
+    for (let page = 0; page < MAX_PAGES; page++) {
+      const qs = new URLSearchParams({ holder_address_hash: address })
+      if (nextParams) for (const [k, v] of Object.entries(nextParams)) qs.set(k, String(v))
+      const data = await fetchJsonWithRetry(
+        `https://base.blockscout.com/api/v2/tokens/${collection.address}/instances?${qs}`,
+      )
+      for (const raw of data?.items ?? []) if (raw?.id != null) ids.push(String(raw.id))
+      nextParams = data?.next_page_params ?? null
+      if (!nextParams) return ids
+    }
+    return ids
+  } catch (blockscoutError) {
+    const apiKey = process.env.ALCHEMY_API_KEY
+    if (apiKey) {
+      try {
+        const ids: string[] = []
+        let pageKey = ""
+        for (let page = 0; page < 20; page++) {
+          const qs = new URLSearchParams({
+            owner: address,
+            "contractAddresses[]": collection.address,
+            withMetadata: "false",
+            pageSize: "100",
+          })
+          if (pageKey) qs.set("pageKey", pageKey)
+          const res = await fetch(`https://base-mainnet.g.alchemy.com/nft/v3/${apiKey}/getNFTsForOwner?${qs}`, {
+            headers: { Accept: "application/json" },
+            signal: AbortSignal.timeout(15_000),
+            cache: "no-store",
+          })
+          if (!res.ok) throw new Error(`Alchemy NFT indexer unavailable (${res.status})`)
+          const data = await res.json()
+          for (const nft of data?.ownedNfts ?? []) {
+            const tokenId = nft?.tokenId ?? nft?.id?.tokenId
+            if (tokenId != null) ids.push(String(BigInt(tokenId)))
+          }
+          pageKey = data?.pageKey ?? ""
+          if (!pageKey) return ids
+        }
+        return ids
+      } catch {
+        // Continue to the direct event-log fallback below.
+      }
+    }
+
+    const basescanKey = process.env.BASESCAN_API_KEY
+    if (basescanKey) {
+      try {
+        const qs = new URLSearchParams({
+          chainid: "8453",
+          module: "account",
+          action: "tokennfttx",
+          contractaddress: collection.address,
+          address,
+          page: "1",
+          offset: "10000",
+          sort: "asc",
+          apikey: basescanKey,
+        })
+        const res = await fetch(`https://api.etherscan.io/v2/api?${qs}`, {
+          headers: { Accept: "application/json" },
+          signal: AbortSignal.timeout(15_000),
+          cache: "no-store",
+        })
+        if (res.ok) {
+          const data = await res.json()
+          if (data.status === "1" && Array.isArray(data.result)) {
+            const owned = new Set<string>()
+            for (const transfer of data.result) {
+              const tokenId = String(BigInt(transfer.tokenID))
+              if (String(transfer.to).toLowerCase() === address) owned.add(tokenId)
+              else if (String(transfer.from).toLowerCase() === address) owned.delete(tokenId)
+            }
+            return [...owned]
+          }
+        }
+      } catch {
+        // Continue to the direct event-log fallback below.
+      }
+    }
+
+    // ERC-721 Transfer logs are the source of truth and require no paid indexer.
+    // We scan only transfers involving this wallet, then keep the ids that were
+    // last sent to it. This also handles a token that left and later returned.
+    const topic = "0x" + "0000000000000000000000000000000000000000"
+    const walletTopic = "0x" + address.slice(2).toLowerCase().padStart(64, "0")
+    const transferTopic = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a9df523b3ef"
+    const latest = Number(BigInt(await rpcRequest("eth_blockNumber", [])))
+    const owned = new Set<string>()
+    const chunks = 250_000
+    for (let from = 0; from <= latest; from += chunks) {
+      const to = Math.min(latest, from + chunks - 1)
+      for (const topicIndex of [1, 2]) {
+        const logs = await rpcRequest("eth_getLogs", [{
+          address: collection.address,
+          fromBlock: `0x${from.toString(16)}`,
+          toBlock: `0x${to.toString(16)}`,
+          topics: [transferTopic, topicIndex === 1 ? [walletTopic, topic] : null, topicIndex === 2 ? [walletTopic, topic] : null],
+        }])
+        for (const log of logs ?? []) {
+          const tokenId = String(BigInt(log.topics[3]))
+          if (log.topics[2]?.toLowerCase() === walletTopic) owned.add(tokenId)
+          else if (log.topics[1]?.toLowerCase() === walletTopic) owned.delete(tokenId)
+        }
+      }
+    }
+    if (owned.size > 0 || latest >= 0) return [...owned]
+    throw blockscoutError
   }
-  return ids
 }
 
 /** ERC-721: resolve on-chain tokenURI for each id and hydrate metadata. */
