@@ -1,6 +1,7 @@
 "use client"
 
 import { Suspense, useMemo, useState } from "react"
+import Image from "next/image"
 import { useSearchParams } from "next/navigation"
 import { ArrowLeft } from "lucide-react"
 import { SafeAreaWrapper } from "@/components/safe-area-wrapper"
@@ -100,15 +101,29 @@ function VaultContent() {
               </span>
             </div>
 
-            <div className="flex flex-col items-center gap-3 rounded-lg border border-[#7B61FF]/40 bg-[#001F3F] px-5 py-6 text-center">
-              <h1 className="text-2xl sm:text-3xl">
+          <div className="relative isolate overflow-hidden rounded-lg border border-[#7B61FF]/40 bg-[#001F3F]">
+            <Image
+              src="/images/tobyworld-floating-shrines.jpg"
+              alt=""
+              fill
+              priority
+              sizes="(max-width: 768px) 100vw, 768px"
+              className="-z-20 object-cover object-center"
+            />
+            <div
+              aria-hidden
+              className="absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_center,rgba(0,31,63,0.5)_0%,rgba(0,31,63,0.35)_55%,rgba(0,31,63,0.15)_100%)]"
+            />
+            <div className="flex flex-col items-center gap-3 px-5 py-6 text-center">
+              <h1 className="text-2xl sm:text-3xl [text-shadow:0_2px_12px_rgba(0,0,0,0.8)]">
                 <TobyWorldWordmark subtitle="Shinsei Fukashin" />
               </h1>
-              <p className="max-w-md text-sm leading-relaxed text-gray-400 text-pretty">
+              <p className="max-w-md text-sm leading-relaxed text-gray-200 text-pretty [text-shadow:0_1px_6px_rgba(0,0,0,0.9)]">
                 Every Lore chapter, Taboshi Seed, taboshi1, TABOSHI, and Land Deed across all your wallets, catalogued
                 with traits and rarity.
               </p>
             </div>
+          </div>
           </header>
 
           <WalletManager
