@@ -10,6 +10,10 @@ import {
   Droplets,
   Wallet,
   ExternalLink,
+  Gem,
+  Trophy,
+  Scroll,
+  Crown,
 } from "lucide-react"
 
 /* ---------------------------------- shell --------------------------------- */
@@ -317,6 +321,157 @@ export function GasCard({ data }: { data: any }) {
         <div className="flex justify-between border-t border-zinc-800 px-3 py-1.5 text-[11px]">
           <span className="text-zinc-500">Typical swap</span>
           <span className="font-mono text-zinc-300">~{fmtUsd(data.estimatedSwapCostUsd, 4)}</span>
+        </div>
+      )}
+    </Card>
+  )
+}
+
+/* ------------------------------ NFT vault card ---------------------------- */
+
+export function NftVaultCard({ data }: { data: any }) {
+  const collections: any[] = data.collections ?? []
+  const unavailable: string[] = data.unavailable ?? []
+
+  return (
+    <Card title="NFT Vault" accent="blue">
+      <div className="flex items-baseline justify-between gap-2 px-3 py-2.5">
+        <span className="flex items-center gap-1.5 text-[11px] text-zinc-500">
+          <Gem className="h-3 w-3" />
+          Artifacts held
+        </span>
+        <span className="font-mono text-base font-semibold text-blue-300">
+          {data.totalUnits ?? 0}
+          <span className="ml-1 text-[10px] font-normal text-zinc-500">({data.totalUnique ?? 0} unique)</span>
+        </span>
+      </div>
+
+      {collections.length === 0 ? (
+        <p className="border-t border-zinc-800 px-3 py-2 text-[11px] leading-relaxed text-zinc-400">
+          No TobyWorld artifacts in this pond yet.
+        </p>
+      ) : (
+        <ul className="divide-y divide-zinc-800 border-t border-zinc-800">
+          {collections.map((c) => (
+            <li key={c.key} className="px-3 py-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="truncate text-[11px] font-medium text-zinc-200">{c.shortName}</span>
+                <span className="font-mono text-[11px] text-zinc-300">
+                  {c.totalUnits}
+                  <span className="text-zinc-600"> × </span>
+                  <span className="text-[10px] text-zinc-500">{c.standard}</span>
+                </span>
+              </div>
+              {c.items?.length > 0 && (
+                <div className="mt-1.5 flex gap-1.5 overflow-x-auto">
+                  {c.items.map((n: any) => (
+                    <div
+                      key={`${c.key}-${n.tokenId}`}
+                      className="relative h-11 w-11 shrink-0 overflow-hidden rounded-md border border-zinc-800 bg-zinc-900"
+                      title={n.name}
+                    >
+                      {n.image ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={n.image} alt={n.name} className="h-full w-full object-cover" loading="lazy" />
+                      ) : (
+                        <Gem className="m-auto h-full w-4 text-zinc-600" />
+                      )}
+                      {n.rarityRank && (
+                        <span className="absolute bottom-0 right-0 rounded-tl bg-zinc-950/90 px-1 font-mono text-[8px] text-blue-300">
+                          #{n.rarityRank}
+                        </span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {unavailable.length > 0 && (
+        <p className="border-t border-zinc-800 px-3 py-1.5 text-[10px] text-zinc-500">
+          Unreachable right now: {unavailable.join(", ")}
+        </p>
+      )}
+    </Card>
+  )
+}
+
+/* ---------------------------- leaderboard card ---------------------------- */
+
+export function LeaderboardCard({ data }: { data: any }) {
+  const top: any[] = data.top ?? []
+  const me = data.me
+
+  return (
+    <Card title="Pond Leaderboard" accent="amber">
+      {me && (
+        <div className="flex items-center justify-between gap-2 px-3 py-2">
+          <span className="flex items-center gap-1.5 text-[11px] text-zinc-400">
+            <Trophy className="h-3 w-3 text-amber-400" />
+            Your rank
+          </span>
+          <span className="font-mono text-sm font-semibold text-amber-300">
+            #{me.rank}
+            <span className="ml-1.5 text-[10px] font-normal text-zinc-500">
+              {Number(me.points).toLocaleString()} pts
+            </span>
+          </span>
+        </div>
+      )}
+      <ol className={`divide-y divide-zinc-800 ${me ? "border-t border-zinc-800" : ""}`}>
+        {top.map((u) => (
+          <li
+            key={`${u.rank}-${u.name}`}
+            className={`flex items-center gap-2 px-3 py-1.5 ${u.isCurrentUser ? "bg-amber-500/10" : ""}`}
+          >
+            <span className="w-6 shrink-0 font-mono text-[11px] text-zinc-500">
+              {u.rank === 1 ? <Crown className="h-3.5 w-3.5 text-amber-400" /> : `#${u.rank}`}
+            </span>
+            {u.pfpUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={u.pfpUrl} alt="" className="h-5 w-5 shrink-0 rounded-full object-cover" loading="lazy" />
+            ) : (
+              <span className="h-5 w-5 shrink-0 rounded-full bg-zinc-800" />
+            )}
+            <span className={`flex-1 truncate text-[11px] ${u.isCurrentUser ? "font-semibold text-amber-200" : "text-zinc-300"}`}>
+              {u.name}
+            </span>
+            <span className="font-mono text-[11px] text-zinc-200">{Number(u.points).toLocaleString()}</span>
+          </li>
+        ))}
+      </ol>
+      {typeof data.totalUsers === "number" && (
+        <p className="border-t border-zinc-800 px-3 py-1.5 text-[10px] text-zinc-500">
+          {data.totalUsers.toLocaleString()} toads on the board
+        </p>
+      )}
+    </Card>
+  )
+}
+
+/* -------------------------------- lore card ------------------------------- */
+
+export function LoreCard({ data }: { data: any }) {
+  const scroll = data.scroll
+  const riddle = data.riddle
+  if (!scroll) return null
+
+  return (
+    <Card title={`Lore Scroll · ${data.date ?? ""}`} accent="blue">
+      <div className="px-3 py-2.5">
+        <p className="flex items-center gap-1.5 font-serif text-sm text-blue-200">
+          <Scroll className="h-3.5 w-3.5 shrink-0" />
+          {scroll.title}
+        </p>
+        <p className="mt-1 text-[12px] leading-relaxed text-zinc-300 text-pretty">{scroll.body}</p>
+      </div>
+      {riddle?.question && (
+        <div className="border-t border-zinc-800 px-3 py-2">
+          <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-zinc-500">Riddle</p>
+          <p className="mt-1 text-[12px] italic leading-relaxed text-zinc-300 text-pretty">{riddle.question}</p>
         </div>
       )}
     </Card>
