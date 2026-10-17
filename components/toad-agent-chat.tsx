@@ -185,7 +185,10 @@ export function ToadAgentChat() {
   return (
     <>
       {/* Floating bubble: agent portrait with the orbiting label */}
-      <div className="fixed bottom-4 left-6 z-50">
+      <div
+        className="fixed left-4 z-50 sm:left-6"
+        style={{ bottom: "max(1rem, env(safe-area-inset-bottom))" }}
+      >
         {!isOpen && (
           <div className="pointer-events-none absolute left-1/2 top-1/2 h-28 w-28 -translate-x-1/2 -translate-y-1/2">
             <div className="relative h-full w-full animate-[spin_20s_linear_infinite_reverse]">
@@ -238,13 +241,16 @@ export function ToadAgentChat() {
 
       {/* Chat Panel */}
       <div
-        className={`fixed bottom-24 left-6 z-50 max-w-[calc(100vw-24px)] transition-all duration-300 ${
-          isExpanded ? "w-[min(760px,calc(100vw-24px))]" : "w-[370px]"
+        className={`fixed left-3 right-3 z-50 transition-all duration-300 sm:left-6 sm:right-auto ${
+          isExpanded ? "sm:w-[min(760px,calc(100vw-48px))]" : "sm:w-[370px]"
         } ${isOpen ? "pointer-events-auto translate-y-0 opacity-100" : "pointer-events-none translate-y-4 opacity-0"}`}
+        style={{ bottom: "calc(max(1rem, env(safe-area-inset-bottom)) + 4.5rem)" }}
       >
         <div
           className={`flex flex-col overflow-hidden rounded-2xl border border-cyan-500/25 bg-zinc-950 shadow-[0_24px_80px_rgba(0,0,0,0.6),0_0_0_1px_rgba(34,211,238,0.08)] transition-all duration-300 ${
-            isExpanded ? "h-[min(820px,calc(100vh-140px))]" : "h-[540px] max-h-[72vh]"
+            isExpanded
+              ? "h-[calc(100dvh-7rem)] sm:h-[min(820px,calc(100dvh-140px))]"
+              : "h-[calc(100dvh-8rem)] max-h-[600px] sm:h-[540px] sm:max-h-[72vh]"
           }`}
         >
           {/* Header */}

@@ -6,7 +6,6 @@ import {
   type WalletMethod,
   type WalletOption,
   getActiveProvider,
-  isMobileBrowser,
   listWalletOptions,
   markUserDisconnected,
   readActiveWallet,
@@ -405,13 +404,9 @@ export function useWallet(sdk: SDK | null, isFarcasterEnv = false) {
         const order: WalletMethod[] = isFarcasterEnv ? ["farcaster", "injected", "coinbase"] : ["injected", "farcaster", "coinbase"]
         let lastError: unknown = null
         for (const method of order) {
-          // Only fall into the Coinbase SDK popup when nothing else is present.
-          if (method === "coinbase" && !isFarcasterEnv && !(window as any).ethereum && isMobileBrowser()) {
-            const currentUrl = window.location.href
-            window.location.href = `https://go.cb-w.com/dapp?cb_url=${encodeURIComponent(currentUrl)}`
-            await new Promise((r) => setTimeout(r, 2000))
-            throw new Error("Opening in Coinbase Wallet...")
-          }
+          // On a plain mobile browser with no injected wallet, the Coinbase SDK popup
+          // (Smart Wallet / Coinbase Wallet app hand-off) connects right here — no
+          // forced redirect into Base App.
           try {
             return await connectWith(method, undefined, !!options.picker)
           } catch (err: any) {
