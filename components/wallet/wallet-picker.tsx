@@ -41,7 +41,11 @@ function WalletGlyph({ option }: { option: WalletOption }) {
 function describe(option: WalletOption): string {
   if (option.method === "farcaster") return "The wallet linked to your Farcaster account"
   if (option.method === "coinbase") {
-    return option.name === "Base App wallet" ? "Your Base App wallet" : "Smart Wallet or the Coinbase Wallet app — no extension needed"
+    return option.name === "Base App wallet"
+      ? "Your Base App wallet"
+      : isMobileBrowser()
+        ? "Passkey Smart Wallet or the Coinbase Wallet app — works in this browser"
+        : "Smart Wallet or the Coinbase Wallet app — no extension needed"
   }
   return "Browser extension"
 }
@@ -106,7 +110,7 @@ export function WalletPicker({ open, onOpenChange, options, current, onSelect, t
             {accountStep
               ? `${accountStep.walletName} shared these accounts with the app.`
               : isMobileBrowser() && options.every((o) => o.method === "coinbase")
-                ? "On mobile, Coinbase Wallet opens this page inside its app."
+                ? "Sign in with a passkey Smart Wallet or hand off to the Coinbase Wallet app — you stay right here."
                 : "You can switch or disconnect at any time."}
           </DialogDescription>
         </DialogHeader>

@@ -15,6 +15,7 @@ import { internalOrigin } from '@/lib/internal-url'
 import { quoteSwap as quoteSwapService, resolveTradeToken, validateBalance } from '@/lib/swap-service'
 import { getTokenInfo, searchTokens, getTrendingTokens as fetchTrending } from '@/lib/token-data'
 import { parseUnits } from '@/lib/base-tokens'
+import { pickDailyMessage, pickRiddle, utcDayNumber } from '@/lib/toby-lore'
 
 export const maxDuration = 30
 
@@ -370,6 +371,9 @@ YOUR TOOLS (use them — never invent data):
 - getGasStatus: current Base gas price (gwei), network condition, and an estimated cost for a typical swap in ETH and USD. Use before a trade or when asked "is gas high", "what's gas".
 - searchToken: resolve a token by symbol or name to its Base contract address, price, and liquidity (so you can identify unknown tokens). Use for "find token X", "what's the contract for X", "is X on Base".
 - getMyStats: the user's OWN Bushido Toadz progress — points, available points, claim streak, games played, tokens claimed, high score, and leaderboard rank. Use for "my points", "my rank", "my streak", "how am I doing".
+- getMyNfts: the user's TobyWorld NFT vault — Lore chapters, Taboshi Seeds, Taboshi, and Land Deeds held on Base, with counts per collection and rarity ranks where known. Use for "my NFTs", "my vault", "do I hold any Lore", "my land deeds".
+- getLeaderboard: the top Bushido Toadz pond dwellers by points, with the user's own rank highlighted. Use for "leaderboard", "who's winning", "top toads", "where do I rank vs others".
+- getDailyLore: today's lore scroll and a lore riddle (answer included — reveal it ONLY if the user asks or guesses). Use for "lore", "today's scroll", "tell me a riddle", "teach me".
 
 TRADING TOOLS (you can now trade ANY token on Base):
 - quoteSwap: a REAL executable quote for any Base pair — exact output, USD values, price impact, gas, route hops, and the 0.5% platform fee. Use for "how much would I get for X".
@@ -382,7 +386,8 @@ TRADING TOOLS (you can now trade ANY token on Base):
 - explainTransaction: decode a Base tx hash into plain language (status, value, gas, transfers, age).
 
 TOOL RULES:
-- The user's wallet address is already known to you (provided below). For getWalletBalances, getPortfolioBreakdown, getTransactionHistory, executeSwap, and getMyStats, use it automatically — NEVER ask the user to paste their address.
+- The user's wallet address is already known to you (provided below). For getWalletBalances, getPortfolioBreakdown, getTransactionHistory, executeSwap, getMyStats, getMyNfts, and getLeaderboard, use it automatically — NEVER ask the user to paste their address.
+- Several tools render a visual card in the chat (quotes, portfolio, gas, NFT vault, leaderboard, lore). Do NOT repeat every number from the card — summarize the meaning in 2-4 sentences of toad wisdom and point out what matters.
 - After a tool returns, ALWAYS write a final response in your mystical toad voice that interprets the data. Never stop at the raw tool result.
 - You can trade ANY token on Base — by symbol OR by raw contract address. If a symbol is ambiguous or unknown, use searchBaseToken first and confirm which token they mean before quoting.
 - If a tool returns an error, explain it gently in-character and suggest trying again.
@@ -1061,6 +1066,117 @@ This is the connected user's wallet. For getWalletBalances and getMyStats, use t
               warnings: info.warnings,
               disclaimer:
                 'This is a liquidity/market-structure heuristic only. It cannot detect every honeypot, mint function, or malicious transfer tax. Always verify the contract yourself.',
+            }
+          },
+        }),
+
+        // The user's TobyWorld NFT vault (Lore, Seeds, Taboshi, Land Deeds)
+        getMyNfts: tool({
+          description:
+            "Get the user's TobyWorld NFT holdings on Base: Lore chapters, Taboshi Seeds, Taboshi, and Land Deeds, with per-collection counts and rarity ranks where available. Use for 'my NFTs', 'my vault', 'do I hold Lore', 'my land deeds'. The address is already known.",
+          inputSchema: z.object({}),
+          execute: async () => {
+            try {
+              console.log('[v0] getMyNfts for:', walletAddress)
+              const res = await fetch(`${internalBaseUrl}/api/nfts?address=${walletAddress}`)
+              const data = await res.json()
+              if (!res.ok || data.error) return { error: data.error || 'Could not open the vault right now.' }
+
+              const collections = (data.collections || [])
+                .filter((c: any) => c.totalUnits > 0)
+                .map((c: any) => ({
+                  key: c.collection.key,
+                  name: c.collection.name,
+                  shortName: c.collection.shortName,
+                  standard: c.collection.standard,
+                  uniqueCount: c.uniqueCount,
+                  totalUnits: c.totalUnits,
+                  items: (c.items || []).slice(0, 6).map((n: any) => ({
+                    tokenId: n.tokenId,
+                    name: n.name,
+                    image: n.image,
+                    balance: n.balance,
+                    rarityRank: n.rarity?.rank ?? null,
+                    rarityOutOf: n.rarity?.outOf ?? null,
+                  })),
+                }))
+
+              return {
+                wallet: walletAddress,
+                totalUnique: data.totalUnique ?? 0,
+                totalUnits: data.totalUnits ?? 0,
+                collections,
+                unavailable: data.unavailable || [],
+                hasHoldings: (data.totalUnits ?? 0) > 0,
+              }
+            } catch (error) {
+              console.error('[v0] getMyNfts error:', error)
+              return { error: 'The vault door is stuck. Try again shortly.' }
+            }
+          },
+        }),
+
+        // Top pond dwellers by points, with the user's rank highlighted
+        getLeaderboard: tool({
+          description:
+            "Get the Bushido Toadz leaderboard: the top pond dwellers by points plus the connected user's own position. Use for 'leaderboard', 'who is winning', 'top toads', 'where do I rank vs others'.",
+          inputSchema: z.object({
+            limit: z.number().int().min(3).max(25).nullable().describe('How many top entries to return (default 10).'),
+          }),
+          execute: async ({ limit }) => {
+            const n = limit ?? 10
+            try {
+              console.log('[v0] getLeaderboard limit:', n)
+              const res = await fetch(
+                `${internalBaseUrl}/api/leaderboard?limit=${n}&currentWallet=${walletAddress}`,
+                { cache: 'no-store' },
+              )
+              const data = await res.json()
+              if (!res.ok || !Array.isArray(data.users)) return { error: 'The leaderboard scroll is smudged. Try again shortly.' }
+
+              const top = data.users.slice(0, n).map((u: any) => ({
+                rank: u.rank,
+                name: u.displayName || u.username || 'Anonymous Toad',
+                pfpUrl: u.pfpUrl ?? null,
+                points: u.points,
+                streakDays: u.streakDays,
+                gamesPlayed: u.gamesPlayed,
+                isCurrentUser: !!u.isCurrentUser,
+              }))
+              const me = data.users.find((u: any) => u.isCurrentUser) ?? null
+
+              return {
+                totalUsers: data.totalUsers ?? top.length,
+                top,
+                me: me
+                  ? {
+                      rank: me.rank,
+                      name: me.displayName || me.username || 'You',
+                      points: me.points,
+                      streakDays: me.streakDays,
+                    }
+                  : null,
+                lastUpdated: data.lastUpdated,
+              }
+            } catch (error) {
+              console.error('[v0] getLeaderboard error:', error)
+              return { error: 'The leaderboard scroll is smudged. Try again shortly.' }
+            }
+          },
+        }),
+
+        // Today's lore scroll + a riddle
+        getDailyLore: tool({
+          description:
+            "Get today's TobyWorld lore scroll and a lore riddle with its answer. Use for 'lore', 'today's scroll', 'tell me a riddle', 'teach me something'. Only reveal the riddle answer if the user asks for it or makes a guess.",
+          inputSchema: z.object({}),
+          execute: async () => {
+            const { message } = pickDailyMessage()
+            const { riddle } = pickRiddle(utcDayNumber())
+            return {
+              scroll: { title: message.title, body: message.body },
+              riddle: { question: riddle.riddle, answer: riddle.answer },
+              date: new Date().toISOString().slice(0, 10),
             }
           },
         }),

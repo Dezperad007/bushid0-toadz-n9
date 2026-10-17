@@ -8,6 +8,9 @@ import {
   TokenDetailCard,
   PortfolioCard,
   GasCard,
+  NftVaultCard,
+  LeaderboardCard,
+  LoreCard,
 } from "./agent-cards"
 
 /** Human labels for the "consulting the pond" pending state. */
@@ -24,6 +27,14 @@ const PENDING_LABEL: Record<string, string> = {
   getWalletBalances: "Counting your lily pads",
   getGasStatus: "Checking the current",
   explainTransaction: "Decoding the ripples",
+  getMyNfts: "Opening the vault",
+  getLeaderboard: "Unrolling the leaderboard",
+  getDailyLore: "Reading the ancient scrolls",
+  getMyStats: "Counting your deeds",
+  getTransactionHistory: "Reading the transaction scrolls",
+  getEcosystemStats: "Surveying the three runes",
+  getTokenPrice: "Consulting the oracle",
+  getMultiplePrices: "Consulting the oracle",
 }
 
 /**
@@ -80,6 +91,12 @@ export function ToolResult({ part }: { part: any }) {
       return <PortfolioCard data={out} />
     case "getGasStatus":
       return <GasCard data={out} />
+    case "getMyNfts":
+      return <NftVaultCard data={out} />
+    case "getLeaderboard":
+      return <LeaderboardCard data={out} />
+    case "getDailyLore":
+      return <LoreCard data={out} />
     default:
       return null
   }

@@ -10,6 +10,7 @@ import { useQuickAuth } from "@/hooks/use-quick-auth"
 import { useWallet, AccountChoiceRequired } from "@/hooks/use-wallet"
 import { WalletPicker } from "@/components/wallet/wallet-picker"
 import { WalletCorner } from "@/components/wallet/wallet-corner"
+import { OpenInAppChip } from "@/components/open-in-app-chip"
 import { readActiveWallet, type WalletOption } from "@/lib/wallet-providers"
 import { getSigningProvider } from "@/lib/wallet-tx"
 import { useWagmiClaim } from "@/hooks/use-wagmi-claim"
@@ -1968,6 +1969,8 @@ Seek the mystical tracker: ${baseUrl}`
             aria-hidden="true"
           />
           <div className="fixed inset-0 bg-[#001F3F]/80" aria-hidden="true" />
+          {/* Mobile browsers work standalone now; Base App / Farcaster are a small optional chip */}
+          {isMobileEnvironment && !isFarcasterEnvironment && !isCoinbaseEnvironment && <OpenInAppChip />}
           <WalletCorner
             address={wallet.address}
             walletName={wallet.walletName}
@@ -1980,39 +1983,6 @@ Seek the mystical tracker: ${baseUrl}`
           />
           <div className="relative z-10 overflow-y-auto overflow-x-hidden border-2 border-[#7B61FF] rounded-lg p-4 sm:p-5 text-white w-full max-w-md text-center max-h-[90vh] bg-[#001F3F]/40 backdrop-blur-sm">
             <div className="relative z-10">
-
-            {/* Deep link banner for mobile browsers (not inside Farcaster/Base SDK) */}
-            {isMobileEnvironment && !isFarcasterEnvironment && !isCoinbaseEnvironment && (
-              <div className="mb-3 p-3 rounded-lg bg-blue-900/60 border border-blue-500/40 text-center">
-                <p className="text-xs text-blue-200 mb-2">For the best experience, open in an app</p>
-                <div className="flex gap-2 justify-center">
-                  <a
-                    // Use the go.cb-w.com UNIVERSAL link on every platform. iOS
-                    // previously got the raw `cbwallet://dapp?url=` custom scheme,
-                    // which fails SILENTLY (nothing happens) whenever the scheme
-                    // isn't registered -- that's the "doesn't open our app" report.
-                    // The universal link opens the Base App's in-app browser when
-                    // installed and otherwise falls back to its App Store page
-                    // (verified: it resolves to the Base App listing).
-                    // NOTE: Base App has no documented deeplink for launching an
-                    // arbitrary app, so this is the reliable mechanism; in-app
-                    // DISCOVERY additionally requires registering on Base.dev.
-                    href="https://go.cb-w.com/dapp?cb_url=https%3A%2F%2Ftoadtracker.vercel.app"
-                    className="inline-block px-4 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-md transition-colors"
-                  >
-                    Open in Base App
-                  </a>
-                  <a
-                    // farcaster.xyz is the current domain; warpcast.com only 301s
-                    // here, so link directly and skip the redirect hop.
-                    href="https://farcaster.xyz/~/frames/launch?domain=toadtracker.vercel.app"
-                    className="inline-block px-4 py-1.5 bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold rounded-md transition-colors"
-                  >
-                    Open in Farcaster
-                  </a>
-                </div>
-              </div>
-            )}
 
             <h1 className="text-xl sm:text-2xl font-serif font-bold mb-4 sm:mb-5 tracking-wide">
                 <span className="text-purple-400">B</span>
