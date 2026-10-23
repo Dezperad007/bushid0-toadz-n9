@@ -2583,7 +2583,20 @@ Seek the mystical tracker: ${baseUrl}`
                         }}
                         className="w-full text-left px-4 py-3 text-white hover:bg-gray-700 transition-colors text-sm flex items-center gap-2"
                       >
-                        Sensei Store
+                        toadgang.box
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.preventDefault()
+                          e.stopPropagation()
+                          handleExternalLink("https://tobyswag.com")
+                          setTimeout(() => setShowMerchDropdown(false), 100)
+                        }}
+                        className="w-full text-left px-4 py-3 text-white hover:bg-gray-700 transition-colors text-sm flex items-center gap-2 border-t border-gray-700"
+                      >
+                        tobyswag.com
                       </button>
 
                       <button
