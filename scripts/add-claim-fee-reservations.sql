@@ -13,7 +13,10 @@ create table if not exists public.claim_fee_reservations (
   fee_tx_hash text primary key,
   fid integer not null,
   recipient_address text not null,
-  status text not null default 'pending' check (status in ('pending', 'completed')),
+  -- reserved  = row inserted, distribution not yet broadcast (released on failure)
+  -- broadcast = distribution tx sent; hash stays burned even if the tx is slow
+  -- completed = claim recorded in token_claims
+  status text not null default 'reserved' check (status in ('pending', 'reserved', 'broadcast', 'completed')),
   distribution_tx_hash text,
   created_at timestamptz not null default now(),
   completed_at timestamptz
