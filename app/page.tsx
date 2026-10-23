@@ -1981,33 +1981,26 @@ Seek the mystical tracker: ${baseUrl}`
             onSwitch={() => setShowWalletPicker(true)}
             onDisconnect={handleDisconnectWallet}
           />
-          <div className="relative z-10 overflow-y-auto overflow-x-hidden border-2 border-[#7B61FF] rounded-lg p-4 sm:p-5 text-white w-full max-w-md text-center max-h-[90vh] bg-[#001F3F]/40 backdrop-blur-sm">
-            <div className="relative z-10">
+          <div className="relative z-10 w-full max-w-md overflow-y-auto overflow-x-hidden px-1 text-center text-white max-h-[90vh] lg:max-w-6xl lg:px-4 lg:text-left">
+            {/* Three modules over the art: a market ticker across the top, then Your Will (left) and Pathways (right). Mobile stacks them. */}
+            <div className="relative z-10 flex flex-col gap-4 lg:grid lg:grid-cols-2 lg:items-start lg:gap-6 lg:[grid-template-areas:'title_title'_'ticker_ticker'_'will_paths'_'status_status']">
 
-            <h1 className="text-xl sm:text-2xl font-serif font-bold mb-4 sm:mb-5 tracking-wide">
-                <span className="text-purple-400">B</span>
-                <span className="text-red-400">u</span>
-                <span className="text-orange-400">s</span>
-                <span className="text-blue-400">h</span>
-                <span className="text-amber-400">i</span>
-                <span className="text-green-400">d</span>
-                <span className="text-purple-400">o</span>
-                {" "}
-                <span className="text-red-400">T</span>
-                <span className="text-orange-400">o</span>
-                <span className="text-blue-400">a</span>
-                <span className="text-amber-400">d</span>
-                {" "}
-                <span className="text-green-400">T</span>
-                <span className="text-purple-400">r</span>
-                <span className="text-red-400">a</span>
-                <span className="text-orange-400">c</span>
-                <span className="text-blue-400">k</span>
-                <span className="text-amber-400">e</span>
-                <span className="text-green-400">r</span>
+            <h1 className="flex justify-center lg:justify-start lg:[grid-area:title]">
+                <span className="sr-only">Bushid∅ Toadz</span>
+                <img
+                  src="/images/bushido-toadz-wordmark.png"
+                  alt=""
+                  aria-hidden="true"
+                  width={1100}
+                  height={249}
+                  className="h-14 w-auto max-w-full drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)] sm:h-16 lg:h-24"
+                />
               </h1>
 
-            <div className="mb-4 sm:mb-5 space-y-2 font-serif tracking-wide">
+            <section
+              aria-label="Market ticker"
+              className="flex flex-col gap-2 rounded-lg border border-[#7B61FF]/60 bg-[#001F3F]/70 p-3 font-serif tracking-wide backdrop-blur-sm sm:p-4 lg:flex-row lg:flex-wrap lg:items-center lg:justify-between lg:gap-x-6 lg:px-6 lg:py-3 lg:[grid-area:ticker] xl:flex-nowrap"
+            >
               {(() => {
                 // Pick the price % and holder delta for the currently-cycling timeframe.
                 const tfLabel = statsTimeframe === "24h" ? "24H" : statsTimeframe === "7d" ? "7D" : "30D"
@@ -2070,7 +2063,7 @@ Seek the mystical tracker: ${baseUrl}`
 
                 return (
                   <>
-                    <div className="flex justify-end">
+                    <div className="flex justify-end lg:order-last">
                       <span
                         key={statsTimeframe}
                         className="text-[10px] sm:text-xs font-sans font-semibold text-zinc-400 bg-zinc-800/60 rounded px-1.5 py-0.5 tracking-wider animate-in fade-in duration-300"
@@ -2084,7 +2077,7 @@ Seek the mystical tracker: ${baseUrl}`
                       return (
                         <div
                           key={row.label}
-                          className={`flex items-center justify-between gap-2 text-sm sm:text-base ${row.color}`}
+                          className={`flex items-center justify-between gap-2 text-sm sm:text-base lg:justify-start lg:gap-3 lg:text-base xl:text-lg ${row.color}`}
                         >
                           <span>
                             <strong>{row.label}:</strong> {row.mc} MC
@@ -2120,13 +2113,15 @@ Seek the mystical tracker: ${baseUrl}`
                   </>
                 )
               })()}
-            </div>
+            </section>
 
-            {/* Removed authentication status display section for cleaner UI */}
-
-            {/* Wallet Integration Section */}
-            <div className="p-3 bg-gray-900 border border-gray-700 rounded-lg mb-4 py-3 px-20">
-              <div className="text-sm font-serif font-semibold mb-3 tracking-wide">Test Your Will</div>
+            {/* Your Will: wallet, profile, points, and claim history in one module. */}
+            <section
+              aria-label="Your Will"
+              className="flex flex-col gap-4 rounded-lg border border-[#7B61FF]/60 bg-[#001F3F]/70 p-4 backdrop-blur-sm sm:p-5 lg:[grid-area:will]"
+            >
+            <div className="flex flex-col gap-3">
+              <div className="text-sm font-serif font-semibold tracking-wide lg:text-base">Test Your Will</div>
 
               {!wallet.isConnected ? (
                 <button
@@ -2216,7 +2211,8 @@ Seek the mystical tracker: ${baseUrl}`
               )}
             </div>
 
-            <div className="space-y-3">
+            <div className="h-px w-full bg-[#7B61FF]/30" aria-hidden="true" />
+
               <div className="flex items-center gap-3">
                 {/* Profile Picture - clickable to edit */}
                 {(wallet.isConnected || isAuthenticated) && (
@@ -2282,7 +2278,7 @@ Seek the mystical tracker: ${baseUrl}`
               </div>
 
               {/* Enhanced User Stats with Claims History */}
-              <div className="grid grid-cols-2 gap-2 text-xs sm:text-sm">
+              <div className="grid grid-cols-2 gap-2 text-xs sm:text-sm lg:text-base">
                 <div className="font-semibold text-green-400">
                   Available Points: {!pointsRevealed && (wallet.isConnected || isAuthenticated)
                     ? "?"
@@ -2305,7 +2301,7 @@ Seek the mystical tracker: ${baseUrl}`
 
               {/* Claims History Dropdown */}
               {showClaimsHistory && userPoints?.claimsHistory && (
-                <div className="mb-4 p-3 bg-gray-900 border border-gray-700 rounded-lg max-h-48 overflow-y-auto">
+                <div className="p-3 bg-[#00152b]/80 border border-[#7B61FF]/30 rounded-lg max-h-48 overflow-y-auto">
                   <div className="text-sm font-semibold mb-2">🏆 Elemental Claims History</div>
                   {userPoints.claimsHistory.length === 0 ? (
                     <div className="text-xs text-gray-400">
@@ -2348,12 +2344,18 @@ Seek the mystical tracker: ${baseUrl}`
                 </div>
               )}
 
-              <div className="flex flex-col gap-2 sm:gap-3 mt-4 sm:mt-5 px-14">
+            </section>
+
+            {/* Pathways: every destination in one module. Two columns on desktop; banner and dropdowns span both. */}
+            <section
+              aria-label="Pathways"
+              className="grid grid-cols-1 gap-2 rounded-lg border border-[#7B61FF]/60 bg-[#001F3F]/70 p-4 backdrop-blur-sm sm:gap-3 sm:p-5 lg:grid-cols-2 lg:items-start lg:[grid-area:paths]"
+            >
                 {/* ENHANCED REVEAL BUTTON - With REAL LIVE data indicator */}
                 <Button
                   onClick={handleReveal}
                   disabled={isRefreshing}
-                  className="w-full bg-[#7B61FF] hover:bg-[#1652F0] text-white transition-all duration-200 transform hover:scale-105 active:scale-95 disabled:transform-none disabled:bg-gray-600 py-2 sm:py-3 px-2 text-sm sm:text-base"
+                  className="w-full metal-gold font-semibold transform hover:scale-[1.02] active:scale-95 disabled:transform-none py-2 sm:py-3 px-2 text-sm sm:text-base"
                 >
                   <span className="truncate font-serif tracking-wide">
                     {isRefreshing
@@ -2372,7 +2374,7 @@ Seek the mystical tracker: ${baseUrl}`
                 {(isFarcasterEnvironment || isCoinbaseEnvironment || wallet.isConnected) && (
                   <Button
                     onClick={handleShareApp}
-                    className="w-full bg-orange-600 hover:bg-orange-700 text-white transition-all duration-200 transform hover:scale-105 active:scale-95 py-2 sm:py-3 px-2 text-sm sm:text-base"
+                    className="w-full metal-blue transform hover:scale-[1.02] active:scale-95 py-2 sm:py-3 px-2 text-sm sm:text-base"
                   >
                     <span className="truncate font-serif tracking-wide">Spread Toad Lore</span>
                   </Button>
@@ -2383,7 +2385,7 @@ Seek the mystical tracker: ${baseUrl}`
                   <Button
                     onClick={handleClaimLoot}
                     disabled={isClaimingLoot}
-                    className="w-full bg-purple-600 hover:bg-purple-700 text-white disabled:bg-gray-600 disabled:cursor-not-allowed transition-all duration-200 transform hover:scale-105 active:scale-95 disabled:transform-none py-2 sm:py-3 px-2 text-sm sm:text-base"
+                    className="w-full metal-blue transform hover:scale-[1.02] active:scale-95 disabled:transform-none py-2 sm:py-3 px-2 text-sm sm:text-base"
                   >
                     <span className="truncate">
                       {isClaimingLoot
@@ -2395,21 +2397,21 @@ Seek the mystical tracker: ${baseUrl}`
 
                 <Button
                   onClick={() => navigateToPage("/game")}
-                  className="w-full bg-blue-600 hover:bg-blue-700 text-white transition-all duration-200 transform hover:scale-105 active:scale-95 py-2 sm:py-3 px-2 text-sm sm:text-base"
+                  className="w-full metal-blue transform hover:scale-[1.02] active:scale-95 py-2 sm:py-3 px-2 text-sm sm:text-base"
                 >
                     <span className="truncate font-serif tracking-wide">SuperToby</span>
                 </Button>
 
                 <Button
                   onClick={() => navigateToPage("/leaderboard")}
-                  className="w-full bg-yellow-600 hover:bg-yellow-700 text-white transition-all duration-200 transform hover:scale-105 active:scale-95 py-2 sm:py-3 px-2 text-sm sm:text-base"
+                  className="w-full metal-gold font-semibold transform hover:scale-[1.02] active:scale-95 py-2 sm:py-3 px-2 text-sm sm:text-base"
                 >
                     <span className="truncate font-serif tracking-wide">Bushid0 Toadz</span>
                 </Button>
 
                 <Button
                   onClick={() => navigateToPage("/vault")}
-                  className="group relative isolate w-full h-auto overflow-hidden bg-[#001F3F] border border-[#7B61FF] hover:bg-[#001F3F] text-white transition-all duration-200 transform hover:scale-105 active:scale-95 py-2.5 sm:py-3 px-2 text-sm sm:text-base"
+                  className="group relative isolate w-full h-auto overflow-hidden bg-[#001F3F] border border-[#7B61FF] hover:bg-[#001F3F] text-white transition-all duration-200 transform hover:scale-[1.02] active:scale-95 py-2.5 sm:py-3 px-2 text-sm sm:text-base lg:col-span-2 lg:py-4"
                 >
                   <img
                     src="/images/tobyworld-island.png"
@@ -2437,7 +2439,7 @@ Seek the mystical tracker: ${baseUrl}`
                       setShowCommunityDropdown(!showCommunityDropdown)
                       setShowMerchDropdown(false)
                     }}
-                    className="w-full bg-red-700 hover:bg-red-600 text-white py-2 px-4 rounded-lg flex items-center justify-center gap-2 text-sm font-medium transition-colors"
+                    className="w-full metal-blue py-2 sm:py-3 px-4 rounded-md flex items-center justify-center gap-2 text-sm sm:text-base font-medium"
                   >
                     <span className="font-serif tracking-wide">$tudy</span>
                     <svg
@@ -2556,7 +2558,7 @@ Seek the mystical tracker: ${baseUrl}`
                       setShowMerchDropdown(!showMerchDropdown)
                       setShowCommunityDropdown(false)
                     }}
-                    className="w-full bg-green-700 hover:bg-green-600 text-white py-2 px-4 rounded-lg flex items-center justify-center gap-2 text-sm font-medium transition-colors"
+                    className="w-full metal-blue py-2 sm:py-3 px-4 rounded-md flex items-center justify-center gap-2 text-sm sm:text-base font-medium"
                   >
                     <span className="font-serif tracking-wide">Toad Merch</span>
                     <svg
@@ -2612,11 +2614,11 @@ Seek the mystical tracker: ${baseUrl}`
                     </div>
                   )}
                 </div>
-              </div>
+            </section>
 
               {status && (
                 <div
-                  className={`mt-3 text-xs sm:text-sm transition-colors duration-200 ${
+                  className={`text-xs sm:text-sm text-center transition-colors duration-200 [text-shadow:0_1px_6px_rgba(0,0,0,0.9)] lg:[grid-area:status] ${
                     status.includes("Error") || status.includes("Failed") || status.includes("❌")
                       ? "text-red-400"
                       : status.includes("success") ||
@@ -2636,7 +2638,6 @@ Seek the mystical tracker: ${baseUrl}`
                   {status}
                 </div>
               )}
-            </div>
 
             {/* Enhanced Confirmation Modal - Multi-token with weighted value, NO COUNTDOWN */}
             {showConfirmClaim && tokenValue && (

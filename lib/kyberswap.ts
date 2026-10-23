@@ -12,9 +12,12 @@
 const BASE_URL = 'https://aggregator-api.kyberswap.com/base/api/v1'
 const SOURCE = 'bushido-toadz'
 
-/** 0.5% (50 bps) platform fee, charged on the INPUT token so ETH-in yields ETH. */
-export const FEE_BPS = 50
-export const FEE_RECEIVER = process.env.PAYMENT_RECIPIENT_ADDRESS ?? ''
+/**
+ * Platform fee is disabled: agent swaps route 100% of the input to the user.
+ * Kept as a constant so the fee path can be re-enabled without touching callers.
+ */
+export const FEE_BPS = 0
+export const FEE_RECEIVER = ''
 
 export type RouteSummary = Record<string, unknown> & {
   tokenIn: string
@@ -105,7 +108,7 @@ export async function getRoute(params: {
   })
 
   // Fee on the input token: ETH-in swaps therefore pay the fee in ETH.
-  const feeOn = applyFee && FEE_RECEIVER
+  const feeOn = applyFee && FEE_BPS > 0 && Boolean(FEE_RECEIVER)
   if (feeOn) {
     qs.set('feeAmount', String(FEE_BPS))
     qs.set('chargeFeeBy', 'currency_in')

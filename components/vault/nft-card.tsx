@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { Layers, Play } from "lucide-react"
+import { Layers, Lock, Play } from "lucide-react"
 import { RarityBadge } from "@/components/vault/rarity-badge"
 import type { OwnedNft } from "@/lib/tobyworld-nfts"
 
@@ -11,9 +11,11 @@ interface NftCardProps {
   onSelect: (nft: OwnedNft) => void
   /** Which wallet holds this, shown only when several wallets are combined. */
   holderLabel?: string
+  /** Unrevealed token: rendered muted with a seal mark so it never competes with revealed art. */
+  sealed?: boolean
 }
 
-export function NftCard({ nft, index, onSelect, holderLabel }: NftCardProps) {
+export function NftCard({ nft, index, onSelect, holderLabel, sealed = false }: NftCardProps) {
   const [imgFailed, setImgFailed] = useState(false)
   const showImage = nft.image && !imgFailed
 
@@ -21,9 +23,13 @@ export function NftCard({ nft, index, onSelect, holderLabel }: NftCardProps) {
     <button
       type="button"
       onClick={() => onSelect(nft)}
-      className="vault-rise group relative flex flex-col overflow-hidden rounded-lg border border-[#7B61FF]/25 bg-[#001F3F] text-left transition-all duration-300 hover:-translate-y-1 hover:border-[#7B61FF] hover:shadow-[0_0_28px_-6px_rgba(123,97,255,0.55)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7B61FF]"
+      className={`vault-rise group relative flex flex-col overflow-hidden rounded-lg border text-left transition-all duration-300 hover:-translate-y-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7B61FF] ${
+        sealed
+          ? "border-[#7B61FF]/15 bg-[#001a33] hover:border-[#7B61FF]/50"
+          : "border-[#7B61FF]/25 bg-[#001F3F] hover:border-[#7B61FF] hover:shadow-[0_0_28px_-6px_rgba(123,97,255,0.55)]"
+      }`}
       style={{ animationDelay: `${Math.min(index, 18) * 45}ms` }}
-      aria-label={`${nft.name}, ${nft.traits.length} traits${nft.rarity ? `, rarity rank ${nft.rarity.rank} of ${nft.rarity.outOf}` : ""}`}
+      aria-label={`${nft.name}${sealed ? ", sealed" : ""}, ${nft.traits.length} traits${nft.rarity ? `, rarity rank ${nft.rarity.rank} of ${nft.rarity.outOf}` : ""}`}
     >
       <div className="relative aspect-square w-full overflow-hidden bg-[#00152b]">
         {showImage ? (
@@ -32,8 +38,15 @@ export function NftCard({ nft, index, onSelect, holderLabel }: NftCardProps) {
             alt={nft.name}
             loading="lazy"
             onError={() => setImgFailed(true)}
-            className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+            className={`h-full w-full object-cover transition-transform duration-500 group-hover:scale-105 ${
+              sealed ? "opacity-60 saturate-50 group-hover:opacity-90 group-hover:saturate-100" : ""
+            }`}
           />
+        ) : sealed ? (
+          <div className="flex h-full w-full flex-col items-center justify-center gap-2 text-[#7B61FF]/60">
+            <Lock className="h-7 w-7" aria-hidden="true" />
+            <span className="text-[10px] uppercase tracking-[0.2em] text-gray-500">Sealed</span>
+          </div>
         ) : (
           <div className="flex h-full w-full flex-col items-center justify-center gap-2 text-[#7B61FF]/70">
             <span className="font-serif text-3xl tracking-wider">
@@ -43,9 +56,16 @@ export function NftCard({ nft, index, onSelect, holderLabel }: NftCardProps) {
           </div>
         )}
 
-        {nft.rarity && (
+        {nft.rarity && !sealed && (
           <div className="absolute left-2 top-2">
             <RarityBadge rarity={nft.rarity} />
+          </div>
+        )}
+
+        {sealed && (
+          <div className="absolute left-2 top-2 flex items-center gap-1 rounded-full border border-[#7B61FF]/40 bg-[#001F3F]/90 px-2 py-0.5 text-[10px] uppercase tracking-wider text-[#B7A9FF] backdrop-blur">
+            <Lock className="h-2.5 w-2.5" aria-hidden="true" />
+            Sealed
           </div>
         )}
 

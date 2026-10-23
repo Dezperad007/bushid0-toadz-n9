@@ -1,5 +1,6 @@
 import { type NextRequest, NextResponse } from "next/server"
 import { db, TOKEN_CONVERSION, calculateTokenValue } from "../../../lib/database"
+import { isInternalRequest } from "@/lib/internal-auth"
 
 // Activity point values
 // 100 points = $0.01 worth of random element at current market price
@@ -136,12 +137,17 @@ export async function GET(request: NextRequest) {
 // SECURITY: This endpoint requires internal authentication.
 // Points can ONLY be awarded by internal server calls, NOT external requests.
 // ============================================================================
-const INTERNAL_SECRET = process.env.DISTRIBUTION_WALLET_PRIVATE_KEY?.slice(-16) || "internal-only"
+// Browser clients must go through /api/auth/points, which forwards here with the secret.
 
 // POST endpoint - add activity and award points
 // Protected by rate limiting per FID (max 10 actions/hour)
 export async function POST(request: NextRequest) {
   try {
+    if (!isInternalRequest(request)) {
+      console.error("[SECURITY] Unauthenticated POST to /api/points-system rejected")
+      return NextResponse.json({ error: "Unauthorized. Use /api/auth/points." }, { status: 401 })
+    }
+
     console.log("[v0] POST /api/points-system - Starting")
     const body = await request.json()
     console.log("[v0] Request body received:", { fid: body.fid, activityType: body.activityType })

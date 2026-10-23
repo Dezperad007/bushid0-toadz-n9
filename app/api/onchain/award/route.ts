@@ -1,38 +1,30 @@
 import { NextResponse } from "next/server"
 import { awardPoints } from "@/lib/onchain"
+import { isInternalRequest } from "@/lib/internal-auth"
 
-// Note: This route uses your server wallet to award points on-chain.
-// Ensure DISTRIBUTION_WALLET_PRIVATE_KEY and TOAD_POINTS_ADDRESS are set.
+/**
+ * Signs an on-chain awardPoints() with the distribution wallet.
+ * Operator/server-only: nothing in the client calls this route.
+ */
+export async function POST(request: Request) {
+  if (!isInternalRequest(request)) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  }
 
-export const dynamic = "force-dynamic"
+  const body = await request.json().catch(() => null)
+  const fid = Number(body?.fid)
+  const amount = Number(body?.amount)
+  const reason = typeof body?.reason === "string" ? body.reason.slice(0, 64) : "operator_award"
 
-export async function POST(req: Request) {
+  if (!Number.isInteger(fid) || fid <= 0 || !Number.isInteger(amount) || amount <= 0 || amount > 1_000_000) {
+    return NextResponse.json({ error: "fid and amount must be positive integers" }, { status: 400 })
+  }
+
   try {
-    const body = await req.json().catch(() => ({}))
-    const fid = Number.parseInt(body?.fid)
-    const amount = Number.parseInt(body?.amount)
-    const reason = (body?.reason || "activity") as string
-
-    if (!Number.isFinite(fid) || fid <= 0) {
-      return NextResponse.json({ error: "Invalid fid" }, { status: 400 })
-    }
-    if (!Number.isFinite(amount) || amount <= 0) {
-      return NextResponse.json({ error: "Invalid amount" }, { status: 400 })
-    }
-
-    const { txHash } = await awardPoints(fid, amount, reason)
-
-    return NextResponse.json({
-      success: true,
-      txHash,
-      fid,
-      amount,
-      reason,
-      network: process.env.BASE_NETWORK?.toLowerCase() === "sepolia" ? "base-sepolia" : "base",
-      timestamp: new Date().toISOString(),
-    })
-  } catch (e: any) {
-    console.error("onchain award error:", e)
-    return NextResponse.json({ error: e?.message || "Failed to award points" }, { status: 500 })
+    const hash = await awardPoints(fid, amount, reason)
+    return NextResponse.json({ ok: true, hash })
+  } catch (error) {
+    console.error("[onchain/award] failed", error instanceof Error ? error.message : error)
+    return NextResponse.json({ error: "Award failed" }, { status: 500 })
   }
 }

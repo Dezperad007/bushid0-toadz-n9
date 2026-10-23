@@ -126,6 +126,21 @@ export interface OwnedNft {
   standard: "ERC-721" | "ERC-1155"
 }
 
+/**
+ * A Land Deed (or Lore chapter) is "sealed" until the contract publishes its
+ * per-token traits. Sealed tokens are real holdings and stay visible, but the
+ * gallery shelves them below revealed artifacts.
+ */
+export function isSealedNft(nft: Pick<OwnedNft, "collection" | "standard" | "traits" | "name">): boolean {
+  if (nft.standard !== "ERC-721") return false
+  if (nft.collection !== "DEEDS" && nft.collection !== "LORE") return false
+  if (nft.traits.length > 0) return false
+  return !nft.name || /sealed|unrevealed|hidden/i.test(nft.name) || nft.traits.length === 0
+}
+
+/** Display priority: revealed Deeds, then Taboshi, Seeds, Lore. Sealed tokens always sort last. */
+export const COLLECTION_DISPLAY_ORDER: NftCollectionKey[] = ["DEEDS", "TABOSHI1", "SEED", "LORE"]
+
 export interface CollectionHoldings {
   collection: NftCollectionMeta
   /** Distinct token ids held. */
