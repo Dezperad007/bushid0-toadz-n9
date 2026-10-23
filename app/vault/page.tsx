@@ -18,17 +18,6 @@ import { useQuickAuth } from "@/hooks/use-quick-auth"
 import { useWallet } from "@/hooks/use-wallet"
 import { COLLECTION_DISPLAY_ORDER, TOBYWORLD_NFT_COLLECTIONS } from "@/lib/tobyworld-nfts"
 
-function Stat({ label, value }: { label: string; value: number }) {
-  return (
-    <div className="flex flex-col">
-      <dt className="text-[10px] uppercase tracking-[0.2em] text-[#B7A9FF]">{label}</dt>
-      <dd className="font-serif text-2xl tracking-wide text-white [text-shadow:0_2px_8px_rgba(0,0,0,0.8)] lg:text-3xl">
-        {value.toLocaleString()}
-      </dd>
-    </div>
-  )
-}
-
 function openExternal(url: string) {
   if (typeof window !== "undefined") window.open(url, "_blank", "noopener,noreferrer")
 }
@@ -125,23 +114,14 @@ function VaultContent() {
                 aria-hidden
                 className="absolute inset-0 -z-10 bg-[linear-gradient(90deg,rgba(0,13,26,0.92)_0%,rgba(0,31,63,0.7)_45%,rgba(0,31,63,0.25)_100%)]"
               />
-              <div className="flex flex-col gap-5 px-5 py-6 sm:px-8 sm:py-8 lg:flex-row lg:items-end lg:justify-between lg:py-10">
-                <div className="flex max-w-xl flex-col gap-3">
-                  <h1 className="text-2xl sm:text-3xl lg:text-4xl [text-shadow:0_2px_12px_rgba(0,0,0,0.8)]">
-                    <TobyWorldWordmark subtitle="Shinsei Fukashin" />
-                  </h1>
-                  <p className="text-sm leading-relaxed text-gray-200 text-pretty [text-shadow:0_1px_6px_rgba(0,0,0,0.9)] sm:text-base">
-                    Your Land Deeds, TABOSHI, and Seeds across every wallet, catalogued with traits and rarity. Sealed
-                    deeds wait on their own shelf until they reveal.
-                  </p>
-                </div>
-                {holdings.data && (
-                  <dl className="flex flex-wrap gap-x-8 gap-y-3 rounded-lg border border-[#7B61FF]/30 bg-[#000d1a]/75 px-5 py-3 backdrop-blur-sm lg:shrink-0">
-                    <Stat label="Artifacts" value={holdings.data.totalUnique} />
-                    <Stat label="Units" value={holdings.data.totalUnits} />
-                    <Stat label="Wallets" value={addresses.length} />
-                  </dl>
-                )}
+              <div className="flex flex-col gap-3 px-5 py-6 sm:px-8 sm:py-8 lg:py-10">
+                <h1 className="text-2xl sm:text-3xl lg:text-4xl [text-shadow:0_2px_12px_rgba(0,0,0,0.8)]">
+                  <TobyWorldWordmark subtitle="Shinsei Fukashin" />
+                </h1>
+                <p className="max-w-xl text-sm leading-relaxed text-gray-200 text-pretty [text-shadow:0_1px_6px_rgba(0,0,0,0.9)] sm:text-base">
+                  Your Land Deeds, TABOSHI, and Seeds across every wallet, catalogued with traits and rarity. Sealed
+                  deeds wait on their own shelf until they reveal.
+                </p>
               </div>
             </div>
           </header>
