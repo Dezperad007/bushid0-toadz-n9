@@ -140,223 +140,285 @@ function Stub({ children, className = "" }: { children: ReactNode; className?: s
   return <div className={`absolute text-[7px] text-gray-300 ${className}`}>{children}</div>
 }
 
-/* ---------- Option A: Command Deck ---------- */
+function Divider() {
+  return <div className="my-0.5 h-px w-full bg-[#7B61FF]/30" />
+}
 
-function OptionADesktop() {
+/* Frames are drawn at 1.4x the first round so details read clearly. Desktop 588x330, phone 168x330. */
+
+/* ---------- Option 1: Two Pillars ----------
+   Left pillar = everything about YOU and the market. Right pillar = the seven Pathways. */
+
+function Opt1Desktop() {
+  return (
+    <>
+      <Stub className="left-3 top-2.5">
+        <Wordmark size={15} />
+      </Stub>
+      <Stub className="right-3 top-2.5 rounded-sm border border-gray-500 px-1.5 py-0.5 text-[8px]">Connect</Stub>
+
+      <Panel title="Pond" style={{ left: 14, top: 44, width: 232, bottom: 18 }} className="gap-2 p-3">
+        <StatRows />
+        <Divider />
+        <Wallet size={8} />
+        <Divider />
+        <Profile size={8} />
+      </Panel>
+
+      <Panel title="Pathways" style={{ right: 14, top: 44, width: 160 }} className="p-3">
+        <Buttons cols={1} size={9} />
+      </Panel>
+    </>
+  )
+}
+
+function Opt1Mobile() {
   return (
     <>
       <Stub className="left-2 top-1.5">
-        <Wordmark size={11} />
+        <Wordmark size={9} />
       </Stub>
       <Stub className="right-2 top-1.5 rounded-sm border border-gray-500 px-1 py-0.5">Connect</Stub>
-
-      <Panel title="Markets" style={{ left: 8, top: 26, width: 118 }}>
+      <Panel title="Pond" style={{ left: 8, right: 8, top: 30 }} className="gap-1.5">
         <StatRows compact />
-      </Panel>
-      <Panel title="Will" style={{ left: 8, top: 98, width: 118 }}>
-        <Wallet size={6} />
-      </Panel>
-      <Panel style={{ left: 8, top: 150, width: 118 }}>
+        <Divider />
+        <Wallet size={7} />
+        <Divider />
         <Profile size={6} />
       </Panel>
-
-      <Panel style={{ right: 8, bottom: 8, left: 136, padding: 6 }}>
-        <Buttons cols={7} size={6} />
+      <Panel title="Pathways" style={{ left: 8, right: 8, top: 176 }}>
+        <Buttons cols={2} size={7} />
       </Panel>
     </>
   )
 }
 
-function OptionAMobile() {
+/* ---------- Option 2: Hero + Dock ----------
+   One centred hero module (wordmark, markets, wallet). One slim dock of Pathways pinned to the bottom. */
+
+function Opt2Desktop() {
+  return (
+    <>
+      <Stub className="right-3 top-2.5 rounded-sm border border-gray-500 px-1.5 py-0.5 text-[8px]">Connect</Stub>
+
+      <Panel style={{ left: 134, right: 134, top: 34 }} className="items-center gap-2.5 p-4 text-center">
+        <Wordmark size={18} className="max-w-none text-center" />
+        <div className="w-full px-6">
+          <StatRows />
+        </div>
+        <Divider />
+        <div className="flex w-full items-center justify-between gap-4 px-6">
+          <Profile size={8} />
+          <Wallet size={8} />
+        </div>
+      </Panel>
+
+      <Panel style={{ left: 60, right: 60, bottom: 14 }} className="p-2">
+        <Buttons cols={7} size={8} />
+      </Panel>
+    </>
+  )
+}
+
+function Opt2Mobile() {
+  return (
+    <>
+      <Stub className="right-2 top-1.5 rounded-sm border border-gray-500 px-1 py-0.5">Connect</Stub>
+      <Panel style={{ left: 8, right: 8, top: 24 }} className="items-center gap-1.5 text-center">
+        <Wordmark size={10} className="max-w-none text-center" />
+        <div className="w-full">
+          <StatRows compact />
+        </div>
+        <Divider />
+        <Wallet size={7} />
+        <Profile size={6} />
+      </Panel>
+      <Panel style={{ left: 8, right: 8, bottom: 8 }}>
+        <Buttons cols={2} size={7} />
+      </Panel>
+    </>
+  )
+}
+
+/* ---------- Option 3: Ticker + Two Panels ----------
+   A thin market ticker spans the top. Below, Will/Profile left and Pathways right, with art breathing between. */
+
+function Opt3Desktop() {
+  return (
+    <>
+      <Stub className="left-3 top-2.5">
+        <Wordmark size={15} />
+      </Stub>
+      <Stub className="right-3 top-2.5 rounded-sm border border-gray-500 px-1.5 py-0.5 text-[8px]">Connect</Stub>
+
+      <Panel style={{ left: 14, right: 14, top: 44 }} className="flex-row items-center justify-around p-2">
+        {[
+          ["TOBY", "$3.40M", "text-[#3b82f6]"],
+          ["TABOSHI", "$1.18M", "text-[#22c55e]"],
+          ["PATIENCE", "$32.4M", "text-[#ef4444]"],
+        ].map(([n, v, c]) => (
+          <div key={n} className={`flex items-center gap-1.5 font-serif text-[9px] ${c}`}>
+            <span>{n}</span>
+            <span className="opacity-80">{v}</span>
+            <span className="text-[#ef4444]">▼ 5%</span>
+          </div>
+        ))}
+      </Panel>
+
+      <Panel title="Your Will" style={{ left: 14, bottom: 18, width: 220 }} className="gap-2 p-3">
+        <Wallet size={8} />
+        <Divider />
+        <Profile size={8} />
+      </Panel>
+
+      <Panel title="Pathways" style={{ right: 14, bottom: 18, width: 300 }} className="p-3">
+        <Buttons cols={2} size={8} />
+      </Panel>
+    </>
+  )
+}
+
+function Opt3Mobile() {
   return (
     <>
       <Stub className="left-2 top-1.5">
-        <Wordmark size={7} />
+        <Wordmark size={9} />
       </Stub>
       <Stub className="right-2 top-1.5 rounded-sm border border-gray-500 px-1 py-0.5">Connect</Stub>
-      <Panel title="Markets" style={{ left: 6, right: 6, top: 22 }}>
+      <Panel style={{ left: 8, right: 8, top: 30 }} className="gap-0.5 p-1.5">
         <StatRows compact />
       </Panel>
-      <Panel style={{ left: 6, right: 6, top: 74 }}>
+      <Panel title="Your Will" style={{ left: 8, right: 8, top: 84 }} className="gap-1.5">
+        <Wallet size={7} />
+        <Divider />
         <Profile size={6} />
       </Panel>
-      <Panel title="Will" style={{ left: 6, right: 6, top: 104 }}>
-        <Wallet size={6} />
-      </Panel>
-      <Panel style={{ left: 6, right: 6, bottom: 6, padding: 5 }}>
-        <Buttons cols={2} size={6} />
+      <Panel title="Pathways" style={{ left: 8, right: 8, bottom: 8 }}>
+        <Buttons cols={2} size={7} />
       </Panel>
     </>
   )
 }
 
-/* ---------- Option B: Shrine Columns ---------- */
+/* ---------- Option 4: Side Console ----------
+   Everything lives in ONE tall console hugging the left edge; the right two-thirds is pure art. */
 
-function OptionBDesktop() {
+function Opt4Desktop() {
+  return (
+    <>
+      <Stub className="right-3 top-2.5 rounded-sm border border-gray-500 px-1.5 py-0.5 text-[8px]">Connect</Stub>
+
+      <Panel style={{ left: 14, top: 14, bottom: 14, width: 236 }} className="gap-2.5 p-3">
+        <Wordmark size={14} className="max-w-none" />
+        <Divider />
+        <StatRows />
+        <Divider />
+        <div className="flex items-center justify-between gap-2">
+          <Profile size={7} />
+          <div className="rounded-sm bg-[#7B61FF] px-1.5 py-0.5 text-[7px] text-white">Connect</div>
+        </div>
+        <Divider />
+        <div className="font-serif text-[8px] uppercase tracking-[0.18em] text-[#B7A9FF]">Pathways</div>
+        <Buttons cols={2} size={7} />
+      </Panel>
+
+      <Stub className="bottom-3 right-3 text-[8px] italic text-gray-400">art breathes here</Stub>
+    </>
+  )
+}
+
+function Opt4Mobile() {
   return (
     <>
       <Stub className="right-2 top-1.5 rounded-sm border border-gray-500 px-1 py-0.5">Connect</Stub>
-
-      <Panel title="Markets" style={{ left: 8, top: 8, width: 104 }}>
+      <Panel style={{ left: 8, right: 8, top: 24, bottom: 8 }} className="gap-1.5">
+        <Wordmark size={10} className="max-w-none" />
+        <Divider />
         <StatRows compact />
-      </Panel>
-      <Panel style={{ left: 8, bottom: 8, width: 104 }}>
+        <Divider />
+        <Wallet size={7} />
         <Profile size={6} />
-      </Panel>
-
-      <div className="absolute left-1/2 top-1/2 flex w-[120px] -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-2">
-        <Wordmark size={13} className="text-center" />
-        <Panel className="relative" style={{ width: 110 }}>
-          <Wallet size={6} />
-        </Panel>
-      </div>
-
-      <Panel title="Pathways" style={{ right: 8, top: 22, bottom: 8, width: 92 }}>
-        <Buttons cols={1} size={6} />
+        <Divider />
+        <Buttons cols={2} size={7} />
       </Panel>
     </>
   )
 }
-
-function OptionBMobile() {
-  return (
-    <>
-      <Stub className="right-2 top-1.5 rounded-sm border border-gray-500 px-1 py-0.5">Connect</Stub>
-      <div className="absolute left-0 right-0 top-5 flex flex-col items-center gap-1.5 px-2">
-        <Wordmark size={8} className="text-center" />
-        <Panel className="relative" style={{ width: "100%" }}>
-          <Wallet size={6} />
-        </Panel>
-      </div>
-      <Panel title="Markets" style={{ left: 6, right: 6, top: 76 }}>
-        <StatRows compact />
-      </Panel>
-      <Panel style={{ left: 6, right: 6, top: 126 }}>
-        <Profile size={6} />
-      </Panel>
-      <Panel title="Pathways" style={{ left: 6, right: 6, bottom: 6, padding: 5 }}>
-        <Buttons cols={2} size={6} />
-      </Panel>
-    </>
-  )
-}
-
-/* ---------- Option C: Floating Islands ---------- */
-
-function OptionCDesktop() {
-  return (
-    <>
-      <Stub className="left-2 top-1.5">
-        <Wordmark size={11} />
-      </Stub>
-      <Stub className="right-2 top-1.5 rounded-sm border border-gray-500 px-1 py-0.5">Connect</Stub>
-
-      <Panel title="Markets" style={{ left: 10, top: 30, width: 112 }}>
-        <StatRows compact />
-      </Panel>
-
-      <Panel style={{ left: 72, top: 110, width: 104, rotate: "-1deg" }}>
-        <Profile size={6} />
-      </Panel>
-
-      <Panel title="Will" style={{ right: 96, top: 24, width: 96 }}>
-        <Wallet size={6} />
-      </Panel>
-
-      <Panel title="Pathways" style={{ right: 10, top: 40, width: 78 }}>
-        <Buttons cols={1} size={5.5} />
-      </Panel>
-
-      <Stub className="bottom-2 left-1/2 -translate-x-1/2 text-[#3b82f6]">Ready to track toads</Stub>
-    </>
-  )
-}
-
-function OptionCMobile() {
-  return (
-    <>
-      <Stub className="left-2 top-1.5">
-        <Wordmark size={7} />
-      </Stub>
-      <Stub className="right-2 top-1.5 rounded-sm border border-gray-500 px-1 py-0.5">Connect</Stub>
-      <Panel title="Markets" style={{ left: 6, width: 86, top: 22 }}>
-        <StatRows compact />
-      </Panel>
-      <Panel title="Will" style={{ right: 6, width: 60, top: 30 }}>
-        <Wallet size={5.5} />
-      </Panel>
-      <Panel style={{ left: 14, right: 14, top: 86 }}>
-        <Profile size={6} />
-      </Panel>
-      <Panel title="Pathways" style={{ left: 6, right: 6, bottom: 6, padding: 5 }}>
-        <Buttons cols={2} size={6} />
-      </Panel>
-    </>
-  )
-}
-
-/* ---------- Gallery ---------- */
 
 const OPTIONS = [
   {
-    id: "A",
-    name: "Command Deck",
-    tagline: "Left rail of cards, action bar pinned along the bottom.",
+    id: "1",
+    name: "Two Pillars",
+    modules: 2,
+    tagline: "You on the left, the world on the right. Art shows between and around them.",
     pros: [
-      "Art stays mostly uncovered in the centre and right; the island reads clearly.",
-      "Action buttons become a horizontal dock, which feels like a native desktop app.",
-      "Mobile collapses to a clean top-to-bottom stack with the dock as a 2-column grid.",
+      "Simplest mental model: one card is about you and the pond, the other is where to go.",
+      "Pathways keep their familiar vertical stack.",
+      "Mobile is two cards stacked, nothing hidden.",
     ],
-    cons: ["Seven buttons in one row get tight; dropdown buttons ($tudy, Merch) need care."],
-    Desktop: OptionADesktop,
-    Mobile: OptionAMobile,
+    cons: ["The left pillar is tall and dense; needs clear dividers inside."],
+    Desktop: Opt1Desktop,
+    Mobile: Opt1Mobile,
   },
   {
-    id: "B",
-    name: "Shrine Columns",
-    tagline: "Centre altar for the wordmark and wallet, utility columns on each side.",
+    id: "2",
+    name: "Hero + Dock",
+    modules: 2,
+    tagline: "A single centred hero card; Pathways become a slim dock along the bottom edge.",
     pros: [
-      "Wordmark + Connect become the hero, exactly where the eye lands.",
-      "Pathways stay a vertical column like today, so nothing has to be re-learned.",
-      "Symmetry suits the shrine art; left and right columns frame the island.",
+      "Most symmetrical and the most art visible on desktop.",
+      "The wordmark becomes a true hero instead of a label.",
+      "Dock is a familiar pattern from game launchers and OS taskbars.",
     ],
-    cons: ["Covers more art than A or C; centre column must stay narrow to work."],
-    Desktop: OptionBDesktop,
-    Mobile: OptionBMobile,
+    cons: ["Seven dock buttons get narrow on laptops; may need icons + labels.", "Hero card can feel floaty."],
+    Desktop: Opt2Desktop,
+    Mobile: Opt2Mobile,
   },
   {
-    id: "C",
-    name: "Floating Islands",
-    tagline: "Modules drift around the art at different sizes and offsets, like lily pads.",
+    id: "3",
+    name: "Ticker + Two Panels",
+    modules: 3,
+    tagline: "A thin market ticker spans the top; Will/Profile and Pathways anchor the bottom corners.",
     pros: [
-      "Most atmospheric; feels like a world, not a dashboard.",
-      "Each module can be sized to its content (stats wide, wallet small).",
-      "Mobile keeps a hint of the drift with two staggered cards up top.",
+      "Markets read like a ticker tape, which is what they are.",
+      "The middle band of the art is fully clear; the composition frames the shrine.",
+      "Pathways in a 2-column grid are compact without crowding.",
     ],
-    cons: [
-      "Hardest to keep tidy as content grows (long names, extra buttons).",
-      "Needs a consistent anchoring rule so it doesn't look random on wide screens.",
+    cons: ["Three modules on mobile means more scrolling than Option 1 or 2."],
+    Desktop: Opt3Desktop,
+    Mobile: Opt3Mobile,
+  },
+  {
+    id: "4",
+    name: "Side Console",
+    modules: 1,
+    tagline: "Everything in one tall console on the left; the right two-thirds is uninterrupted art.",
+    pros: [
+      "Maximum art. The page becomes a scene with a HUD, not a dashboard.",
+      "One module means one visual language, one scroll area, nothing to align.",
+      "Mobile is literally the same console, full width.",
     ],
-    Desktop: OptionCDesktop,
-    Mobile: OptionCMobile,
+    cons: ["Closest to the current single card, just moved aside; less of a change."],
+    Desktop: Opt4Desktop,
+    Mobile: Opt4Mobile,
   },
 ]
 
 export function LayoutOptionsGallery() {
   return (
     <main className="min-h-screen bg-[#000d1a] px-4 py-10 text-white sm:px-8">
-      <div className="mx-auto flex max-w-6xl flex-col gap-10">
+      <div className="mx-auto flex max-w-7xl flex-col gap-10">
         <header className="flex flex-col gap-2">
           <span className="text-[10px] uppercase tracking-[0.25em] text-[#7B61FF]">Design review · home page</span>
-          <h1 className="font-serif text-3xl tracking-wide">Three ways to split the card into modules</h1>
+          <h1 className="font-serif text-3xl tracking-wide">Round 2: fewer, larger modules</h1>
           <p className="max-w-2xl text-sm leading-relaxed text-gray-400 text-pretty">
-            Same content in every option: wordmark, Connect, Markets, Test Your Will, profile/points, and the seven
-            Pathway buttons. Only placement changes. Each is shown at a 16:9 desktop and a phone, drawn over the real
-            background art. Pick one (or mix pieces) and I&apos;ll build it for real.
+            Same content every time: wordmark, Connect, Markets, Test Your Will, profile/points, and the seven Pathway
+            buttons. Each option uses one to three modules, drawn to scale over the real background art at desktop and
+            phone. Pick one (or mix pieces) and I&apos;ll build it for real.
           </p>
         </header>
 
-        {OPTIONS.map(({ id, name, tagline, pros, cons, Desktop, Mobile }) => (
+        {OPTIONS.map(({ id, name, modules, tagline, pros, cons, Desktop, Mobile }) => (
           <section
             key={id}
             aria-labelledby={`opt-${id}`}
@@ -369,14 +431,19 @@ export function LayoutOptionsGallery() {
                   <h2 id={`opt-${id}`} className="font-serif text-xl tracking-wide">
                     {name}
                   </h2>
-                  <p className="text-sm text-gray-400">{tagline}</p>
+                  <p className="text-sm text-gray-400">
+                    <span className="text-[#B7A9FF]">
+                      {modules} module{modules === 1 ? "" : "s"}
+                    </span>{" "}
+                    · {tagline}
+                  </p>
                 </div>
               </div>
               <div className="flex flex-wrap items-end gap-6">
-                <Frame width={420} height={236} label="Desktop">
+                <Frame width={588} height={330} label="Desktop">
                   <Desktop />
                 </Frame>
-                <Frame width={120} height={236} label="Mobile">
+                <Frame width={168} height={330} label="Mobile">
                   <Mobile />
                 </Frame>
               </div>
