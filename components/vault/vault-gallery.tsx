@@ -2,12 +2,14 @@
 
 import { useMemo, useState } from "react"
 import useSWR from "swr"
-import { ArrowDownWideNarrow, RefreshCw } from "lucide-react"
+import { ArrowDownWideNarrow, ChevronDown, Lock, RefreshCw } from "lucide-react"
 import { NftCard } from "@/components/vault/nft-card"
 import { NftDetailSheet } from "@/components/vault/nft-detail-sheet"
 import { RarityIndexPanel, useRarityStatus } from "@/components/vault/rarity-index-panel"
 import {
+  COLLECTION_DISPLAY_ORDER,
   TOBYWORLD_NFT_COLLECTIONS,
+  isSealedNft,
   type CollectionHoldings,
   type NftCollectionKey,
   type NftHoldingsResult,
@@ -60,23 +62,36 @@ export function VaultGallery({ addresses, focus, walletNames, onOpenExternal }: 
   const [filter, setFilter] = useState<Filter>("ALL")
   const [sort, setSort] = useState<Sort>("id")
   const [selected, setSelected] = useState<OwnedNft | null>(null)
+  const [showSealed, setShowSealed] = useState(false)
 
-  const collections = useMemo(() => (data ? applyFocus(data.collections, focus) : []), [data, focus])
+  const collections = useMemo(() => {
+    const scoped = data ? applyFocus(data.collections, focus) : []
+    const rank = (k: NftCollectionKey) => COLLECTION_DISPLAY_ORDER.indexOf(k)
+    return [...scoped].sort((a, b) => rank(a.collection.key) - rank(b.collection.key))
+  }, [data, focus])
   const totalUnique = collections.reduce((s, c) => s + c.uniqueCount, 0)
 
-  const visible = useMemo(() => {
+  // Revealed artifacts lead; sealed deeds are shelved below, still browsable.
+  const { revealed, sealed } = useMemo(() => {
     const buckets = filter === "ALL" ? collections : collections.filter((c) => c.collection.key === filter)
     const items = buckets.flatMap((c) => c.items)
-    if (sort === "rarity") {
-      return [...items].sort((a, b) => {
-        if (a.rarity && b.rarity) return a.rarity.rank - b.rarity.rank
-        if (a.rarity) return -1
-        if (b.rarity) return 1
-        return 0
-      })
+    const byRarity = (a: OwnedNft, b: OwnedNft) => {
+      if (a.rarity && b.rarity) return a.rarity.rank - b.rarity.rank
+      if (a.rarity) return -1
+      if (b.rarity) return 1
+      return 0
     }
-    return items
+    const byCollection = (a: OwnedNft, b: OwnedNft) =>
+      COLLECTION_DISPLAY_ORDER.indexOf(a.collection) - COLLECTION_DISPLAY_ORDER.indexOf(b.collection)
+    const revealedItems = items.filter((n) => !isSealedNft(n))
+    const sealedItems = items.filter(isSealedNft)
+    const ordered =
+      sort === "rarity"
+        ? [...revealedItems].sort(byRarity)
+        : [...revealedItems].sort((a, b) => byCollection(a, b) || byRarity(a, b))
+    return { revealed: ordered, sealed: sealedItems }
   }, [collections, filter, sort])
+  const visible = revealed
 
   if (isLoading) return <VaultSkeleton />
 
@@ -162,7 +177,14 @@ export function VaultGallery({ addresses, focus, walletNames, onOpenExternal }: 
         <div className="text-xs text-gray-400">
           {filter === "ALL" ? (
             <>
-              <span className="font-semibold text-white">{totalUnique}</span> artifacts across{" "}
+              <span className="font-semibold text-white">{visible.length}</span> revealed
+              {sealed.length > 0 && (
+                <>
+                  {" "}
+                  · <span className="font-semibold text-white">{sealed.length}</span> sealed
+                </>
+              )}{" "}
+              across{" "}
               <span className="font-semibold text-white">{collections.filter((c) => c.uniqueCount > 0).length}</span>{" "}
               collections
               {addresses.length > 1 && !focus && (
@@ -219,10 +241,17 @@ export function VaultGallery({ addresses, focus, walletNames, onOpenExternal }: 
 
       {showRarityPanel && <RarityIndexPanel collection={rarityCollection} onComplete={() => mutate()} />}
 
-      {visible.length === 0 ? (
+      {visible.length === 0 && sealed.length === 0 ? (
         <EmptyVault filter={filter} onOpenExternal={onOpenExternal} />
+      ) : visible.length === 0 ? (
+        <div className="rounded-lg border border-dashed border-[#7B61FF]/30 p-6 text-center">
+          <div className="font-serif text-base tracking-wide text-white">Nothing revealed yet</div>
+          <p className="mx-auto mt-1 max-w-sm text-xs leading-relaxed text-gray-400 text-pretty">
+            Every token here is still sealed. They are shelved below until the contract publishes their traits.
+          </p>
+        </div>
       ) : (
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5">
           {visible.map((nft, i) => (
             <NftCard
               key={`${nft.collection}-${nft.tokenId}`}
@@ -239,6 +268,54 @@ export function VaultGallery({ addresses, focus, walletNames, onOpenExternal }: 
             />
           ))}
         </div>
+      )}
+
+      {sealed.length > 0 && (
+        <section aria-labelledby="sealed-heading" className="flex flex-col gap-3">
+          <button
+            type="button"
+            onClick={() => setShowSealed((v) => !v)}
+            aria-expanded={showSealed}
+            aria-controls="sealed-grid"
+            className="group flex items-center gap-3 rounded-lg border border-[#7B61FF]/20 bg-[#001F3F]/60 px-4 py-3 text-left transition-colors hover:border-[#7B61FF]/50"
+          >
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#7B61FF]/40 text-[#B7A9FF]">
+              <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+            </span>
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span id="sealed-heading" className="font-serif text-xs tracking-[0.18em] text-white">
+                SEALED · {sealed.length}
+              </span>
+              <span className="truncate text-[11px] text-gray-500">
+                Unrevealed Land Deeds and Lore. Still yours; art and traits unlock on reveal.
+              </span>
+            </span>
+            <ChevronDown
+              className={`h-4 w-4 shrink-0 text-gray-400 transition-transform ${showSealed ? "rotate-180" : ""}`}
+              aria-hidden="true"
+            />
+          </button>
+          {showSealed && (
+            <div id="sealed-grid" className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5">
+              {sealed.map((nft, i) => (
+                <NftCard
+                  key={`${nft.collection}-${nft.tokenId}`}
+                  nft={nft}
+                  index={i}
+                  sealed
+                  onSelect={setSelected}
+                  holderLabel={
+                    !focus && addresses.length > 1 && nft.holders.length === 1
+                      ? walletNames[nft.holders[0].address]
+                      : !focus && nft.holders.length > 1
+                        ? `${nft.holders.length} wallets`
+                        : undefined
+                  }
+                />
+              ))}
+            </div>
+          )}
+        </section>
       )}
 
       <NftDetailSheet

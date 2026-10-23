@@ -22,8 +22,12 @@ import {
   hasSigningProvider,
   isUserRejection,
   prepareSigner,
+  sendBatch,
   sendSequential,
+  supportsBatchCalls,
+  waitForBatch,
   waitForSwap,
+  type UnsignedTx,
 } from "@/lib/wallet-tx"
 import type { WalletToken } from "@/app/api/wallet/tokens/route"
 
@@ -50,6 +54,7 @@ type RowStatus =
   | { kind: "quoting" }
   | { kind: "quoted"; quote: QuoteInfo }
   | { kind: "no-route"; reason: string }
+  | { kind: "building" }
   | { kind: "approving" }
   | { kind: "signing" }
   | { kind: "pending"; hash: string }
@@ -79,6 +84,7 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
   const [showUnpriced, setShowUnpriced] = useState(false)
   const [banner, setBanner] = useState<string | null>(null)
   const [canSign, setCanSign] = useState<boolean | null>(null)
+  const [canBatch, setCanBatch] = useState<boolean | null>(null)
 
   useEffect(() => {
     let alive = true
@@ -87,6 +93,22 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
       alive = false
     }
   }, [sdk])
+
+  // Probe EIP-5792 once we know who is signing, so the review copy is honest
+  // about whether this will be one signature or several.
+  useEffect(() => {
+    if (!walletAddress || canSign !== true) return
+    let alive = true
+    ;(async () => {
+      const { getSigningProvider } = await import("@/lib/wallet-tx")
+      const p = await getSigningProvider(sdk)
+      const ok = p ? await supportsBatchCalls(p, walletAddress) : false
+      if (alive) setCanBatch(ok)
+    })()
+    return () => {
+      alive = false
+    }
+  }, [sdk, walletAddress, canSign])
 
   const tokens = data?.tokens ?? []
 
@@ -176,7 +198,27 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
     await Promise.all([worker(), worker(), worker()])
   }
 
-  // Step 2: user signs each swap in their own wallet, one at a time.
+  const buildFor = async (t: WalletToken): Promise<UnsignedTx[]> => {
+    const res = await fetch("/api/swap/build", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        wallet: walletAddress,
+        sellToken: t.address,
+        buyToken: TARGETS[target].address,
+        amount: t.balance,
+        slippageBps: 150,
+      }),
+    })
+    const build = await res.json()
+    if (!res.ok || build.error) throw new Error(build.error ?? "Could not build swap")
+    const txs: UnsignedTx[] = build.txs ?? []
+    if (!txs.length) throw new Error("Router returned nothing to sign")
+    return txs
+  }
+
+  // Step 2: sign. One wallet_sendCalls bundle when the wallet supports EIP-5792,
+  // otherwise the sequential one-signature-per-swap path.
   const executeSweep = async () => {
     if (!walletAddress) return
     const plan = selectedTokens.filter((t) => status[t.address.toLowerCase()]?.kind === "quoted")
@@ -194,25 +236,81 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
       return
     }
 
+    const batchable = canBatch ?? (await supportsBatchCalls(provider, walletAddress))
+
+    if (batchable) {
+      // Build every swap first so a single stale route can't poison the bundle.
+      const bundle: UnsignedTx[] = []
+      const included: WalletToken[] = []
+      setStatus((s) => ({
+        ...s,
+        ...Object.fromEntries(plan.map((t) => [t.address.toLowerCase(), { kind: "building" as const }])),
+      }))
+      await Promise.all(
+        plan.map(async (t) => {
+          const key = t.address.toLowerCase()
+          try {
+            const txs = await buildFor(t)
+            bundle.push(...txs)
+            included.push(t)
+          } catch (e: any) {
+            setStatus((s) => ({ ...s, [key]: { kind: "failed", reason: e?.message ?? "Build failed" } }))
+          }
+        }),
+      )
+
+      if (included.length === 0) {
+        setBanner("None of the selected tokens could be built into a swap right now.")
+        setStep("review")
+        return
+      }
+
+      const keys = included.map((t) => t.address.toLowerCase())
+      const mark = (st: RowStatus) => setStatus((s) => ({ ...s, ...Object.fromEntries(keys.map((k) => [k, st])) }))
+
+      try {
+        mark({ kind: "signing" })
+        const id = await sendBatch(provider, walletAddress, bundle)
+        mark({ kind: "pending", hash: id })
+        const outcome = await waitForBatch(provider, id, { intervalMs: 1000, maxPolls: 60 })
+        // A bundle lands as one on-chain tx; every included row shares its hash.
+        const hash = outcome.hashes[0] ?? id
+        if (outcome.status === "reverted") {
+          mark({ kind: "failed", reason: "Bundle reverted on-chain. Nothing moved." })
+        } else {
+          mark({ kind: "done", hash })
+        }
+      } catch (e: any) {
+        if (isUserRejection(e)) {
+          mark({ kind: "skipped" })
+          setBanner("Sweep cancelled: you declined the signature. Nothing was sent.")
+        } else {
+          // Wallet claimed batch support but refused the bundle — fall back to
+          // signing one at a time rather than leaving the user stuck.
+          setBanner("Your wallet could not take the bundle as one signature. Signing each swap instead.")
+          setCanBatch(false)
+          await sweepSequential(provider, included)
+        }
+      }
+
+      setStep("summary")
+      rescanWallet()
+      return
+    }
+
+    await sweepSequential(provider, plan)
+    setStep("summary")
+    rescanWallet()
+  }
+
+  const sweepSequential = async (provider: Awaited<ReturnType<typeof prepareSigner>>, plan: WalletToken[]) => {
+    if (!walletAddress) return
     for (const t of plan) {
       const key = t.address.toLowerCase()
       try {
-        setStatus((s) => ({ ...s, [key]: { kind: "signing" } }))
-        const res = await fetch("/api/swap/build", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            wallet: walletAddress,
-            sellToken: t.address,
-            buyToken: TARGETS[target].address,
-            amount: t.balance,
-            slippageBps: 150,
-          }),
-        })
-        const build = await res.json()
-        if (!res.ok || build.error) throw new Error(build.error ?? "Could not build swap")
-
-        const hash = await sendSequential(provider, walletAddress, build.txs ?? [], (phase) =>
+        setStatus((s) => ({ ...s, [key]: { kind: "building" } }))
+        const txs = await buildFor(t)
+        const hash = await sendSequential(provider, walletAddress, txs, (phase) =>
           setStatus((s) => ({ ...s, [key]: { kind: phase } })),
         )
         setStatus((s) => ({ ...s, [key]: { kind: "pending", hash } }))
@@ -235,9 +333,6 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
         setStatus((s) => ({ ...s, [key]: { kind: "failed", reason: e?.message ?? "Failed" } }))
       }
     }
-
-    setStep("summary")
-    rescanWallet()
   }
 
   // Chain-verified rescan so swept tokens leave the list immediately, with a
@@ -496,13 +591,17 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
                   ) : (
                     <>
                       <Zap className="mr-1.5 h-3 w-3" />
-                      Sign {quotedCount} swap{quotedCount === 1 ? "" : "s"}
+                      {canBatch && quotedCount > 1
+                        ? `Sweep ${quotedCount} tokens · 1 signature`
+                        : `Sign ${quotedCount} swap${quotedCount === 1 ? "" : "s"}`}
                     </>
                   )}
                 </Button>
               </div>
               <p className="text-center text-[10px] leading-relaxed text-zinc-600">
-                Each swap is a separate signature in your wallet. Approvals are exact-amount, never unlimited.
+                {canBatch
+                  ? "All selected swaps (and their exact-amount approvals) are bundled into one atomic transaction. One signature, all or nothing."
+                  : "Each swap is a separate signature in your wallet. Approvals are exact-amount, never unlimited."}
               </p>
             </>
           )}
@@ -510,7 +609,7 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
           {step === "sweeping" && (
             <div className="flex items-center justify-center gap-2 py-2 text-xs text-emerald-400">
               <Loader2 className="h-4 w-4 animate-spin" />
-              Confirm each swap in your wallet...
+              {canBatch ? "Confirm the bundle in your wallet..." : "Confirm each swap in your wallet..."}
             </div>
           )}
 
@@ -583,6 +682,8 @@ function RowBadge({ status }: { status: RowStatus }) {
       return <span className={`${cls} bg-emerald-900/60 text-emerald-300`}>ready</span>
     case "no-route":
       return <span className={`${cls} bg-zinc-800 text-zinc-500`}>no route</span>
+    case "building":
+      return <span className={`${cls} bg-blue-900/60 text-blue-300`}>routing…</span>
     case "approving":
       return <span className={`${cls} bg-blue-900/60 text-blue-300`}>approve…</span>
     case "signing":

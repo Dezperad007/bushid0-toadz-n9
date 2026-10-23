@@ -172,6 +172,89 @@ export async function sendSequential(
 }
 
 /**
+ * EIP-5792 atomic batching. Coinbase Smart Wallet, Base App, and the Farcaster
+ * wallet all answer `wallet_sendCalls`, so a multi-token sweep can be ONE
+ * signature. We probe capabilities first and never assume support.
+ */
+export async function supportsBatchCalls(provider: Eip1193Provider, wallet: string): Promise<boolean> {
+  try {
+    const caps = await provider.request({ method: "wallet_getCapabilities", params: [wallet] })
+    const forBase = caps?.[BASE_CHAIN_ID_HEX] ?? caps?.[String(BASE_CHAIN_ID)] ?? caps?.["0x2105"]
+    if (forBase?.atomicBatch?.supported === true) return true
+    if (forBase?.atomic?.status === "supported" || forBase?.atomic?.status === "ready") return true
+    // Some wallets return capabilities but omit the atomic key; treat as unsupported.
+    return false
+  } catch {
+    return false
+  }
+}
+
+export type BatchOutcome =
+  | { status: "confirmed"; hashes: string[] }
+  | { status: "reverted"; hashes: string[] }
+  | { status: "timeout"; hashes: string[] }
+
+/**
+ * Send every tx as ONE wallet_sendCalls bundle and resolve the call-bundle id.
+ * Throws the wallet's rejection error untouched so `isUserRejection` works.
+ */
+export async function sendBatch(provider: Eip1193Provider, wallet: string, txs: UnsignedTx[]): Promise<string> {
+  if (!txs.length) throw new Error("Nothing to sign.")
+  const calls = txs.map((tx) => ({
+    to: tx.to,
+    data: tx.data,
+    value: toHexQuantity(tx.value),
+  }))
+  const res = await provider.request({
+    method: "wallet_sendCalls",
+    params: [
+      {
+        version: "2.0.0",
+        chainId: BASE_CHAIN_ID_HEX,
+        from: wallet,
+        atomicRequired: true,
+        calls,
+      },
+    ],
+  })
+  // v1 wallets return the id string directly; v2 wallets return { id }.
+  const id = typeof res === "string" ? res : res?.id
+  if (!id) throw new Error("Wallet did not return a batch id.")
+  return id
+}
+
+/**
+ * Poll wallet_getCallsStatus until the bundle is final.
+ * EIP-5792 status codes: 100 pending, 200 confirmed, 4xx/5xx failure.
+ */
+export async function waitForBatch(
+  provider: Eip1193Provider,
+  id: string,
+  opts: { intervalMs?: number; maxPolls?: number } = {},
+): Promise<BatchOutcome> {
+  const { intervalMs = 1000, maxPolls = 60 } = opts
+  let hashes: string[] = []
+  for (let i = 0; i < maxPolls; i++) {
+    try {
+      const s = await provider.request({ method: "wallet_getCallsStatus", params: [id] })
+      const receipts: Array<{ transactionHash?: string; status?: string }> = s?.receipts ?? []
+      hashes = receipts.map((r) => r.transactionHash).filter(Boolean) as string[]
+      const code: number | string | undefined = s?.status
+      if (code === 200 || code === "CONFIRMED") {
+        const anyRevert = receipts.some((r) => r.status === "0x0")
+        return { status: anyRevert ? "reverted" : "confirmed", hashes }
+      }
+      if (typeof code === "number" && code >= 400) return { status: "reverted", hashes }
+      if (code === "FAILED" || code === "REVERTED") return { status: "reverted", hashes }
+    } catch {
+      /* keep polling */
+    }
+    await new Promise((r) => setTimeout(r, intervalMs))
+  }
+  return { status: "timeout", hashes }
+}
+
+/**
  * Poll /api/swap/status until the tx is (pre)confirmed, reverted, or we give up.
  *
  * "reverted" is only returned for a mined receipt with status 0x0. A tx that is

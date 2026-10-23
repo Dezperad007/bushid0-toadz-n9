@@ -1981,10 +1981,11 @@ Seek the mystical tracker: ${baseUrl}`
             onSwitch={() => setShowWalletPicker(true)}
             onDisconnect={handleDisconnectWallet}
           />
-          <div className="relative z-10 overflow-y-auto overflow-x-hidden border-2 border-[#7B61FF] rounded-lg p-4 sm:p-5 text-white w-full max-w-md text-center max-h-[90vh] bg-[#001F3F]/40 backdrop-blur-sm">
-            <div className="relative z-10">
+          <div className="relative z-10 overflow-y-auto overflow-x-hidden border-2 border-[#7B61FF] rounded-lg p-4 sm:p-5 text-white w-full max-w-md text-center max-h-[90vh] bg-[#001F3F]/40 backdrop-blur-sm lg:max-w-5xl lg:rounded-xl lg:p-8 lg:text-left xl:p-10">
+            {/* Desktop: a two-column dashboard via named grid areas; mobile keeps the single stacked card. */}
+            <div className="relative z-10 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] lg:gap-x-10 lg:gap-y-6 lg:[grid-template-areas:'title_title'_'stats_actions'_'wallet_actions'_'profile_actions'_'points_actions'_'history_actions'_'status_status']">
 
-            <h1 className="text-xl sm:text-2xl font-serif font-bold mb-4 sm:mb-5 tracking-wide">
+            <h1 className="text-xl sm:text-2xl font-serif font-bold mb-4 sm:mb-5 tracking-wide lg:mb-0 lg:text-4xl lg:[grid-area:title] lg:border-b lg:border-[#7B61FF]/30 lg:pb-5">
                 <span className="text-purple-400">B</span>
                 <span className="text-red-400">u</span>
                 <span className="text-orange-400">s</span>
@@ -2007,7 +2008,7 @@ Seek the mystical tracker: ${baseUrl}`
                 <span className="text-green-400">r</span>
               </h1>
 
-            <div className="mb-4 sm:mb-5 space-y-2 font-serif tracking-wide">
+            <div className="mb-4 sm:mb-5 space-y-2 font-serif tracking-wide lg:mb-0 lg:space-y-3 lg:rounded-lg lg:border lg:border-[#7B61FF]/30 lg:bg-[#001F3F]/60 lg:p-5 lg:[grid-area:stats]">
               {(() => {
                 // Pick the price % and holder delta for the currently-cycling timeframe.
                 const tfLabel = statsTimeframe === "24h" ? "24H" : statsTimeframe === "7d" ? "7D" : "30D"
@@ -2084,7 +2085,7 @@ Seek the mystical tracker: ${baseUrl}`
                       return (
                         <div
                           key={row.label}
-                          className={`flex items-center justify-between gap-2 text-sm sm:text-base ${row.color}`}
+                          className={`flex items-center justify-between gap-2 text-sm sm:text-base lg:text-lg ${row.color}`}
                         >
                           <span>
                             <strong>{row.label}:</strong> {row.mc} MC
@@ -2125,8 +2126,8 @@ Seek the mystical tracker: ${baseUrl}`
             {/* Removed authentication status display section for cleaner UI */}
 
             {/* Wallet Integration Section */}
-            <div className="p-3 bg-gray-900 border border-gray-700 rounded-lg mb-4 py-3 px-20">
-              <div className="text-sm font-serif font-semibold mb-3 tracking-wide">Test Your Will</div>
+            <div className="p-3 bg-gray-900 border border-gray-700 rounded-lg mb-4 py-3 px-20 lg:mb-0 lg:border-[#7B61FF]/30 lg:bg-[#001F3F]/60 lg:p-5 lg:[grid-area:wallet]">
+              <div className="text-sm font-serif font-semibold mb-3 tracking-wide lg:text-base">Test Your Will</div>
 
               {!wallet.isConnected ? (
                 <button
@@ -2216,8 +2217,8 @@ Seek the mystical tracker: ${baseUrl}`
               )}
             </div>
 
-            <div className="space-y-3">
-              <div className="flex items-center gap-3">
+            <div className="space-y-3 lg:contents lg:space-y-0">
+              <div className="flex items-center gap-3 lg:[grid-area:profile]">
                 {/* Profile Picture - clickable to edit */}
                 {(wallet.isConnected || isAuthenticated) && (
                   <button
@@ -2282,7 +2283,7 @@ Seek the mystical tracker: ${baseUrl}`
               </div>
 
               {/* Enhanced User Stats with Claims History */}
-              <div className="grid grid-cols-2 gap-2 text-xs sm:text-sm">
+              <div className="grid grid-cols-2 gap-2 text-xs sm:text-sm lg:text-base lg:[grid-area:points]">
                 <div className="font-semibold text-green-400">
                   Available Points: {!pointsRevealed && (wallet.isConnected || isAuthenticated)
                     ? "?"
@@ -2305,7 +2306,7 @@ Seek the mystical tracker: ${baseUrl}`
 
               {/* Claims History Dropdown */}
               {showClaimsHistory && userPoints?.claimsHistory && (
-                <div className="mb-4 p-3 bg-gray-900 border border-gray-700 rounded-lg max-h-48 overflow-y-auto">
+                <div className="mb-4 p-3 bg-gray-900 border border-gray-700 rounded-lg max-h-48 overflow-y-auto lg:mb-0 lg:[grid-area:history]">
                   <div className="text-sm font-semibold mb-2">🏆 Elemental Claims History</div>
                   {userPoints.claimsHistory.length === 0 ? (
                     <div className="text-xs text-gray-400">
@@ -2348,7 +2349,7 @@ Seek the mystical tracker: ${baseUrl}`
                 </div>
               )}
 
-              <div className="flex flex-col gap-2 sm:gap-3 mt-4 sm:mt-5 px-14">
+              <div className="flex flex-col gap-2 sm:gap-3 mt-4 sm:mt-5 px-14 lg:mt-0 lg:self-start lg:rounded-lg lg:border lg:border-[#7B61FF]/30 lg:bg-[#001F3F]/60 lg:p-5 lg:[grid-area:actions]">
                 {/* ENHANCED REVEAL BUTTON - With REAL LIVE data indicator */}
                 <Button
                   onClick={handleReveal}
@@ -2616,7 +2617,7 @@ Seek the mystical tracker: ${baseUrl}`
 
               {status && (
                 <div
-                  className={`mt-3 text-xs sm:text-sm transition-colors duration-200 ${
+                  className={`mt-3 text-xs sm:text-sm transition-colors duration-200 lg:mt-0 lg:text-center lg:[grid-area:status] ${
                     status.includes("Error") || status.includes("Failed") || status.includes("❌")
                       ? "text-red-400"
                       : status.includes("success") ||

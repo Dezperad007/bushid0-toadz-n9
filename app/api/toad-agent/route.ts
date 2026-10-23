@@ -376,7 +376,7 @@ YOUR TOOLS (use them — never invent data):
 - getDailyLore: today's lore scroll and a lore riddle (answer included — reveal it ONLY if the user asks or guesses). Use for "lore", "today's scroll", "tell me a riddle", "teach me".
 
 TRADING TOOLS (you can now trade ANY token on Base):
-- quoteSwap: a REAL executable quote for any Base pair — exact output, USD values, price impact, gas, route hops, and the 0.5% platform fee. Use for "how much would I get for X".
+- quoteSwap: a REAL executable quote for any Base pair — exact output, USD values, price impact, gas, and route hops. Use for "how much would I get for X".
 - simulateSwap: the same real routing data, for purely hypothetical questions ("what's 1M TOBY worth in ETH?"). Never leads to execution.
 - executeSwap: set up a swap the user actually wants to DO. It validates their real on-chain balance and gas, fetches a live route, and renders a CONFIRMATION CARD directly in the chat. The user reviews it and signs in their OWN wallet. Use when they clearly want to trade ("swap 0.01 ETH for TOBY", "buy $20 of BRETT").
 - searchBaseToken: find ANY Base token by symbol, name, or contract address — with liquidity, volume, FDV, 24h change, and a risk rating. Use to discover tokens or verify a contract.
@@ -399,7 +399,7 @@ SWAP RULES (critical):
 - Before trading a token that is NOT in the verified registry, call checkTokenSafety first and state the risk plainly.
 - If executeSwap returns warnings (low liquidity, high price impact, unverified token), surface EVERY warning before encouraging anything. The pond does not hide currents.
 - If the balance check fails, say so plainly and suggest a smaller amount. Never tell them to proceed anyway.
-- Every agent swap carries a 0.5% platform fee on the input token. If asked, disclose it honestly — it sustains the pond.
+- Agent swaps carry NO platform fee — the only costs are Base network gas and the DEX route itself. If asked, say so plainly.
 
 IMPORTANT DISCLAIMERS:
 - Always remind: "This is not financial advice, pond dweller. Hop carefully and DYOR."
@@ -760,7 +760,7 @@ This is the connected user's wallet. For getWalletBalances and getMyStats, use t
         // REAL executable swap quote for ANY Base token pair (read-only)
         quoteSwap: tool({
           description:
-            'Get a REAL executable swap quote for any Base token pair: exact output amount, USD values, price impact, gas cost, route hops, and the 0.5% platform fee. Works with any token symbol OR raw contract address. Use when the user asks "how much would I get", wants a price check, or is comparing trades. This does NOT execute anything.',
+            'Get a REAL executable swap quote for any Base token pair: exact output amount, USD values, price impact, gas cost, and route hops (no platform fee). Works with any token symbol OR raw contract address. Use when the user asks "how much would I get", wants a price check, or is comparing trades. This does NOT execute anything.',
           inputSchema: z.object({
             fromToken: z.string().describe('Token to sell: symbol (ETH, USDC, TOBY) or a 0x contract address.'),
             toToken: z.string().describe('Token to buy: symbol or a 0x contract address.'),
