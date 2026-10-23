@@ -1,5 +1,6 @@
 import { type NextRequest, NextResponse } from "next/server"
 import { ethers } from "ethers"
+import { isInternalRequest } from "@/lib/internal-auth"
 
 // Token configurations
 const TOKENS = {
@@ -56,18 +57,14 @@ interface BatchDistributionResponse {
 // ============================================================================
 // SECURITY: This endpoint requires admin authentication.
 // ============================================================================
-const ADMIN_SECRET = process.env.ADMIN_SECRET || process.env.DISTRIBUTION_WALLET_PRIVATE_KEY?.slice(-16)
-
 /**
  * Batch token distribution endpoint
  * Sends tokens to multiple recipients in a single transaction
- * REQUIRES ADMIN AUTHENTICATION
+ * REQUIRES ADMIN AUTHENTICATION (X-Internal-Auth or Authorization: Bearer)
  */
 export async function POST(request: NextRequest): Promise<NextResponse<BatchDistributionResponse>> {
   try {
-    // SECURITY: Verify admin auth header
-    const adminAuth = request.headers.get("X-Admin-Auth")
-    if (!ADMIN_SECRET || adminAuth !== ADMIN_SECRET) {
+    if (!isInternalRequest(request)) {
       console.error("[SECURITY] Unauthorized attempt to call /api/batch-distribution")
       return NextResponse.json({
         success: false,

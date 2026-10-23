@@ -1,6 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server"
 import { ethers } from "ethers"
 import { isWalletBlocked } from "@/lib/wallet-blocklist"
+import { isInternalRequest } from "@/lib/internal-auth"
 import { appendBuilderAttribution, BUILDER_CODE } from "@/lib/builder-code"
 
 const BASE_RPCS = ["https://mainnet.base.org", "https://base.llamarpc.com", "https://1rpc.io/base"]
@@ -97,14 +98,10 @@ interface TokenDistributionResponse {
 // External requests MUST use /api/auth/claim which has proper security checks.
 // ============================================================================
 
-// Internal secret for server-to-server calls (must match the one in /api/auth/claim)
-const INTERNAL_DISTRIBUTION_SECRET = process.env.DISTRIBUTION_WALLET_PRIVATE_KEY?.slice(-16) || "internal-only"
-
 export async function POST(request: NextRequest): Promise<NextResponse<TokenDistributionResponse>> {
   try {
-    // SECURITY: Verify internal auth header
-    const internalAuth = request.headers.get("X-Internal-Auth")
-    if (internalAuth !== INTERNAL_DISTRIBUTION_SECRET) {
+    // SECURITY: Verify internal auth header (dedicated secret, never derived from the signing key)
+    if (!isInternalRequest(request)) {
       console.error("[SECURITY] Unauthorized attempt to call /api/token-distribution directly")
       return NextResponse.json(
         {

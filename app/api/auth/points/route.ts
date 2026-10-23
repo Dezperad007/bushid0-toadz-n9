@@ -1,6 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server"
 import { walletToFid } from "@/lib/wallet-fid"
 import { internalOrigin } from "@/lib/internal-url"
+import { internalAuthHeaders } from "@/lib/internal-auth"
 
 export async function GET(request: NextRequest) {
   try {
@@ -134,6 +135,7 @@ export async function POST(request: NextRequest) {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
+          ...internalAuthHeaders(),
         },
         body: JSON.stringify({
           fid: userFid,

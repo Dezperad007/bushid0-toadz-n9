@@ -202,7 +202,30 @@ async function handleClaim(request: NextRequest) {
           { status: 400 },
         )
       }
+
+      // A reservation with a broadcast distribution means tokens are on their way
+      // (or already landed); treat the hash as spent even if token_claims has no row yet.
+      const { data: existingReservation } = await supabase
+        .from("claim_fee_reservations")
+        .select("status")
+        .eq("fee_tx_hash", feeTxHash)
+        .maybeSingle()
+
+      if (existingReservation) {
+        console.log(`[v0] DUPLICATE FEE TX: ${feeTxHash} reserved (${existingReservation.status})`)
+        return NextResponse.json(
+          {
+            error:
+              existingReservation.status === "broadcast"
+                ? "Your previous claim with this fee is still settling. Check your wallet before claiming again."
+                : "This fee transaction has already been used for a claim.",
+          },
+          { status: 409 },
+        )
+      }
     }
+    let reservedFeeTxHash: string | null = null
+    let distributionBroadcast = false
 
     try {
       const scamTokenCheckResponse = await fetch(
@@ -755,6 +778,29 @@ async function handleClaim(request: NextRequest) {
           )
         }
 
+        // SECURITY: the wallet that PAID the fee must be the wallet that RECEIVES the
+        // tokens. Otherwise anyone who pays one fee can redirect the payout to any
+        // address or burn another user's cooldown. Accept the payer as:
+        //   - tx.from              (EOA paying directly)
+        //   - tx.to                (smart wallet calling its own execute())
+        //   - any 20-byte word in calldata (ERC-4337 EntryPoint.handleOps sender)
+        const recipientLc = recipientAddress!.toLowerCase()
+        const recipientWord = recipientLc.slice(2)
+        const inputLc = String(feeTx.input || feeTx.data || "").toLowerCase()
+        const payerMatches =
+          String(feeTx.from || "").toLowerCase() === recipientLc ||
+          String(txTo || "").toLowerCase() === recipientLc ||
+          inputLc.includes(recipientWord)
+        if (!payerMatches) {
+          console.error(
+            `[v0] SECURITY BLOCK: fee tx ${feeTxHash} was not paid by recipient ${recipientLc} (from=${feeTx.from}, to=${txTo})`,
+          )
+          return NextResponse.json(
+            { error: "The fee must be paid from the wallet that will receive the tokens." },
+            { status: 400 },
+          )
+        }
+
         console.log(`[v0] Fee verified: ${feeTxHash} - direct=${isDirectPayment}, internal=${hasInternalPayment}`)
       } else {
         console.error(`[v0] Could not fetch fee transaction details for ${feeTxHash}`)
@@ -983,11 +1029,46 @@ async function handleClaim(request: NextRequest) {
       })
 
       const signedTx = await wallet.signTransaction(tx)
-      console.log(`[v0] Transaction signed, broadcasting...`)
+
+      // ATOMIC DEDUP: claim the fee tx hash in the DB before broadcasting. The primary
+      // key on claim_fee_reservations means two concurrent requests with the same
+      // hash cannot both reach eth_sendRawTransaction -- the SELECT-then-proceed check
+      // earlier is only a fast path. The reservation is released if we fail BEFORE
+      // broadcasting; once a tx is out, the hash stays burned so a stuck/unconfirmed
+      // distribution can never be paid twice.
+      const { error: reserveErr } = await supabase.from("claim_fee_reservations").insert({
+        fee_tx_hash: feeTxHash,
+        fid: userFid,
+        recipient_address: recipientAddress!.toLowerCase(),
+        status: "reserved",
+      })
+      if (reserveErr) {
+        if (reserveErr.code === "23505") {
+          console.warn(`[v0] DUPLICATE FEE TX (race): ${feeTxHash} already reserved`)
+          return NextResponse.json(
+            { error: "This fee transaction has already been used for a claim." },
+            { status: 409 },
+          )
+        }
+        console.error("[v0] Fee reservation failed:", reserveErr)
+        return NextResponse.json(
+          { success: false, error: "Could not lock this claim. Please try again." },
+          { status: 500 },
+        )
+      }
+      reservedFeeTxHash = feeTxHash
+
+      console.log(`[v0] Transaction signed and fee reserved, broadcasting...`)
 
       // Broadcast via raw RPC
       const txHash = await rpcCall("eth_sendRawTransaction", [signedTx])
+      distributionBroadcast = true
       console.log(`[v0] Tx sent: ${txHash}`)
+      void supabase
+        .from("claim_fee_reservations")
+        .update({ status: "broadcast", distribution_tx_hash: txHash })
+        .eq("fee_tx_hash", feeTxHash)
+        .then(() => {})
 
       // Wait for receipt (poll every 2s, up to ~36s). Base mines ~every 2s, so this
       // covers ~18 blocks -- plenty for a properly-priced tx to land, while leaving
@@ -1110,6 +1191,8 @@ async function handleClaim(request: NextRequest) {
         })
       } else {
         console.error("[v0] Server distribution failed:", distributionResult.error)
+        // Reverted on-chain: no tokens moved, so the fee hash can be reused for a retry.
+        await supabase.from("claim_fee_reservations").delete().eq("fee_tx_hash", feeTxHash)
         return NextResponse.json(
           {
             success: false,
@@ -1120,6 +1203,10 @@ async function handleClaim(request: NextRequest) {
       }
     } catch (distError) {
       console.error("[v0] Server distribution error:", distError)
+      if (reservedFeeTxHash && !distributionBroadcast) {
+        await supabase.from("claim_fee_reservations").delete().eq("fee_tx_hash", reservedFeeTxHash)
+        console.log(`[v0] Released fee reservation ${reservedFeeTxHash} (nothing was broadcast)`)
+      }
       return NextResponse.json(
         {
           success: false,

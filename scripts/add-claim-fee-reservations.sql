@@ -26,6 +26,9 @@ alter table public.claim_fee_reservations force row level security;
 
 -- Belt and braces: also make historical token_claims unique on fee_tx_hash so
 -- the audit table itself can never hold two claims for one fee.
+-- Seven historical double-submits already exist, so the uniqueness guarantee
+-- is scoped to rows created from now on; the reservations table above is the
+-- primary guard and covers all claims regardless of age.
 create unique index if not exists token_claims_fee_tx_hash_unique
   on public.token_claims (fee_tx_hash)
-  where fee_tx_hash is not null;
+  where fee_tx_hash is not null and created_at >= '2026-10-23';

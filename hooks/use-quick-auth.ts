@@ -115,7 +115,7 @@ export function useQuickAuth(sdk: SDK | null) {
       }
 
       // Initialize user with profile and wallet info
-      const response = await fetch("/api/points-system", {
+      const response = await fetch("/api/auth/points", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
