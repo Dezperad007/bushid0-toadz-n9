@@ -1985,27 +1985,16 @@ Seek the mystical tracker: ${baseUrl}`
             {/* Three modules over the art: a market ticker across the top, then Your Will (left) and Pathways (right). Mobile stacks them. */}
             <div className="relative z-10 flex flex-col gap-4 lg:grid lg:grid-cols-2 lg:items-start lg:gap-6 lg:[grid-template-areas:'title_title'_'ticker_ticker'_'will_paths'_'status_status']">
 
-            <h1 className="text-xl sm:text-2xl font-serif font-bold tracking-wide [text-shadow:0_2px_12px_rgba(0,0,0,0.9)] lg:text-4xl lg:[grid-area:title]">
-                <span className="text-purple-400">B</span>
-                <span className="text-red-400">u</span>
-                <span className="text-orange-400">s</span>
-                <span className="text-blue-400">h</span>
-                <span className="text-amber-400">i</span>
-                <span className="text-green-400">d</span>
-                <span className="text-purple-400">o</span>
-                {" "}
-                <span className="text-red-400">T</span>
-                <span className="text-orange-400">o</span>
-                <span className="text-blue-400">a</span>
-                <span className="text-amber-400">d</span>
-                {" "}
-                <span className="text-green-400">T</span>
-                <span className="text-purple-400">r</span>
-                <span className="text-red-400">a</span>
-                <span className="text-orange-400">c</span>
-                <span className="text-blue-400">k</span>
-                <span className="text-amber-400">e</span>
-                <span className="text-green-400">r</span>
+            <h1 className="flex justify-center lg:justify-start lg:[grid-area:title]">
+                <span className="sr-only">Bushid∅ Toadz</span>
+                <img
+                  src="/images/bushido-toadz-wordmark.png"
+                  alt=""
+                  aria-hidden="true"
+                  width={1100}
+                  height={249}
+                  className="h-14 w-auto max-w-full drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)] sm:h-16 lg:h-24"
+                />
               </h1>
 
             <section
@@ -2366,7 +2355,7 @@ Seek the mystical tracker: ${baseUrl}`
                 <Button
                   onClick={handleReveal}
                   disabled={isRefreshing}
-                  className="w-full bg-[#7B61FF] hover:bg-[#1652F0] text-white transition-all duration-200 transform hover:scale-105 active:scale-95 disabled:transform-none disabled:bg-gray-600 py-2 sm:py-3 px-2 text-sm sm:text-base"
+                  className="w-full metal-gold font-semibold transform hover:scale-[1.02] active:scale-95 disabled:transform-none py-2 sm:py-3 px-2 text-sm sm:text-base"
                 >
                   <span className="truncate font-serif tracking-wide">
                     {isRefreshing
@@ -2385,7 +2374,7 @@ Seek the mystical tracker: ${baseUrl}`
                 {(isFarcasterEnvironment || isCoinbaseEnvironment || wallet.isConnected) && (
                   <Button
                     onClick={handleShareApp}
-                    className="w-full bg-orange-600 hover:bg-orange-700 text-white transition-all duration-200 transform hover:scale-105 active:scale-95 py-2 sm:py-3 px-2 text-sm sm:text-base"
+                    className="w-full metal-blue transform hover:scale-[1.02] active:scale-95 py-2 sm:py-3 px-2 text-sm sm:text-base"
                   >
                     <span className="truncate font-serif tracking-wide">Spread Toad Lore</span>
                   </Button>
@@ -2396,7 +2385,7 @@ Seek the mystical tracker: ${baseUrl}`
                   <Button
                     onClick={handleClaimLoot}
                     disabled={isClaimingLoot}
-                    className="w-full bg-purple-600 hover:bg-purple-700 text-white disabled:bg-gray-600 disabled:cursor-not-allowed transition-all duration-200 transform hover:scale-105 active:scale-95 disabled:transform-none py-2 sm:py-3 px-2 text-sm sm:text-base"
+                    className="w-full metal-blue transform hover:scale-[1.02] active:scale-95 disabled:transform-none py-2 sm:py-3 px-2 text-sm sm:text-base"
                   >
                     <span className="truncate">
                       {isClaimingLoot
@@ -2408,14 +2397,14 @@ Seek the mystical tracker: ${baseUrl}`
 
                 <Button
                   onClick={() => navigateToPage("/game")}
-                  className="w-full bg-blue-600 hover:bg-blue-700 text-white transition-all duration-200 transform hover:scale-105 active:scale-95 py-2 sm:py-3 px-2 text-sm sm:text-base"
+                  className="w-full metal-blue transform hover:scale-[1.02] active:scale-95 py-2 sm:py-3 px-2 text-sm sm:text-base"
                 >
                     <span className="truncate font-serif tracking-wide">SuperToby</span>
                 </Button>
 
                 <Button
                   onClick={() => navigateToPage("/leaderboard")}
-                  className="w-full bg-yellow-600 hover:bg-yellow-700 text-white transition-all duration-200 transform hover:scale-105 active:scale-95 py-2 sm:py-3 px-2 text-sm sm:text-base"
+                  className="w-full metal-gold font-semibold transform hover:scale-[1.02] active:scale-95 py-2 sm:py-3 px-2 text-sm sm:text-base"
                 >
                     <span className="truncate font-serif tracking-wide">Bushid0 Toadz</span>
                 </Button>
@@ -2450,7 +2439,7 @@ Seek the mystical tracker: ${baseUrl}`
                       setShowCommunityDropdown(!showCommunityDropdown)
                       setShowMerchDropdown(false)
                     }}
-                    className="w-full bg-red-700 hover:bg-red-600 text-white py-2 px-4 rounded-lg flex items-center justify-center gap-2 text-sm font-medium transition-colors"
+                    className="w-full metal-blue py-2 sm:py-3 px-4 rounded-md flex items-center justify-center gap-2 text-sm sm:text-base font-medium"
                   >
                     <span className="font-serif tracking-wide">$tudy</span>
                     <svg
@@ -2569,7 +2558,7 @@ Seek the mystical tracker: ${baseUrl}`
                       setShowMerchDropdown(!showMerchDropdown)
                       setShowCommunityDropdown(false)
                     }}
-                    className="w-full bg-green-700 hover:bg-green-600 text-white py-2 px-4 rounded-lg flex items-center justify-center gap-2 text-sm font-medium transition-colors"
+                    className="w-full metal-blue py-2 sm:py-3 px-4 rounded-md flex items-center justify-center gap-2 text-sm sm:text-base font-medium"
                   >
                     <span className="font-serif tracking-wide">Toad Merch</span>
                     <svg
