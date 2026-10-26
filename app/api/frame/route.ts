@@ -5,7 +5,7 @@ export async function GET(request: NextRequest) {
   const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || "https://toadtracker.vercel.app"
 
   // Use the same mystical toad scroll image for all frame components
-  const sharedImageUrl = `${baseUrl}/toad-scroll-share.jpeg`
+  const sharedImageUrl = `${baseUrl}/toad-scroll-share.jpeg?v=2`
 
   // Create the Mini App Embed JSON according to specification
   const miniAppEmbed = {
@@ -77,7 +77,7 @@ export async function POST(request: NextRequest) {
 
     let responseHtml = ""
     const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || "https://toadtracker.vercel.app"
-    const sharedImageUrl = `${baseUrl}/toad-scroll-share.jpeg`
+    const sharedImageUrl = `${baseUrl}/toad-scroll-share.jpeg?v=2`
 
     // Create response embed
     const responseEmbed = {
@@ -163,7 +163,7 @@ export async function POST(request: NextRequest) {
 
     // Return a valid frame response even on error
     const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || "https://toadtracker.vercel.app"
-    const sharedImageUrl = `${baseUrl}/toad-scroll-share.jpeg`
+    const sharedImageUrl = `${baseUrl}/toad-scroll-share.jpeg?v=2`
     const errorEmbed = {
       version: "next",
       imageUrl: sharedImageUrl, // Use mystical scroll even for errors

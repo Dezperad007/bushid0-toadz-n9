@@ -1,23 +1,17 @@
 import { type NextRequest, NextResponse } from "next/server"
+import { readFile } from "node:fs/promises"
+import path from "node:path"
 
-export async function GET(request: NextRequest) {
+const SHARE_IMAGE_PATH = path.join(process.cwd(), "public", "bushido-toad-tracker-og.jpg")
+
+export async function GET(_request: NextRequest) {
   try {
-    const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || "https://toadtracker.vercel.app"
-    const sharedImageUrl = `${baseUrl}/toad-scroll-share.jpeg`
-
-    // Fetch the mystical toad scroll image
-    const imageResponse = await fetch(sharedImageUrl)
-
-    if (!imageResponse.ok) {
-      throw new Error(`Failed to fetch image: ${imageResponse.status}`)
-    }
-
-    const imageBuffer = await imageResponse.arrayBuffer()
+    const imageBuffer = await readFile(SHARE_IMAGE_PATH)
 
     return new NextResponse(imageBuffer, {
       headers: {
         "Content-Type": "image/jpeg",
-        "Cache-Control": "public, max-age=3600", // Cache for 1 hour
+        "Cache-Control": "public, max-age=300, s-maxage=300, stale-while-revalidate=60",
         "Access-Control-Allow-Origin": "*",
         "Access-Control-Allow-Methods": "GET",
         "Access-Control-Allow-Headers": "Content-Type",
@@ -26,7 +20,6 @@ export async function GET(request: NextRequest) {
   } catch (error) {
     console.error("Cast share image error:", error)
 
-    // Return a 404 response if image fetch fails
     return new NextResponse("Image not found", {
       status: 404,
       headers: {
@@ -36,7 +29,7 @@ export async function GET(request: NextRequest) {
   }
 }
 
-export async function OPTIONS(request: NextRequest) {
+export async function OPTIONS(_request: NextRequest) {
   return new NextResponse(null, {
     status: 200,
     headers: {
