@@ -60,13 +60,13 @@ export const metadata: Metadata = {
     description:
       "Be BUSHIDO , Be Rewarded - Track TOBY, TABOSHI, and PATIENCE tokens with real-time market data. Earn points and discover ancient toad lore!",
     url: baseUrl,
-    siteName: "Bushido Toad Tracker",
+    siteName: "BushidØ Toadz",
     images: [
       {
-        url: `${baseUrl}/bushido-toad-tracker-og.jpg`,
+        url: `${baseUrl}/bushido-toad-tracker-og.jpg?v=2`,
         width: 1200,
-        height: 630,
-        alt: "Mystical toads guard the ancient scroll - Bushido Toad Tracker",
+        height: 800,
+        alt: "The Keeper's Journey - a Bushido toad ascends through the torii gates of Toby World",
       },
     ],
     locale: "en_US",
@@ -77,7 +77,7 @@ export const metadata: Metadata = {
     title: "Be BUSHIDO , Be Rewarded",
     description:
       "Be BUSHIDO , Be Rewarded - Track TOBY, TABOSHI, and PATIENCE tokens with real-time market data. Earn points and discover ancient toad lore!",
-    images: [`${baseUrl}/bushido-toad-tracker-og.jpg`],
+    images: [`${baseUrl}/bushido-toad-tracker-og.jpg?v=2`],
     creator: "@toadgod1017",
     site: "@toadgod1017",
   },
@@ -99,12 +99,12 @@ export const metadata: Metadata = {
     // Farcaster Mini App embed (JSON format per latest spec)
     "fc:miniapp": JSON.stringify({
       version: "1",
-      imageUrl: `${baseUrl}/bushido-toad-tracker-og.jpg`,
+      imageUrl: `${baseUrl}/bushido-toad-tracker-og.jpg?v=2`,
       button: {
         title: "bushidØ toadz may enter",
         action: {
           type: "launch_miniapp",
-          name: "Bushido Toad Tracker",
+          name: "BushidØ Toadz",
           url: baseUrl,
           splashImageUrl: `${baseUrl}/api/app-icon?v=3`,
           splashBackgroundColor: "#001F3F",
@@ -114,12 +114,12 @@ export const metadata: Metadata = {
     // Farcaster Frame embed (JSON format, backward compat)
     "fc:frame": JSON.stringify({
       version: "1",
-      imageUrl: `${baseUrl}/bushido-toad-tracker-og.jpg`,
+      imageUrl: `${baseUrl}/bushido-toad-tracker-og.jpg?v=2`,
       button: {
         title: "bushidØ toadz may enter",
         action: {
           type: "launch_frame",
-          name: "Bushido Toad Tracker",
+          name: "BushidØ Toadz",
           url: baseUrl,
           splashImageUrl: `${baseUrl}/api/app-icon?v=3`,
           splashBackgroundColor: "#001F3F",
@@ -127,20 +127,20 @@ export const metadata: Metadata = {
       },
     }),
     // Flat meta tags for clients that parse individual tags (Android/Base)
-    "fc:frame:image": `${baseUrl}/bushido-toad-tracker-og.jpg`,
+    "fc:frame:image": `${baseUrl}/bushido-toad-tracker-og.jpg?v=2`,
     "fc:frame:button:1": "bushidØ toadz may enter",
     "fc:frame:button:1:action": "launch_frame",
     "fc:frame:button:1:target": JSON.stringify({
       type: "launch_frame",
-      name: "Bushido Toad Tracker",
+      name: "BushidØ Toadz",
       url: baseUrl,
       splashImageUrl: `${baseUrl}/api/app-icon?v=3`,
       splashBackgroundColor: "#001F3F",
     }),
 
-    "og:title": "Bushido Toad Tracker - Be Bushido, Earn Rewards",
+    "og:title": "BushidØ Toadz - Be Bushido, Be Rewarded",
     "og:description": "Track TOBY, TABOSHI, and PATIENCE tokens with real-time market data. Earn points, claim rewards!",
-    "og:image": `${baseUrl}/bushido-toad-tracker-og.jpg`,
+    "og:image": `${baseUrl}/bushido-toad-tracker-og.jpg?v=2`,
   },
     generator: 'v0.app'
 }
