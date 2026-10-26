@@ -1113,7 +1113,7 @@ export default function ToadTracker() {
       const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || (typeof window !== "undefined" ? window.location.origin : "")
 
       // Mystical Toad Lore Share Text
-      const shareText = `🌀 Ancient Toad Wisdom Flows Through The Elements 🌀
+      const shareText = `🌀 Ancient Toad Wisdom Flows Through The Elements 🟧
 
 🔵 TOBY: The Blue Current of Prosperity - ${holderCounts.tobyMarketCap} MC
 🍃 TABOSHI: The Green Essence of Growth - ${holderCounts.taboshiMarketCap} MC
@@ -1121,7 +1121,7 @@ export default function ToadTracker() {
 
 Through meditation and patience, the ancient toads reveal their secrets. The elements align when one possesses the wisdom to wait and the courage to act.
 
-Seek the mystical tracker: ${baseUrl}`
+Seek toadgod's wisdom: ${baseUrl}`
 
       // For Farcaster environment with composeCast capability
       if (
