@@ -1112,7 +1112,7 @@ export default function ToadTracker() {
 
       const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || (typeof window !== "undefined" ? window.location.origin : "")
       // X and Warpcast cache link previews per URL for days; a versioned query forces a fresh scrape of the new art.
-      const shareUrl = `${baseUrl}/?lore=keeper`
+      const shareUrl = `${baseUrl}/?lore=keeper2`
 
       // Mystical Toad Lore Share Text
       const shareText = `🌀 Ancient Toad Wisdom Flows Through The Elements 🟧
