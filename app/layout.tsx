@@ -16,7 +16,7 @@ const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || "https://toadtracker.vercel.
 const logoUrl = `${baseUrl}/bushido-toad-tracker-logo.png?v=3`
 
 export const metadata: Metadata = {
-  title: "Be BUSHIDO , Be Rewarded - Ancient Toad Wisdom",
+  title: "BushidØ Toadz - be bushido • study toad lore",
   description:
     "Be BUSHIDO , Be Rewarded - Track TOBY, TABOSHI, and PATIENCE token holders with real-time market data. Earn points, claim rewards, and discover ancient toad lore!",
   keywords: ["TOBY", "TABOSHI", "PATIENCE", "Base", "Farcaster", "Coinbase", "DeFi", "Toad", "Tracker", "Bushido"],
@@ -56,7 +56,7 @@ export const metadata: Metadata = {
     canonical: baseUrl,
   },
   openGraph: {
-    title: "Be BUSHIDO , Be Rewarded",
+    title: "BushidØ Toadz - be bushido • study toad lore",
     description:
       "Be BUSHIDO , Be Rewarded - Track TOBY, TABOSHI, and PATIENCE tokens with real-time market data. Earn points and discover ancient toad lore!",
     url: baseUrl,
@@ -74,7 +74,7 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: "Be BUSHIDO , Be Rewarded",
+    title: "BushidØ Toadz - be bushido • study toad lore",
     description:
       "Be BUSHIDO , Be Rewarded - Track TOBY, TABOSHI, and PATIENCE tokens with real-time market data. Earn points and discover ancient toad lore!",
     images: [`${baseUrl}/bushido-toad-tracker-og.jpg?v=2`],
