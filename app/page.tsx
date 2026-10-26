@@ -1249,21 +1249,44 @@ Seek toadgod's wisdom: ${shareUrl}`
 
       const shareText = `The elemental dice have spoken. I claimed ${formatTokenAmount(amount)} ${visual.displayName} (${formatUsd(usd)}) from the sacred BushidØ Toadz. The elements await you.`
 
-      // Compose cast if in Farcaster environment
-      if (sdk?.actions?.composeCast && isFarcasterEnvironment) {
+      // Share chain: in-app cast composer (Warpcast + Base App) -> native share
+      // sheet -> clipboard -> open a web composer. Coinbase Wallet / Base webviews
+      // often lack navigator.share, so every step needs a working fallback.
+      let shared = false
+
+      if (sdk?.actions?.composeCast) {
         try {
-          await sdk.actions.composeCast({
-            text: shareText,
-            embeds: [shareUrl],
-          })
-        } catch {
-          // Fallback to clipboard
-          await navigator.clipboard.writeText(`${shareText}\n\n${shareUrl}`)
+          await sdk.actions.composeCast({ text: shareText, embeds: [shareUrl] })
+          shared = true
+        } catch (err) {
+          console.warn("composeCast unavailable, falling back:", err)
         }
-      } else if (typeof navigator !== "undefined" && navigator.share) {
-        await navigator.share({ title: "Elemental Claim", text: shareText, url: shareUrl })
-      } else {
-        await navigator.clipboard.writeText(`${shareText}\n\n${shareUrl}`)
+      }
+
+      if (!shared && typeof navigator !== "undefined" && typeof navigator.share === "function") {
+        try {
+          await navigator.share({ title: "Elemental Claim", text: shareText, url: shareUrl })
+          shared = true
+        } catch (err) {
+          if ((err as DOMException)?.name === "AbortError") {
+            setStatus("Share cancelled.")
+            return
+          }
+          console.warn("navigator.share failed, falling back:", err)
+        }
+      }
+
+      if (!shared) {
+        const payload = `${shareText}\n\n${shareUrl}`
+        try {
+          await navigator.clipboard.writeText(payload)
+          setStatus("Share text copied. Paste it anywhere to spread the word.")
+          shared = true
+        } catch {
+          const compose = `https://warpcast.com/~/compose?text=${encodeURIComponent(shareText)}&embeds[]=${encodeURIComponent(shareUrl)}`
+          window.open(compose, "_blank", "noopener,noreferrer")
+          shared = true
+        }
       }
 
       // Award points via API
@@ -1290,10 +1313,11 @@ Seek toadgod's wisdom: ${shareUrl}`
       }
     } catch (err) {
       console.error("Share claim error:", err)
+      setStatus("Share didn't go through. Try again or use the cast button.")
     } finally {
       setSharingClaim(false)
     }
-  }, [claimedLoot, sharingClaim, sdk, isFarcasterEnvironment, user, wallet.address, fetchUserPoints])
+  }, [claimedLoot, sharingClaim, sdk, user, wallet.address, fetchUserPoints])
 
   // Update weekly countdown timer every second
   useEffect(() => {
