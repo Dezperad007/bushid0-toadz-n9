@@ -22,7 +22,7 @@ export async function generateMetadata({ searchParams }: { searchParams: SearchP
   const { visual, amount, usd } = parse(sp)
   const imageUrl = `${BASE_URL}/api/claim-image?symbol=${encodeURIComponent(visual.symbol)}&amount=${amount}&usd=${usd}`
   const title = `${formatTokenAmount(amount)} ${visual.displayName} claimed (${formatUsd(usd)})`
-  const description = `${visual.tagline}. Claim your own elemental tokens on Bushido Toad Tracker.`
+  const description = `${visual.tagline}. Claim your own elemental tokens on BushidØ Toadz.`
 
   return {
     title,
@@ -35,7 +35,7 @@ export async function generateMetadata({ searchParams }: { searchParams: SearchP
         imageUrl,
         button: {
           title: "Claim your elements",
-          action: { type: "launch_frame", name: "Bushido Toad Tracker", url: BASE_URL },
+          action: { type: "launch_frame", name: "BushidØ Toadz", url: BASE_URL },
         },
       }),
     },

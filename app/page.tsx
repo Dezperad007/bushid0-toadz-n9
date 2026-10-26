@@ -1245,7 +1245,7 @@ Seek the mystical tracker: ${baseUrl}`
       const usd = Number(claimedLoot.estimatedValueUSD) || 0
       const shareUrl = `${baseUrl}/share/claim?symbol=${encodeURIComponent(visual.symbol)}&amount=${amount}&usd=${usd}`
 
-      const shareText = `The elemental dice have spoken. I claimed ${formatTokenAmount(amount)} ${visual.displayName} (${formatUsd(usd)}) from the sacred Bushido Toad Tracker. The elements await you.`
+      const shareText = `The elemental dice have spoken. I claimed ${formatTokenAmount(amount)} ${visual.displayName} (${formatUsd(usd)}) from the sacred BushidØ Toadz. The elements await you.`
 
       // Compose cast if in Farcaster environment
       if (sdk?.actions?.composeCast && isFarcasterEnvironment) {
@@ -1938,7 +1938,7 @@ Seek the mystical tracker: ${baseUrl}`
           <div className="min-h-screen bg-black flex justify-center items-center p-4" suppressHydrationWarning>
             <div className="bg-[#001F3F] border-2 border-[#7B61FF] rounded-lg p-6 text-white text-center max-w-md w-full">
               <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-[#7B61FF] mx-auto mb-4"></div>
-              <div className="mb-2 text-lg font-serif tracking-wide">Loading Bushido Toad Tracker...</div>
+              <div className="mb-2 text-lg font-serif tracking-wide">Loading BushidØ Toadz...</div>
               <div className="text-sm text-gray-400">{status}</div>
               {(isFarcasterEnvironment || isCoinbaseEnvironment) && (
                 <div className="text-xs text-gray-500 mt-2">
