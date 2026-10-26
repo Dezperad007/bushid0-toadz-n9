@@ -18,7 +18,7 @@ const logoUrl = `${baseUrl}/bushido-toad-tracker-logo.png?v=3`
 export const metadata: Metadata = {
   title: "BushidØ Toadz - be bushido • study toad lore",
   description:
-    "Be BUSHIDO , Be Rewarded - Track TOBY, TABOSHI, and PATIENCE token holders with real-time market data. Earn points, claim rewards, and discover ancient toad lore!",
+    "be bushido • study toad lore - Track TOBY, TABOSHI, and PATIENCE token holders with real-time market data. Earn points, claim rewards, and discover ancient toad lore!",
   keywords: ["TOBY", "TABOSHI", "PATIENCE", "Base", "Farcaster", "Coinbase", "DeFi", "Toad", "Tracker", "Bushido"],
   authors: [{ name: "Toad Gang" }],
   creator: "Toad Gang",
@@ -58,7 +58,7 @@ export const metadata: Metadata = {
   openGraph: {
     title: "BushidØ Toadz - be bushido • study toad lore",
     description:
-      "Be BUSHIDO , Be Rewarded - Track TOBY, TABOSHI, and PATIENCE tokens with real-time market data. Earn points and discover ancient toad lore!",
+      "be bushido • study toad lore - Track TOBY, TABOSHI, and PATIENCE tokens with real-time market data. Earn points and discover ancient toad lore!",
     url: baseUrl,
     siteName: "BushidØ Toadz",
     images: [
@@ -76,7 +76,7 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     title: "BushidØ Toadz - be bushido • study toad lore",
     description:
-      "Be BUSHIDO , Be Rewarded - Track TOBY, TABOSHI, and PATIENCE tokens with real-time market data. Earn points and discover ancient toad lore!",
+      "be bushido • study toad lore - Track TOBY, TABOSHI, and PATIENCE tokens with real-time market data. Earn points and discover ancient toad lore!",
     images: [`${baseUrl}/bushido-toad-tracker-og.jpg?v=2`],
     creator: "@toadgod1017",
     site: "@toadgod1017",
