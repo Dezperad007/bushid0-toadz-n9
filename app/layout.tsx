@@ -138,7 +138,7 @@ export const metadata: Metadata = {
       splashBackgroundColor: "#001F3F",
     }),
 
-    "og:title": "BushidØ Toadz - Be Bushido, Be Rewarded",
+    "og:title": "BushidØ Toadz - be bushido • study toad lore",
     "og:description": "Track TOBY, TABOSHI, and PATIENCE tokens with real-time market data. Earn points, claim rewards!",
     "og:image": `${baseUrl}/bushido-toad-tracker-og.jpg?v=2`,
   },
