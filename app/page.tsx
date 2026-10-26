@@ -1111,6 +1111,8 @@ export default function ToadTracker() {
       await triggerHaptic("medium")
 
       const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || (typeof window !== "undefined" ? window.location.origin : "")
+      // X and Warpcast cache link previews per URL for days; a versioned query forces a fresh scrape of the new art.
+      const shareUrl = `${baseUrl}/?lore=keeper`
 
       // Mystical Toad Lore Share Text
       const shareText = `🌀 Ancient Toad Wisdom Flows Through The Elements 🟧
@@ -1121,7 +1123,7 @@ export default function ToadTracker() {
 
 Through meditation and patience, the ancient toads reveal their secrets. The elements align when one possesses the wisdom to wait and the courage to act.
 
-Seek toadgod's wisdom: ${baseUrl}`
+Seek toadgod's wisdom: ${shareUrl}`
 
       // For Farcaster environment with composeCast capability
       if (
@@ -1135,7 +1137,7 @@ Seek toadgod's wisdom: ${baseUrl}`
 
           const result = await sdk.actions.composeCast({
             text: shareText,
-            embeds: [`${baseUrl}`],
+            embeds: [shareUrl],
           })
 
           if (result?.cast) {
@@ -1176,7 +1178,7 @@ Seek toadgod's wisdom: ${baseUrl}`
           await navigator.share({
             title: "Ancient Toad Wisdom - Mystical Market Elements",
             text: shareText,
-            url: baseUrl,
+            url: shareUrl,
           })
           setStatus("🎉 Ancient wisdom shared across the digital realm!")
         } else {
