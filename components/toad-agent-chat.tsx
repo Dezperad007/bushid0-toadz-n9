@@ -195,7 +195,7 @@ export function ToadAgentChat() {
               {Array.from(ORBIT_LABEL).map((char, i) => (
                 <span
                   key={i}
-                  className="absolute left-1/2 top-1/2 font-mono text-[11px] font-bold text-cyan-300 [text-shadow:0_0_6px_rgba(0,0,0,0.9)]"
+                  className="absolute left-1/2 top-1/2 font-mono text-[11px] font-bold text-[#7fb3ea] [text-shadow:0_0_6px_rgba(0,0,0,0.9)]"
                   style={{
                     transform: `rotate(${(i * 360) / ORBIT_LABEL.length}deg) translateY(-52px)`,
                     transformOrigin: "0 0",
@@ -213,7 +213,7 @@ export function ToadAgentChat() {
           className={`group relative flex h-14 w-14 items-center justify-center overflow-hidden rounded-full transition-all duration-300 ${
             isOpen
               ? "bg-zinc-800 shadow-xl hover:bg-zinc-700"
-              : "ring-2 ring-cyan-400/70 shadow-[0_0_28px_rgba(34,211,238,0.45)] hover:scale-110 hover:shadow-[0_0_40px_rgba(34,211,238,0.65)]"
+              : "ring-2 ring-[#4d8fd6]/80 shadow-[0_0_28px_rgba(77,143,214,0.5)] hover:scale-110 hover:shadow-[0_0_40px_rgba(77,143,214,0.7)]"
           }`}
           aria-label={isOpen ? "Close chat" : "Open toad agent chat"}
         >
@@ -229,13 +229,13 @@ export function ToadAgentChat() {
                 priority
                 className="object-cover transition-transform duration-500 group-hover:scale-110"
               />
-              <span className="pointer-events-none absolute inset-0 rounded-full bg-gradient-to-b from-transparent via-transparent to-cyan-950/40" />
+              <span className="pointer-events-none absolute inset-0 rounded-full bg-gradient-to-b from-transparent via-transparent to-[#0d3a6a]/50" />
             </>
           )}
         </button>
 
         {!isOpen && (
-          <span className="pointer-events-none absolute inset-0 -z-10 rounded-full bg-cyan-400/40 animate-ping [animation-duration:2.4s]" />
+          <span className="pointer-events-none absolute inset-0 -z-10 rounded-full bg-[#4d8fd6]/40 animate-ping [animation-duration:2.4s]" />
         )}
       </div>
 
