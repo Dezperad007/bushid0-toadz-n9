@@ -1,9 +1,14 @@
 import { type NextRequest, NextResponse } from "next/server"
 import { supabaseServiceRole } from "@/lib/supabase-server"
+import { authorizeNotificationSender } from "@/lib/notification-auth"
 
 // This endpoint is called by Vercel cron every Sunday at 04:00 UTC (midnight EDT)
 // Schedule: "0 4 * * 0" in vercel.json
 export async function GET(request: NextRequest) {
+  // Requires Authorization: Bearer $CRON_SECRET (Vercel Cron sends it automatically).
+  // Fails closed when CRON_SECRET is unset.
+  const unauthorized = authorizeNotificationSender(request)
+  if (unauthorized) return unauthorized
   // Check if this is a legitimate cron request
   const isVercelCron = Boolean(request.headers.get("x-vercel-cron-schedule"))
   console.log(`[v0] Request source: ${isVercelCron ? "Vercel Cron" : "Manual/External"}`)

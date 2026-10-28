@@ -13,11 +13,8 @@ import { NextResponse } from "next/server"
  *
  * Accepted callers, in order:
  *  1. Anyone presenting the correct CRON_SECRET (Vercel Cron or a manual test send).
- *  2. If CRON_SECRET is not configured: a request carrying `x-vercel-cron-schedule`.
- *     This header can be forged by an outside caller, so the daily job also refuses
- *     to send twice in the same UTC day and uses a per-day Neynar UUID; the worst an
- *     attacker can do is trigger today's message a few hours early. Set CRON_SECRET
- *     to close that gap.
+ *  2. Nothing else. If CRON_SECRET is not configured every request is rejected
+ *     (fail closed); the x-vercel-cron-schedule header is forgeable.
  */
 export function authorizeNotificationSender(request: Request): NextResponse | null {
   const secret = process.env.CRON_SECRET
@@ -29,11 +26,9 @@ export function authorizeNotificationSender(request: Request): NextResponse | nu
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
 
-  if (isVercelCronRequest(request)) {
-    console.warn("[notifications] CRON_SECRET is not set; trusting x-vercel-cron-schedule header. Set CRON_SECRET to lock this down.")
-    return null
-  }
-
+  // Fail closed: without CRON_SECRET nothing is authorized (the
+  // x-vercel-cron-schedule header is forgeable and is no longer trusted).
+  console.error("[notifications] CRON_SECRET is not set; refusing request.")
   return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
 }
 

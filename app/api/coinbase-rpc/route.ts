@@ -1,8 +1,8 @@
 import { type NextRequest, NextResponse } from "next/server"
 
 // Coinbase Developer Platform configuration
-const COINBASE_API_URL = "https://api.developer.coinbase.com/rpc/v1/base/2V21mddyWLoBEmZ3QSTnQGh2iH6oJTHk"
-const COINBASE_API_KEY = process.env.COINBASE_API_KEY || "c55a6adc-0d13-44cd-94df-daa9243b85c2"
+const COINBASE_API_URL = process.env.COINBASE_RPC_URL || ""
+const COINBASE_API_KEY = process.env.COINBASE_API_KEY || ""
 
 interface CoinbaseRPCRequest {
   jsonrpc: string
@@ -22,6 +22,9 @@ interface CoinbaseRPCResponse {
 }
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
+  if (!COINBASE_API_URL || !COINBASE_API_KEY) {
+    return NextResponse.json({ error: "Coinbase RPC not configured" }, { status: 503 })
+  }
   try {
     const body: CoinbaseRPCRequest = await request.json()
 
@@ -64,6 +67,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
 // Helper function for common RPC calls
 export async function GET(request: NextRequest): Promise<NextResponse> {
+  if (!COINBASE_API_URL || !COINBASE_API_KEY) {
+    return NextResponse.json({ error: "Coinbase RPC not configured" }, { status: 503 })
+  }
   const { searchParams } = new URL(request.url)
   const method = searchParams.get("method") || "eth_blockNumber"
   const address = searchParams.get("address")

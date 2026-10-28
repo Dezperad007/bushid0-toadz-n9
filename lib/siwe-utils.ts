@@ -6,72 +6,8 @@ import { supabaseServiceRole } from "@/lib/supabase-server"
  * Supports Base App and other EVM chains
  */
 
-export interface SIWEMessage {
-  domain: string
-  address: string
-  statement: string
-  uri: string
-  version: string
-  chainId: number
-  nonce: string
-  issuedAt: string
-  expirationTime?: string
-}
-
-/**
- * Creates a SIWE message for the user to sign
- */
-export function createSIWEMessage(
-  address: string,
-  chainId: number = 8453, // Base Chain ID
-  nonce?: string,
-): SIWEMessage {
-  const now = new Date()
-  const expiresIn5Minutes = new Date(now.getTime() + 5 * 60 * 1000)
-
-  return {
-    domain: new URL(process.env.NEXT_PUBLIC_BASE_URL || "http://localhost:3000").hostname,
-    address,
-    statement: "Sign in to Bushido Toad Tracker and claim elemental tokens.",
-    uri: process.env.NEXT_PUBLIC_BASE_URL || "http://localhost:3000",
-    version: "1",
-    chainId,
-    nonce: nonce || generateNonce(),
-    issuedAt: now.toISOString(),
-    expirationTime: expiresIn5Minutes.toISOString(),
-  }
-}
-
-/**
- * Formats SIWE message for signing
- */
-export function formatSIWEMessage(message: SIWEMessage): string {
-  const lines = [
-    `${message.domain} wants you to sign in with your Ethereum account:`,
-    message.address,
-    "",
-    message.statement,
-    "",
-    `URI: ${message.uri}`,
-    `Version: ${message.version}`,
-    `Chain ID: ${message.chainId}`,
-    `Nonce: ${message.nonce}`,
-    `Issued At: ${message.issuedAt}`,
-  ]
-
-  if (message.expirationTime) {
-    lines.push(`Expiration Time: ${message.expirationTime}`)
-  }
-
-  return lines.join("\n")
-}
-
-/**
- * Generates a random nonce for SIWE replay prevention
- */
-export function generateNonce(): string {
-  return Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15)
-}
+export { createSIWEMessage, formatSIWEMessage, generateNonce, type SIWEMessage } from "@/lib/siwe-message"
+import { formatSIWEMessage, type SIWEMessage } from "@/lib/siwe-message"
 
 /**
  * Verifies a SIWE signature and returns the address if valid
@@ -89,15 +25,27 @@ export async function verifySIWESignature(
       }
     }
 
-    // Format and verify the signature
+    // Domain binding: the message must have been created for THIS app.
+    const expectedDomain = new URL(process.env.NEXT_PUBLIC_BASE_URL || "http://localhost:3000").hostname
+    if (!message.domain || message.domain.toLowerCase() !== expectedDomain.toLowerCase()) {
+      return { valid: false, error: "SIWE domain mismatch" }
+    }
+
+    // Freshness: reject messages issued more than 10 minutes ago (or in the future).
+    const issuedAt = new Date(message.issuedAt).getTime()
+    if (!Number.isFinite(issuedAt) || Date.now() - issuedAt > 10 * 60 * 1000 || issuedAt - Date.now() > 60 * 1000) {
+      return { valid: false, error: "SIWE message is stale" }
+    }
+
+    // Format and verify the signature (viem's verifyMessage returns a boolean)
     const formattedMessage = formatSIWEMessage(message)
-    const recoveredAddress = await verifyMessage({
+    const ok = await verifyMessage({
       address: message.address as `0x${string}`,
       message: formattedMessage,
       signature: signature as `0x${string}`,
     })
 
-    if (recoveredAddress.toLowerCase() === message.address.toLowerCase()) {
+    if (ok) {
       return { valid: true, address: message.address }
     }
 
@@ -161,4 +109,32 @@ export async function isNonceUsed(nonce: string): Promise<boolean> {
     console.error("[v0] Error checking nonce:", err)
     return false
   }
+}
+
+/**
+ * Atomically consumes a SIWE nonce by inserting it. With the unique index on
+ * auth_signatures(nonce) (see supabase/migrations/20261028_claim_points_and_share_guard.sql)
+ * two concurrent requests with the same nonce cannot both succeed.
+ */
+export async function consumeSignatureNonce(
+  address: string,
+  nonce: string,
+  signature: string,
+  chainId: number,
+): Promise<"ok" | "replay" | "error"> {
+  if (!nonce || nonce.length < 8) return "replay"
+  const { error } = await supabaseServiceRole.from("auth_signatures").insert([
+    {
+      wallet_address: address.toLowerCase(),
+      nonce,
+      signature,
+      chain_id: chainId,
+      created_at: new Date().toISOString(),
+      expires_at: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
+    },
+  ])
+  if (!error) return "ok"
+  if (error.code === "23505") return "replay"
+  console.error("[siwe] Failed to consume nonce:", error)
+  return "error"
 }

@@ -21,7 +21,7 @@ const RPC_ENDPOINTS = [
   "https://base-rpc.publicnode.com",
   // 3. Coinbase endpoints last (can have issues in some environments)
   process.env.COINBASE_API_KEY
-    ? `https://api.developer.coinbase.com/rpc/v1/base/${process.env.COINBASE_API_KEY}`
+    ? process.env.COINBASE_RPC_URL || `https://api.developer.coinbase.com/rpc/v1/base/${process.env.COINBASE_API_KEY}`
     : null,
 ].filter(Boolean) as string[]
 

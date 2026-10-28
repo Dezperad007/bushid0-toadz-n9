@@ -72,7 +72,8 @@ function getRpcUrl() {
 
   if (chain.id === base.id) {
     // Try Coinbase Base RPC first (free, high uptime, 50 RPS)
-    return "https://api.developer.coinbase.com/rpc/v1/base/2V21mddyWLoBEmZ3QSTnQGh2iH6oJTHk"
+    // Coinbase Base RPC (URL embeds the key) comes from env only; else public RPC
+    return process.env.COINBASE_RPC_URL || (key ? `https://base-mainnet.g.alchemy.com/v2/${key}` : "https://mainnet.base.org")
   } else {
     return key ? `https://base-sepolia.g.alchemy.com/v2/${key}` : "https://sepolia.base.org"
   }

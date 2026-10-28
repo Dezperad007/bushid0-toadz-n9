@@ -1,4 +1,6 @@
 import { type NextRequest, NextResponse } from "next/server"
+import { getVerifiedFid } from "@/lib/verified-identity"
+import type { SIWEMessage } from "@/lib/siwe-utils"
 import { createClient } from "@supabase/supabase-js"
 import { pointsDatabase } from "@/lib/database"
 import { ethers } from "ethers"
@@ -86,66 +88,43 @@ async function handleClaim(request: NextRequest) {
     let userFid: number | null = null
     let recipientAddress: string | null = null
 
-    // Method 3: Check for SIWE signature (Base App wallet users)
-    if (!userFid && body.walletAddress && body.siweSignature && body.siweMessage) {
-      const { verifySIWESignature, storeSignature, isNonceUsed } = await import("@/lib/siwe-utils")
-      const siweMessage = body.siweMessage as { address: string; nonce: string; chainId: number }
-      const address = siweMessage.address.toLowerCase()
+    // === IDENTITY (verified only) ===
+    // 1) Farcaster Quick Auth JWT (Authorization: Bearer, via sdk.quickAuth.fetch)
+    // 2) SIWE signature for wallet-only (Base App) users
+    // X-User-FID headers, body.fid and unsigned walletAddress are NOT trusted.
+    userFid = await getVerifiedFid(request)
+    if (userFid) {
+      recipientAddress = typeof body.recipientAddress === "string" ? body.recipientAddress : null
+      if (!recipientAddress && typeof body.walletAddress === "string") recipientAddress = body.walletAddress
+    } else if (body.walletAddress && body.siweSignature && body.siweMessage) {
+      const { verifySIWESignature, consumeSignatureNonce } = await import("@/lib/siwe-utils")
+      const siweMessage = body.siweMessage as SIWEMessage
+      const address = String(siweMessage?.address || "").toLowerCase()
 
-      // Check for replay attacks
-      const nonceUsed = await isNonceUsed(siweMessage.nonce)
-      if (nonceUsed) {
-        return NextResponse.json({ error: "Nonce has already been used" }, { status: 400 })
+      if (!address || address !== String(body.walletAddress).toLowerCase()) {
+        return NextResponse.json({ error: "SIWE address does not match wallet" }, { status: 400 })
       }
 
-      // Verify SIWE signature
       const verification = await verifySIWESignature(siweMessage, body.siweSignature)
       if (!verification.valid) {
         return NextResponse.json({ error: "Invalid SIWE signature" }, { status: 400 })
       }
 
-      // Store signature for replay prevention
-      await storeSignature(address, siweMessage.nonce, body.siweSignature, siweMessage.chainId)
+      // Atomic replay guard (unique nonce)
+      const consumed = await consumeSignatureNonce(address, siweMessage.nonce, body.siweSignature, siweMessage.chainId)
+      if (consumed === "replay") {
+        return NextResponse.json({ error: "Nonce has already been used" }, { status: 400 })
+      }
+      if (consumed !== "ok") {
+        return NextResponse.json({ error: "Could not verify sign-in. Please try again." }, { status: 500 })
+      }
 
-      // CANONICAL pseudo-FID so the claim reads the SAME user_profiles row that
-      // points/games/profile/leaderboard use. (Previously this used a +3000000
-      // range that pointed at a different, empty row -> claims always failed.)
+      // Canonical pseudo-FID for wallet users; payout goes ONLY to the signing wallet.
       userFid = walletToFid(address)
       recipientAddress = address
+    } else {
+      return NextResponse.json({ error: "Authentication required" }, { status: 401 })
     }
-
-    // Method 4: Check for FID in headers (Farcaster authenticated)
-    if (!userFid) {
-      const headerFid = request.headers.get("X-User-FID")
-      if (headerFid) {
-        userFid = Number.parseInt(headerFid)
-      }
-    }
-
-    // Method 5: Check for FID in body (direct API call)
-    if (!userFid && body.fid) {
-      userFid = Number.parseInt(body.fid)
-    }
-
-    // Method 6: Check for wallet address fallback (legacy wallet users)
-    if (!userFid && body.walletAddress) {
-      // CANONICAL pseudo-FID (keccak256 -> mod 1e6 + 2_000_000) so this matches
-      // the row used everywhere else for this wallet.
-      userFid = walletToFid(body.walletAddress)
-      recipientAddress = body.walletAddress
-    }
-
-    // Get recipient address from body (this should be provided by the frontend now)
-    if (!recipientAddress) {
-      recipientAddress = body.recipientAddress
-    }
-
-    // If still no recipient address, try to use the wallet address
-    if (!recipientAddress && body.walletAddress) {
-      recipientAddress = body.walletAddress
-    }
-
-
 
     // Check wallet blocklist FIRST
     if (recipientAddress && isWalletBlocked(recipientAddress)) {
@@ -167,12 +146,6 @@ async function handleClaim(request: NextRequest) {
       return NextResponse.json(
         {
           error: "Recipient address required",
-          debug: {
-            userFid,
-            bodyFid: body.fid,
-            bodyWalletAddress: body.walletAddress,
-            bodyRecipientAddress: body.recipientAddress,
-          },
         },
         { status: 400 },
       )
@@ -226,6 +199,14 @@ async function handleClaim(request: NextRequest) {
     }
     let reservedFeeTxHash: string | null = null
     let distributionBroadcast = false
+    let pointsReserved = false
+    let pointsToRestore = 0
+    const restorePoints = async () => {
+      if (!pointsReserved || !userFid) return
+      pointsReserved = false
+      const { error } = await supabase.rpc("restore_claim_points", { p_fid: userFid, p_points: pointsToRestore })
+      if (error) console.error(`[v0] CRITICAL: failed to restore ${pointsToRestore} points for FID ${userFid}:`, error)
+    }
 
     try {
       const scamTokenCheckResponse = await fetch(
@@ -841,6 +822,7 @@ async function handleClaim(request: NextRequest) {
     }
 
     const pointsToUse = user.available_points
+    pointsToRestore = pointsToUse
 
     // Draw the reward ONLY from tokens the distribution wallet can actually pay
     // out. Previously this was a blind 25%-each draw, and when it landed on a
@@ -1058,6 +1040,24 @@ async function handleClaim(request: NextRequest) {
       }
       reservedFeeTxHash = feeTxHash
 
+      // ATOMIC PER-FID RESERVATION: deduct the points in one conditional UPDATE
+      // (claim_points) BEFORE broadcasting, so two concurrent claims for the same
+      // FID (with different fee txs) cannot both be paid from the same balance.
+      const { data: reservedPoints, error: pointsErr } = await supabase.rpc("claim_points", {
+        p_fid: userFid,
+        p_points: pointsToUse,
+      })
+      if (pointsErr || !reservedPoints || Number(reservedPoints) < pointsToUse) {
+        console.warn(`[v0] Points reservation failed for FID ${userFid}:`, pointsErr?.message || "insufficient/concurrent")
+        await supabase.from("claim_fee_reservations").delete().eq("fee_tx_hash", feeTxHash)
+        reservedFeeTxHash = null
+        return NextResponse.json(
+          { success: false, pointsPreserved: true, error: "Another claim is already in progress for this account. Please wait and try again." },
+          { status: 409 },
+        )
+      }
+      pointsReserved = true
+
       console.log(`[v0] Transaction signed and fee reserved, broadcasting...`)
 
       // Broadcast via raw RPC
@@ -1120,7 +1120,7 @@ async function handleClaim(request: NextRequest) {
             pending: true,
             transactionHash: txHash,
             error:
-              "Your token transfer was submitted but hasn't confirmed yet. Your points are safe -- please try claiming again in a minute.",
+              "Your token transfer was submitted but hasn't confirmed yet. Check your wallet in a minute -- your points are held for this transfer and will be reconciled if it fails.",
           },
           { status: 503 },
         )
@@ -1167,8 +1167,8 @@ async function handleClaim(request: NextRequest) {
         })
 
         // Deduct points after successful distribution
+        // Points were already deducted atomically by claim_points before broadcast.
         await pointsDatabase.updateUser(userFid, {
-          available_points: 0,
           claimed_tokens: (user.claimed_tokens || 0) + 1,
         })
 
@@ -1193,9 +1193,11 @@ async function handleClaim(request: NextRequest) {
         console.error("[v0] Server distribution failed:", distributionResult.error)
         // Reverted on-chain: no tokens moved, so the fee hash can be reused for a retry.
         await supabase.from("claim_fee_reservations").delete().eq("fee_tx_hash", feeTxHash)
+        await restorePoints()
         return NextResponse.json(
           {
             success: false,
+            pointsPreserved: true,
             error: `Token distribution failed: ${distributionResult.error}`,
           },
           { status: 500 },
@@ -1207,6 +1209,7 @@ async function handleClaim(request: NextRequest) {
         await supabase.from("claim_fee_reservations").delete().eq("fee_tx_hash", reservedFeeTxHash)
         console.log(`[v0] Released fee reservation ${reservedFeeTxHash} (nothing was broadcast)`)
       }
+      if (!distributionBroadcast) await restorePoints()
       return NextResponse.json(
         {
           success: false,

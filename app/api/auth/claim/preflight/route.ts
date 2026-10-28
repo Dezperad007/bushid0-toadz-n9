@@ -1,4 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server"
+import { getVerifiedFid } from "@/lib/verified-identity"
 import { pointsDatabase } from "@/lib/database"
 import { isWalletBlocked } from "@/lib/wallet-blocklist"
 import { walletToFid } from "@/lib/wallet-fid"
@@ -25,13 +26,10 @@ export async function POST(request: NextRequest) {
     let userFid: number | null = null
     let recipientAddress: string | null = null
 
-    const headerFid = request.headers.get("X-User-FID")
-    if (headerFid) userFid = Number.parseInt(headerFid)
-
-    if (!userFid && body.userFid) userFid = Number.parseInt(body.userFid)
-    if (!userFid && body.fid) userFid = Number.parseInt(body.fid)
-
-    if (!userFid && body.walletAddress) {
+    // Verified identity only: Quick Auth JWT, or a wallet address for wallet-only
+    // users (preflight is read-only; the real claim requires a SIWE signature).
+    userFid = await getVerifiedFid(request)
+    if (!userFid && typeof body.walletAddress === "string" && /^0x[0-9a-fA-F]{40}$/.test(body.walletAddress)) {
       userFid = walletToFid(body.walletAddress)
       recipientAddress = body.walletAddress
     }

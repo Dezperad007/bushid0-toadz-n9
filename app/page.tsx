@@ -13,6 +13,8 @@ import { WalletCorner } from "@/components/wallet/wallet-corner"
 import { OpenInAppChip } from "@/components/open-in-app-chip"
 import { readActiveWallet, type WalletOption } from "@/lib/wallet-providers"
 import { getSigningProvider } from "@/lib/wallet-tx"
+import { authFetch } from "@/lib/auth-fetch"
+import { signSIWE } from "@/lib/siwe-message"
 import { useWagmiClaim } from "@/hooks/use-wagmi-claim"
 import { useServerTokenBalance } from "@/hooks/use-server-token-balance"
 import { useCoinbaseBalances } from "@/hooks/use-coinbase-balances"
@@ -1290,12 +1292,13 @@ Seek toadgod's wisdom: ${shareUrl}`
       }
 
       // Award points via API
-      const userFid = user?.fid || (wallet.address ? `wallet-${wallet.address.slice(2, 10)}` : null)
+      // Server identifies the user from the Quick Auth token (Farcaster users only)
+      const userFid = user?.fid || null
       if (userFid) {
-        const res = await fetch("/api/share-claim", {
+        const res = await authFetch(sdk, "/api/share-claim", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ fid: userFid, claimTxHash: claimedLoot.transactionHash }),
+          body: JSON.stringify({ claimTxHash: claimedLoot.transactionHash }),
         })
         const result = await res.json()
         if (result.success) {
@@ -1494,8 +1497,7 @@ Seek toadgod's wisdom: ${shareUrl}`
       // users were charged the fee and then told "Not enough TABOSHI in wallet".
       setStatus("Checking claim availability...")
       const preflightHeaders: Record<string, string> = { "Content-Type": "application/json" }
-      if (isAuthenticated && user?.fid) preflightHeaders["X-User-FID"] = String(user.fid)
-      const preflightRes = await fetch("/api/auth/claim/preflight", {
+      const preflightRes = await authFetch(sdk, "/api/auth/claim/preflight", {
         method: "POST",
         headers: preflightHeaders,
         body: JSON.stringify({
@@ -1784,12 +1786,19 @@ Seek toadgod's wisdom: ${shareUrl}`
           }),
         })
       } else if (wallet.isConnected && wallet.address) {
+        // Wallet-only users prove wallet ownership with a SIWE signature
+        setStatus("Sign the message in your wallet to verify ownership...")
+        const siweProvider = await getSigningProvider(sdk)
+        if (!siweProvider) throw new Error("Wallet provider unavailable for sign-in")
+        const { siweMessage, siweSignature } = await signSIWE(siweProvider as any, wallet.address)
         response = await fetch("/api/auth/claim", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             recipientAddress: wallet.address,
             walletAddress: wallet.address,
+            siweMessage,
+            siweSignature,
             feeTxHash,
           }),
         })

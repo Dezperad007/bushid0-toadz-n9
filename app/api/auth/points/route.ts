@@ -1,4 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server"
+import { getVerifiedFid } from "@/lib/verified-identity"
 import { walletToFid } from "@/lib/wallet-fid"
 import { internalOrigin } from "@/lib/internal-url"
 import { internalAuthHeaders } from "@/lib/internal-auth"
@@ -11,27 +12,13 @@ export async function GET(request: NextRequest) {
     // ENHANCED: Support multiple authentication methods
     let userFid: number | null = null
 
-    // Method 1: Check for FID in headers (Farcaster authenticated)
-    const headerFid = request.headers.get("X-User-FID")
-    if (headerFid) {
-      userFid = Number.parseInt(headerFid)
-      console.log(`🎯 Found FID in headers: ${userFid}`)
-    }
-
-    // Method 2: Check for FID in query params (direct API call)
+    // Read-only: prefer the verified Quick Auth FID; fid/walletAddress query
+    // params remain accepted for reads only (points are not secret).
+    userFid = await getVerifiedFid(request)
     const queryFid = searchParams.get("fid")
-    if (!userFid && queryFid) {
-      userFid = Number.parseInt(queryFid)
-      console.log(`🎯 Found FID in query: ${userFid}`)
-    }
-
-    // Method 3: Check for wallet address (Coinbase wallet users)
+    if (!userFid && queryFid) userFid = Number.parseInt(queryFid)
     const walletAddress = searchParams.get("walletAddress")
-    if (!userFid && walletAddress) {
-      // Create a deterministic FID from wallet address (canonical helper)
-      userFid = walletToFid(walletAddress)
-      console.log(`🎯 Generated pseudo-FID for wallet ${walletAddress}: ${userFid}`)
-    }
+    if (!userFid && walletAddress) userFid = walletToFid(walletAddress)
 
     if (!userFid) {
       return NextResponse.json({ error: "FID or wallet address required" }, { status: 400 })
@@ -83,32 +70,15 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json()
-    console.log("🎯 Points POST request body:", body)
 
     // ENHANCED: Support multiple authentication methods
     let userFid: number | null = null
 
-    // Method 1: Check for FID in headers (Farcaster authenticated)
-    const headerFid = request.headers.get("X-User-FID")
-    if (headerFid) {
-      userFid = Number.parseInt(headerFid)
-      console.log(`🎯 Found FID in headers: ${userFid}`)
-    }
-
-    // Method 2: Check for FID in body (direct API call)
-    if (!userFid && body.fid) {
-      userFid = Number.parseInt(body.fid)
-      console.log(`🎯 Found FID in body: ${userFid}`)
-    }
-
-    // Method 3: Check for wallet address (Coinbase wallet users)
-    if (!userFid && body.walletAddress) {
-      userFid = walletToFid(body.walletAddress)
-      console.log(`🎯 Generated pseudo-FID for wallet ${body.walletAddress}: ${userFid}`)
-    }
-
+    // Writes require a verified Farcaster Quick Auth JWT. Header/body FID and
+    // unsigned walletAddress are no longer trusted.
+    userFid = await getVerifiedFid(request)
     if (!userFid) {
-      return NextResponse.json({ error: "FID or wallet address required" }, { status: 400 })
+      return NextResponse.json({ error: "Authentication required" }, { status: 401 })
     }
 
     const { activityType, metadata = {} } = body
@@ -178,32 +148,15 @@ export async function POST(request: NextRequest) {
 export async function PATCH(request: NextRequest) {
   try {
     const body = await request.json()
-    console.log("🎯 Points PATCH request body:", body)
 
     // ENHANCED: Support multiple authentication methods
     let userFid: number | null = null
 
-    // Method 1: Check for FID in headers (Farcaster authenticated)
-    const headerFid = request.headers.get("X-User-FID")
-    if (headerFid) {
-      userFid = Number.parseInt(headerFid)
-      console.log(`🎯 Found FID in headers: ${userFid}`)
-    }
-
-    // Method 2: Check for FID in body (direct API call)
-    if (!userFid && body.fid) {
-      userFid = Number.parseInt(body.fid)
-      console.log(`🎯 Found FID in body: ${userFid}`)
-    }
-
-    // Method 3: Check for wallet address (Coinbase wallet users)
-    if (!userFid && body.walletAddress) {
-      userFid = walletToFid(body.walletAddress)
-      console.log(`🎯 Generated pseudo-FID for wallet ${body.walletAddress}: ${userFid}`)
-    }
-
+    // Writes require a verified Farcaster Quick Auth JWT. Header/body FID and
+    // unsigned walletAddress are no longer trusted.
+    userFid = await getVerifiedFid(request)
     if (!userFid) {
-      return NextResponse.json({ error: "FID or wallet address required" }, { status: 400 })
+      return NextResponse.json({ error: "Authentication required" }, { status: 401 })
     }
 
     // Handle claim completion update

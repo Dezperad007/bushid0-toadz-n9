@@ -18,7 +18,7 @@ function getRpcEndpoints(): string[] {
   // 2. Coinbase Developer Platform
   const coinbaseKey = process.env.COINBASE_API_KEY
   if (coinbaseKey) {
-    endpoints.push(`https://api.developer.coinbase.com/rpc/v1/base/${coinbaseKey}`)
+    endpoints.push(process.env.COINBASE_RPC_URL || `https://api.developer.coinbase.com/rpc/v1/base/${coinbaseKey}`)
   }
   
   // 3. Public Base RPC (free, rate limited)

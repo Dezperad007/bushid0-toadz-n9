@@ -1,5 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server"
-import { verifySIWESignature, storeSignature, isNonceUsed, type SIWEMessage } from "@/lib/siwe-utils"
+import { verifySIWESignature, consumeSignatureNonce, isNonceUsed, type SIWEMessage } from "@/lib/siwe-utils"
 import { supabaseServiceRole } from "@/lib/supabase-server"
 import { isWalletBlocked } from "@/lib/wallet-blocklist"
 
@@ -49,14 +49,14 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // Store the signature for replay prevention
-    const signatureStored = await storeSignature(address, siweMessage.nonce, signature, siweMessage.chainId)
-    if (!signatureStored) {
+    // Atomically consume the nonce (unique index) -- closes the check-then-store race
+    const consumed = await consumeSignatureNonce(address, siweMessage.nonce, signature, siweMessage.chainId)
+    if (consumed === "replay") {
+      return NextResponse.json({ error: "Nonce has already been used - possible replay attack" }, { status: 400 })
+    }
+    if (consumed !== "ok") {
       console.error("[v0] Failed to store signature")
-      return NextResponse.json(
-        { error: "Failed to process signature" },
-        { status: 500 },
-      )
+      return NextResponse.json({ error: "Failed to process signature" }, { status: 500 })
     }
 
     // Find or create user profile with wallet

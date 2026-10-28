@@ -1,6 +1,7 @@
 "use client"
 
 import { useState, useEffect, useCallback } from "react"
+import { authFetch } from "@/lib/auth-fetch"
 // @ts-ignore - try miniapp-sdk first, fall back to frame-sdk
 type SDK = any
 
@@ -115,7 +116,7 @@ export function useQuickAuth(sdk: SDK | null) {
       }
 
       // Initialize user with profile and wallet info
-      const response = await fetch("/api/auth/points", {
+      const response = await authFetch(sdk, "/api/auth/points", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -145,24 +146,17 @@ export function useQuickAuth(sdk: SDK | null) {
     }
   }
 
-  // Make authenticated requests with user FID header
+  // Make authenticated requests with a Farcaster Quick Auth token
   const makeAuthenticatedRequest = useCallback(
     async (url: string, options: RequestInit = {}) => {
       if (!authState.isAuthenticated || !authState.user) {
         throw new Error("User not authenticated")
       }
 
-      const headers = {
-        ...options.headers,
-        "X-User-FID": authState.user.fid.toString(),
-      }
-
-      return fetch(url, {
-        ...options,
-        headers,
-      })
+      // Quick Auth JWT (verified server-side); X-User-FID is no longer trusted
+      return authFetch(sdk, url, options)
     },
-    [authState.isAuthenticated, authState.user],
+    [authState.isAuthenticated, authState.user, sdk],
   )
 
   return {

@@ -11,9 +11,9 @@ export async function POST(request: NextRequest) {
     console.log(`🔍 Fetching Coinbase profile for address: ${address}`)
 
     // Method 1: Try Coinbase Developer Platform API
-    if (process.env.COINBASE_API_KEY) {
+    if (process.env.COINBASE_API_KEY && process.env.COINBASE_RPC_URL) {
       try {
-        const response = await fetch(`https://api.developer.coinbase.com/rpc/v1/base/user/${address}`, {
+        const response = await fetch(`${process.env.COINBASE_RPC_URL}/${address}`, {
           headers: {
             Authorization: `Bearer ${process.env.COINBASE_API_KEY}`,
             "Content-Type": "application/json",
