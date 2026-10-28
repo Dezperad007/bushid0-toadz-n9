@@ -1,0 +1,62 @@
+import { createHmac, timingSafeEqual } from "crypto"
+import { walletToFid } from "@/lib/wallet-fid"
+
+/**
+ * Short-lived wallet session for wallet-only (SIWE) users. Stateless,
+ * HMAC-SHA256-signed with SESSION_SECRET, stored in an httpOnly cookie.
+ * Format: base64url(JSON{a,exp}).base64url(hmac)
+ */
+export const WALLET_SESSION_COOKIE = "bt_wallet_session"
+export const WALLET_SESSION_TTL_SECONDS = 12 * 60 * 60
+
+function secret(): string | null {
+  const s = process.env.SESSION_SECRET
+  return s && s.length >= 32 ? s : null
+}
+
+function sign(data: string, key: string): string {
+  return createHmac("sha256", key).update(data).digest("base64url")
+}
+
+export function createWalletSessionToken(address: string): string | null {
+  const key = secret()
+  if (!key) return null
+  const payload = Buffer.from(
+    JSON.stringify({ a: address.toLowerCase(), exp: Math.floor(Date.now() / 1000) + WALLET_SESSION_TTL_SECONDS }),
+  ).toString("base64url")
+  return `${payload}.${sign(payload, key)}`
+}
+
+export function readWalletSession(token: string | undefined | null): { wallet: string; fid: number } | null {
+  const key = secret()
+  if (!key || !token) return null
+  const [payload, mac] = token.split(".")
+  if (!payload || !mac) return null
+  const expected = Buffer.from(sign(payload, key))
+  const given = Buffer.from(mac)
+  if (expected.length !== given.length || !timingSafeEqual(expected, given)) return null
+  try {
+    const { a, exp } = JSON.parse(Buffer.from(payload, "base64url").toString())
+    if (typeof a !== "string" || !/^0x[0-9a-f]{40}$/.test(a)) return null
+    if (typeof exp !== "number" || exp < Math.floor(Date.now() / 1000)) return null
+    // Wallet-only users are keyed by the canonical pseudo-FID everywhere (points, claims).
+    return { wallet: a, fid: walletToFid(a) }
+  } catch {
+    return null
+  }
+}
+
+export function getWalletSession(request: Request): { wallet: string; fid: number } | null {
+  const cookie = request.headers.get("cookie") || ""
+  const m = cookie.match(new RegExp(`(?:^|;\\s*)${WALLET_SESSION_COOKIE}=([^;]+)`))
+  return readWalletSession(m ? decodeURIComponent(m[1]) : null)
+}
+
+export const walletSessionCookieOptions = {
+  httpOnly: true,
+  secure: true,
+  // "none" so the cookie also works when the app is embedded (Base App / mini-app webviews)
+  sameSite: "none" as const,
+  path: "/",
+  maxAge: WALLET_SESSION_TTL_SECONDS,
+}

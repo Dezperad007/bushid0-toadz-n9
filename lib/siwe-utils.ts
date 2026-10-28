@@ -1,4 +1,5 @@
-import { verifyMessage } from "viem"
+import { createPublicClient, http } from "viem"
+import { base } from "viem/chains"
 import { supabaseServiceRole } from "@/lib/supabase-server"
 
 /**
@@ -37,9 +38,15 @@ export async function verifySIWESignature(
       return { valid: false, error: "SIWE message is stale" }
     }
 
-    // Format and verify the signature (viem's verifyMessage returns a boolean)
+    // Format and verify the signature (returns a boolean)
     const formattedMessage = formatSIWEMessage(message)
-    const ok = await verifyMessage({
+    // publicClient.verifyMessage supports EOAs plus smart wallets (EIP-1271,
+    // and EIP-6492 for not-yet-deployed counterfactual accounts).
+    const client = createPublicClient({
+      chain: base,
+      transport: http(process.env.BASE_RPC_URL || process.env.COINBASE_RPC_URL || "https://mainnet.base.org"),
+    })
+    const ok = await client.verifyMessage({
       address: message.address as `0x${string}`,
       message: formattedMessage,
       signature: signature as `0x${string}`,

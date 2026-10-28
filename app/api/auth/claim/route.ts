@@ -1,5 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server"
-import { getVerifiedFid } from "@/lib/verified-identity"
+import { getVerifiedIdentity } from "@/lib/verified-identity"
 import type { SIWEMessage } from "@/lib/siwe-utils"
 import { createClient } from "@supabase/supabase-js"
 import { pointsDatabase } from "@/lib/database"
@@ -92,8 +92,16 @@ async function handleClaim(request: NextRequest) {
     // 1) Farcaster Quick Auth JWT (Authorization: Bearer, via sdk.quickAuth.fetch)
     // 2) SIWE signature for wallet-only (Base App) users
     // X-User-FID headers, body.fid and unsigned walletAddress are NOT trusted.
-    userFid = await getVerifiedFid(request)
-    if (userFid) {
+    // 3) SIWE wallet session cookie (signed BEFORE the fee is paid)
+    const identity = await getVerifiedIdentity(request)
+    userFid = identity?.kind === "farcaster" ? identity.fid : null
+    if (identity?.kind === "wallet") {
+      if (body.walletAddress && String(body.walletAddress).toLowerCase() !== identity.wallet) {
+        return NextResponse.json({ error: "Signed-in wallet does not match" }, { status: 400 })
+      }
+      userFid = identity.fid
+      recipientAddress = identity.wallet // payout only to the signed-in wallet
+    } else if (userFid) {
       recipientAddress = typeof body.recipientAddress === "string" ? body.recipientAddress : null
       if (!recipientAddress && typeof body.walletAddress === "string") recipientAddress = body.walletAddress
     } else if (body.walletAddress && body.siweSignature && body.siweMessage) {

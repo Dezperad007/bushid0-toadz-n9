@@ -1,5 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server"
-import { getVerifiedFid } from "@/lib/verified-identity"
+import { getVerifiedFid, getVerifiedIdentity } from "@/lib/verified-identity"
 import { walletToFid } from "@/lib/wallet-fid"
 import { internalOrigin } from "@/lib/internal-url"
 import { internalAuthHeaders } from "@/lib/internal-auth"
@@ -12,9 +12,9 @@ export async function GET(request: NextRequest) {
     // ENHANCED: Support multiple authentication methods
     let userFid: number | null = null
 
-    // Read-only: prefer the verified Quick Auth FID; fid/walletAddress query
+    // Read-only: prefer the verified identity (JWT or wallet session); fid/walletAddress query
     // params remain accepted for reads only (points are not secret).
-    userFid = await getVerifiedFid(request)
+    userFid = (await getVerifiedIdentity(request))?.fid ?? null
     const queryFid = searchParams.get("fid")
     if (!userFid && queryFid) userFid = Number.parseInt(queryFid)
     const walletAddress = searchParams.get("walletAddress")
@@ -76,7 +76,10 @@ export async function POST(request: NextRequest) {
 
     // Writes require a verified Farcaster Quick Auth JWT. Header/body FID and
     // unsigned walletAddress are no longer trusted.
-    userFid = await getVerifiedFid(request)
+    // Farcaster Quick Auth JWT, or a SIWE wallet session cookie (wallet-only users,
+    // keyed by their canonical pseudo-FID).
+    const identity = await getVerifiedIdentity(request)
+    userFid = identity?.fid ?? null
     if (!userFid) {
       return NextResponse.json({ error: "Authentication required" }, { status: 401 })
     }
@@ -154,7 +157,10 @@ export async function PATCH(request: NextRequest) {
 
     // Writes require a verified Farcaster Quick Auth JWT. Header/body FID and
     // unsigned walletAddress are no longer trusted.
-    userFid = await getVerifiedFid(request)
+    // Farcaster Quick Auth JWT, or a SIWE wallet session cookie (wallet-only users,
+    // keyed by their canonical pseudo-FID).
+    const identity = await getVerifiedIdentity(request)
+    userFid = identity?.fid ?? null
     if (!userFid) {
       return NextResponse.json({ error: "Authentication required" }, { status: 401 })
     }

@@ -34,3 +34,20 @@ export async function getVerifiedFid(request: Request): Promise<number | null> {
     return null
   }
 }
+
+export type VerifiedIdentity =
+  | { kind: "farcaster"; fid: number }
+  | { kind: "wallet"; fid: number; wallet: string }
+
+/**
+ * Verified identity: Farcaster Quick Auth JWT first, else a signed SIWE wallet
+ * session cookie (issued by /api/auth/siwe/verify). Wallet users get their
+ * canonical pseudo-FID (walletToFid), which is how user_profiles keys them.
+ */
+export async function getVerifiedIdentity(request: Request): Promise<VerifiedIdentity | null> {
+  const fid = await getVerifiedFid(request)
+  if (fid) return { kind: "farcaster", fid }
+  const { getWalletSession } = await import("@/lib/wallet-session")
+  const session = getWalletSession(request)
+  return session ? { kind: "wallet", fid: session.fid, wallet: session.wallet } : null
+}

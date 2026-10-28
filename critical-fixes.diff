@@ -1,14 +1,17 @@
 diff --git a/app/api/auth/claim/preflight/route.ts b/app/api/auth/claim/preflight/route.ts
-index b01c24d..9a599df 100644
+index b01c24d..5c43d7a 100644
 --- a/app/api/auth/claim/preflight/route.ts
 +++ b/app/api/auth/claim/preflight/route.ts
-@@ -1,4 +1,5 @@
+@@ -1,7 +1,7 @@
  import { type NextRequest, NextResponse } from "next/server"
-+import { getVerifiedFid } from "@/lib/verified-identity"
++import { getVerifiedIdentity } from "@/lib/verified-identity"
  import { pointsDatabase } from "@/lib/database"
  import { isWalletBlocked } from "@/lib/wallet-blocklist"
- import { walletToFid } from "@/lib/wallet-fid"
-@@ -25,13 +26,10 @@ export async function POST(request: NextRequest) {
+-import { walletToFid } from "@/lib/wallet-fid"
+ import { checkClaimEligibility, getDistributionStock } from "@/lib/claim-eligibility"
+ 
+ export const dynamic = "force-dynamic"
+@@ -25,15 +25,17 @@ export async function POST(request: NextRequest) {
      let userFid: number | null = null
      let recipientAddress: string | null = null
  
@@ -18,26 +21,34 @@ index b01c24d..9a599df 100644
 -    if (!userFid && body.userFid) userFid = Number.parseInt(body.userFid)
 -    if (!userFid && body.fid) userFid = Number.parseInt(body.fid)
 -
--    if (!userFid && body.walletAddress) {
-+    // Verified identity only: Quick Auth JWT, or a wallet address for wallet-only
-+    // users (preflight is read-only; the real claim requires a SIWE signature).
-+    userFid = await getVerifiedFid(request)
-+    if (!userFid && typeof body.walletAddress === "string" && /^0x[0-9a-fA-F]{40}$/.test(body.walletAddress)) {
-       userFid = walletToFid(body.walletAddress)
-       recipientAddress = body.walletAddress
++    // Verified identity only: Quick Auth JWT or SIWE wallet session cookie.
++    const identity = await getVerifiedIdentity(request)
++    userFid = identity?.fid ?? null
++    if (identity?.kind === "wallet") recipientAddress = identity.wallet
++    // Wallet-only users must hold a SIWE session BEFORE paying the fee, so the
++    // claim that follows is guaranteed to be authenticated.
+     if (!userFid && body.walletAddress) {
+-      userFid = walletToFid(body.walletAddress)
+-      recipientAddress = body.walletAddress
++      return NextResponse.json(
++        { canClaim: false, reason: "Sign in with your wallet first.", needsWalletSignIn: true },
++        { status: 401 },
++      )
      }
+ 
+     if (!recipientAddress) recipientAddress = body.recipientAddress || body.walletAddress || null
 diff --git a/app/api/auth/claim/route.ts b/app/api/auth/claim/route.ts
-index ff8304d..01c065a 100644
+index ff8304d..7bbd5b2 100644
 --- a/app/api/auth/claim/route.ts
 +++ b/app/api/auth/claim/route.ts
 @@ -1,4 +1,6 @@
  import { type NextRequest, NextResponse } from "next/server"
-+import { getVerifiedFid } from "@/lib/verified-identity"
++import { getVerifiedIdentity } from "@/lib/verified-identity"
 +import type { SIWEMessage } from "@/lib/siwe-utils"
  import { createClient } from "@supabase/supabase-js"
  import { pointsDatabase } from "@/lib/database"
  import { ethers } from "ethers"
-@@ -86,67 +88,44 @@ async function handleClaim(request: NextRequest) {
+@@ -86,67 +88,52 @@ async function handleClaim(request: NextRequest) {
      let userFid: number | null = null
      let recipientAddress: string | null = null
  
@@ -55,8 +66,16 @@ index ff8304d..01c065a 100644
 +    // 1) Farcaster Quick Auth JWT (Authorization: Bearer, via sdk.quickAuth.fetch)
 +    // 2) SIWE signature for wallet-only (Base App) users
 +    // X-User-FID headers, body.fid and unsigned walletAddress are NOT trusted.
-+    userFid = await getVerifiedFid(request)
-+    if (userFid) {
++    // 3) SIWE wallet session cookie (signed BEFORE the fee is paid)
++    const identity = await getVerifiedIdentity(request)
++    userFid = identity?.kind === "farcaster" ? identity.fid : null
++    if (identity?.kind === "wallet") {
++      if (body.walletAddress && String(body.walletAddress).toLowerCase() !== identity.wallet) {
++        return NextResponse.json({ error: "Signed-in wallet does not match" }, { status: 400 })
++      }
++      userFid = identity.fid
++      recipientAddress = identity.wallet // payout only to the signed-in wallet
++    } else if (userFid) {
 +      recipientAddress = typeof body.recipientAddress === "string" ? body.recipientAddress : null
 +      if (!recipientAddress && typeof body.walletAddress === "string") recipientAddress = body.walletAddress
 +    } else if (body.walletAddress && body.siweSignature && body.siweMessage) {
@@ -131,7 +150,7 @@ index ff8304d..01c065a 100644
      // Check wallet blocklist FIRST
      if (recipientAddress && isWalletBlocked(recipientAddress)) {
        console.log(`[v0] BLOCKED wallet attempted claim: ${recipientAddress}`)
-@@ -167,12 +146,6 @@ async function handleClaim(request: NextRequest) {
+@@ -167,12 +154,6 @@ async function handleClaim(request: NextRequest) {
        return NextResponse.json(
          {
            error: "Recipient address required",
@@ -144,7 +163,7 @@ index ff8304d..01c065a 100644
          },
          { status: 400 },
        )
-@@ -226,6 +199,14 @@ async function handleClaim(request: NextRequest) {
+@@ -226,6 +207,14 @@ async function handleClaim(request: NextRequest) {
      }
      let reservedFeeTxHash: string | null = null
      let distributionBroadcast = false
@@ -159,7 +178,7 @@ index ff8304d..01c065a 100644
  
      try {
        const scamTokenCheckResponse = await fetch(
-@@ -841,6 +822,7 @@ async function handleClaim(request: NextRequest) {
+@@ -841,6 +830,7 @@ async function handleClaim(request: NextRequest) {
      }
  
      const pointsToUse = user.available_points
@@ -167,7 +186,7 @@ index ff8304d..01c065a 100644
  
      // Draw the reward ONLY from tokens the distribution wallet can actually pay
      // out. Previously this was a blind 25%-each draw, and when it landed on a
-@@ -1058,6 +1040,24 @@ async function handleClaim(request: NextRequest) {
+@@ -1058,6 +1048,24 @@ async function handleClaim(request: NextRequest) {
        }
        reservedFeeTxHash = feeTxHash
  
@@ -192,7 +211,7 @@ index ff8304d..01c065a 100644
        console.log(`[v0] Transaction signed and fee reserved, broadcasting...`)
  
        // Broadcast via raw RPC
-@@ -1120,7 +1120,7 @@ async function handleClaim(request: NextRequest) {
+@@ -1120,7 +1128,7 @@ async function handleClaim(request: NextRequest) {
              pending: true,
              transactionHash: txHash,
              error:
@@ -201,7 +220,7 @@ index ff8304d..01c065a 100644
            },
            { status: 503 },
          )
-@@ -1167,8 +1167,8 @@ async function handleClaim(request: NextRequest) {
+@@ -1167,8 +1175,8 @@ async function handleClaim(request: NextRequest) {
          })
  
          // Deduct points after successful distribution
@@ -211,7 +230,7 @@ index ff8304d..01c065a 100644
            claimed_tokens: (user.claimed_tokens || 0) + 1,
          })
  
-@@ -1193,9 +1193,11 @@ async function handleClaim(request: NextRequest) {
+@@ -1193,9 +1201,11 @@ async function handleClaim(request: NextRequest) {
          console.error("[v0] Server distribution failed:", distributionResult.error)
          // Reverted on-chain: no tokens moved, so the fee hash can be reused for a retry.
          await supabase.from("claim_fee_reservations").delete().eq("fee_tx_hash", feeTxHash)
@@ -223,7 +242,7 @@ index ff8304d..01c065a 100644
              error: `Token distribution failed: ${distributionResult.error}`,
            },
            { status: 500 },
-@@ -1207,6 +1209,7 @@ async function handleClaim(request: NextRequest) {
+@@ -1207,6 +1217,7 @@ async function handleClaim(request: NextRequest) {
          await supabase.from("claim_fee_reservations").delete().eq("fee_tx_hash", reservedFeeTxHash)
          console.log(`[v0] Released fee reservation ${reservedFeeTxHash} (nothing was broadcast)`)
        }
@@ -232,12 +251,12 @@ index ff8304d..01c065a 100644
          {
            success: false,
 diff --git a/app/api/auth/points/route.ts b/app/api/auth/points/route.ts
-index c793623..263ff34 100644
+index c793623..42c0251 100644
 --- a/app/api/auth/points/route.ts
 +++ b/app/api/auth/points/route.ts
 @@ -1,4 +1,5 @@
  import { type NextRequest, NextResponse } from "next/server"
-+import { getVerifiedFid } from "@/lib/verified-identity"
++import { getVerifiedFid, getVerifiedIdentity } from "@/lib/verified-identity"
  import { walletToFid } from "@/lib/wallet-fid"
  import { internalOrigin } from "@/lib/internal-url"
  import { internalAuthHeaders } from "@/lib/internal-auth"
@@ -253,9 +272,9 @@ index c793623..263ff34 100644
 -    }
 -
 -    // Method 2: Check for FID in query params (direct API call)
-+    // Read-only: prefer the verified Quick Auth FID; fid/walletAddress query
++    // Read-only: prefer the verified identity (JWT or wallet session); fid/walletAddress query
 +    // params remain accepted for reads only (points are not secret).
-+    userFid = await getVerifiedFid(request)
++    userFid = (await getVerifiedIdentity(request))?.fid ?? null
      const queryFid = searchParams.get("fid")
 -    if (!userFid && queryFid) {
 -      userFid = Number.parseInt(queryFid)
@@ -274,7 +293,7 @@ index c793623..263ff34 100644
  
      if (!userFid) {
        return NextResponse.json({ error: "FID or wallet address required" }, { status: 400 })
-@@ -83,32 +70,15 @@ export async function GET(request: NextRequest) {
+@@ -83,32 +70,18 @@ export async function GET(request: NextRequest) {
  export async function POST(request: NextRequest) {
    try {
      const body = await request.json()
@@ -304,14 +323,17 @@ index c793623..263ff34 100644
 -
 +    // Writes require a verified Farcaster Quick Auth JWT. Header/body FID and
 +    // unsigned walletAddress are no longer trusted.
-+    userFid = await getVerifiedFid(request)
++    // Farcaster Quick Auth JWT, or a SIWE wallet session cookie (wallet-only users,
++    // keyed by their canonical pseudo-FID).
++    const identity = await getVerifiedIdentity(request)
++    userFid = identity?.fid ?? null
      if (!userFid) {
 -      return NextResponse.json({ error: "FID or wallet address required" }, { status: 400 })
 +      return NextResponse.json({ error: "Authentication required" }, { status: 401 })
      }
  
      const { activityType, metadata = {} } = body
-@@ -178,32 +148,15 @@ export async function POST(request: NextRequest) {
+@@ -178,32 +151,18 @@ export async function POST(request: NextRequest) {
  export async function PATCH(request: NextRequest) {
    try {
      const body = await request.json()
@@ -341,25 +363,55 @@ index c793623..263ff34 100644
 -
 +    // Writes require a verified Farcaster Quick Auth JWT. Header/body FID and
 +    // unsigned walletAddress are no longer trusted.
-+    userFid = await getVerifiedFid(request)
++    // Farcaster Quick Auth JWT, or a SIWE wallet session cookie (wallet-only users,
++    // keyed by their canonical pseudo-FID).
++    const identity = await getVerifiedIdentity(request)
++    userFid = identity?.fid ?? null
      if (!userFid) {
 -      return NextResponse.json({ error: "FID or wallet address required" }, { status: 400 })
 +      return NextResponse.json({ error: "Authentication required" }, { status: 401 })
      }
  
      // Handle claim completion update
+diff --git a/app/api/auth/siwe/session/route.ts b/app/api/auth/siwe/session/route.ts
+new file mode 100644
+index 0000000..342a446
+--- /dev/null
++++ b/app/api/auth/siwe/session/route.ts
+@@ -0,0 +1,17 @@
++import { type NextRequest, NextResponse } from "next/server"
++import { getWalletSession, WALLET_SESSION_COOKIE, walletSessionCookieOptions } from "@/lib/wallet-session"
++
++export const dynamic = "force-dynamic"
++
++/** GET: is there a valid wallet session (and for which wallet)? */
++export async function GET(request: NextRequest) {
++  const session = getWalletSession(request)
++  return NextResponse.json(session ? { authenticated: true, wallet: session.wallet } : { authenticated: false })
++}
++
++/** DELETE: sign out (clears the wallet session cookie). */
++export async function DELETE() {
++  const res = NextResponse.json({ success: true })
++  res.cookies.set(WALLET_SESSION_COOKIE, "", { ...walletSessionCookieOptions, maxAge: 0 })
++  return res
++}
 diff --git a/app/api/auth/siwe/verify/route.ts b/app/api/auth/siwe/verify/route.ts
-index 2ae50a5..bd3fae1 100644
+index 2ae50a5..b647470 100644
 --- a/app/api/auth/siwe/verify/route.ts
 +++ b/app/api/auth/siwe/verify/route.ts
-@@ -1,5 +1,5 @@
+@@ -1,7 +1,9 @@
  import { type NextRequest, NextResponse } from "next/server"
 -import { verifySIWESignature, storeSignature, isNonceUsed, type SIWEMessage } from "@/lib/siwe-utils"
 +import { verifySIWESignature, consumeSignatureNonce, isNonceUsed, type SIWEMessage } from "@/lib/siwe-utils"
  import { supabaseServiceRole } from "@/lib/supabase-server"
  import { isWalletBlocked } from "@/lib/wallet-blocklist"
++import { walletToFid } from "@/lib/wallet-fid"
++import { createWalletSessionToken, WALLET_SESSION_COOKIE, walletSessionCookieOptions } from "@/lib/wallet-session"
  
-@@ -49,14 +49,14 @@ export async function POST(request: NextRequest) {
+ /**
+  * POST /api/auth/siwe/verify
+@@ -49,14 +51,14 @@ export async function POST(request: NextRequest) {
        )
      }
  
@@ -381,6 +433,83 @@ index 2ae50a5..bd3fae1 100644
      }
  
      // Find or create user profile with wallet
+@@ -85,8 +87,8 @@ export async function POST(request: NextRequest) {
+       userId = existingUser.id
+     } else {
+       // Create new wallet-based user
+-      // Generate a pseudo-FID for wallet users (3000000-3999999 range)
+-      const pseudoFid = 3000000 + Math.floor(Math.random() * 1000000)
++      // Canonical pseudo-FID (same derivation the points/claim routes use)
++      const pseudoFid = walletToFid(address)
+ 
+       const { data: newUserData, error: createError } = await supabaseServiceRole
+         .from("user_profiles")
+@@ -102,14 +104,28 @@ export async function POST(request: NextRequest) {
+         .select("id")
+         .single()
+ 
+-      if (createError) {
++      if (createError && createError.code === "23505") {
++        // A row already exists under the canonical pseudo-FID (created by the
++        // points system before the wallet signed in) -- link it instead.
++        const { data: linked, error: linkError } = await supabaseServiceRole
++          .from("user_profiles")
++          .update({ wallet_address: address, wallet_address_verified: true })
++          .eq("fid", pseudoFid)
++          .select("id")
++          .single()
++        if (linkError || !linked) {
++          console.error("[v0] Error linking user profile:", linkError)
++          return NextResponse.json({ error: "Failed to create user" }, { status: 500 })
++        }
++        userId = linked.id
++      } else if (createError || !newUserData) {
+         console.error("[v0] Error creating user profile:", createError)
+         return NextResponse.json({ error: "Failed to create user" }, { status: 500 })
++      } else {
++        userId = newUserData.id
++        newUser = true
+       }
+ 
+-      userId = newUserData.id
+-      newUser = true
+-
+       // Initialize points for new wallet user
+       await supabaseServiceRole
+         .from("user_points")
+@@ -129,7 +145,7 @@ export async function POST(request: NextRequest) {
+       .from("user_activities")
+       .insert([
+         {
+-          fid: existingUser?.fid || 3000000,
++          fid: existingUser?.fid || walletToFid(address),
+           activity_type: "wallet_auth",
+           points_earned: 0,
+           metadata: {
+@@ -140,7 +156,13 @@ export async function POST(request: NextRequest) {
+         },
+       ])
+ 
+-    return NextResponse.json({
++    const sessionToken = createWalletSessionToken(address)
++    if (!sessionToken) {
++      console.error("[v0] SESSION_SECRET missing or too short (>=32 chars); cannot issue wallet session")
++      return NextResponse.json({ error: "Wallet sessions are not configured" }, { status: 503 })
++    }
++
++    const res = NextResponse.json({
+       success: true,
+       user: {
+         id: userId,
+@@ -150,6 +172,8 @@ export async function POST(request: NextRequest) {
+       },
+       message: newUser ? "Welcome! Your wallet is now connected." : "Wallet verified successfully.",
+     })
++    res.cookies.set(WALLET_SESSION_COOKIE, sessionToken, walletSessionCookieOptions)
++    return res
+   } catch (error) {
+     console.error("[v0] SIWE verification error:", error)
+     return NextResponse.json(
 diff --git a/app/api/coinbase-balances/route.ts b/app/api/coinbase-balances/route.ts
 index eb39af3..f3ea320 100644
 --- a/app/api/coinbase-balances/route.ts
@@ -734,7 +863,7 @@ index 324c6ab..0000000
 -  )
 -}
 diff --git a/app/page.tsx b/app/page.tsx
-index 21be6f6..df2dd22 100644
+index 21be6f6..1220add 100644
 --- a/app/page.tsx
 +++ b/app/page.tsx
 @@ -13,6 +13,8 @@ import { WalletCorner } from "@/components/wallet/wallet-corner"
@@ -742,7 +871,7 @@ index 21be6f6..df2dd22 100644
  import { readActiveWallet, type WalletOption } from "@/lib/wallet-providers"
  import { getSigningProvider } from "@/lib/wallet-tx"
 +import { authFetch } from "@/lib/auth-fetch"
-+import { signSIWE } from "@/lib/siwe-message"
++import { ensureWalletSession } from "@/lib/siwe-message"
  import { useWagmiClaim } from "@/hooks/use-wagmi-claim"
  import { useServerTokenBalance } from "@/hooks/use-server-token-balance"
  import { useCoinbaseBalances } from "@/hooks/use-coinbase-balances"
@@ -763,8 +892,19 @@ index 21be6f6..df2dd22 100644
          })
          const result = await res.json()
          if (result.success) {
-@@ -1494,8 +1497,7 @@ Seek toadgod's wisdom: ${shareUrl}`
+@@ -1492,10 +1495,18 @@ Seek toadgod's wisdom: ${shareUrl}`
+       // enforces (points, cooldowns, daily limit, account age) plus a live check
+       // that the distribution wallet can actually pay out a reward. Without it,
        // users were charged the fee and then told "Not enough TABOSHI in wallet".
++      // Step -1: wallet-only users sign in with SIWE FIRST, so a rejected
++      // signature never costs them the claim fee.
++      if (!isAuthenticated && wallet.isConnected && wallet.address) {
++        setStatus("Sign the message in your wallet to verify ownership...")
++        const siweProvider = await getSigningProvider(sdk)
++        if (!siweProvider) throw new Error("Wallet provider unavailable for sign-in")
++        await ensureWalletSession(siweProvider as any, wallet.address)
++      }
++
        setStatus("Checking claim availability...")
        const preflightHeaders: Record<string, string> = { "Content-Type": "application/json" }
 -      if (isAuthenticated && user?.fid) preflightHeaders["X-User-FID"] = String(user.fid)
@@ -773,26 +913,18 @@ index 21be6f6..df2dd22 100644
          method: "POST",
          headers: preflightHeaders,
          body: JSON.stringify({
-@@ -1784,12 +1786,19 @@ Seek toadgod's wisdom: ${shareUrl}`
+@@ -1784,8 +1795,11 @@ Seek toadgod's wisdom: ${shareUrl}`
            }),
          })
        } else if (wallet.isConnected && wallet.address) {
-+        // Wallet-only users prove wallet ownership with a SIWE signature
-+        setStatus("Sign the message in your wallet to verify ownership...")
-+        const siweProvider = await getSigningProvider(sdk)
-+        if (!siweProvider) throw new Error("Wallet provider unavailable for sign-in")
-+        const { siweMessage, siweSignature } = await signSIWE(siweProvider as any, wallet.address)
++        // Wallet-only users are identified by the SIWE session cookie that was
++        // established BEFORE the fee was paid (see Step -1 above).
          response = await fetch("/api/auth/claim", {
            method: "POST",
++          credentials: "include",
            headers: { "Content-Type": "application/json" },
            body: JSON.stringify({
              recipientAddress: wallet.address,
-             walletAddress: wallet.address,
-+            siweMessage,
-+            siweSignature,
-             feeTxHash,
-           }),
-         })
 diff --git a/hooks/use-quick-auth.ts b/hooks/use-quick-auth.ts
 index 1b30464..a0a9e98 100644
 --- a/hooks/use-quick-auth.ts
@@ -914,10 +1046,10 @@ index 645a5d5..ed3966b 100644
    }
 diff --git a/lib/siwe-message.ts b/lib/siwe-message.ts
 new file mode 100644
-index 0000000..a64f2b0
+index 0000000..a0f1fc2
 --- /dev/null
 +++ b/lib/siwe-message.ts
-@@ -0,0 +1,85 @@
+@@ -0,0 +1,116 @@
 +// Client-safe SIWE helpers (no server imports). Server verification lives in lib/siwe-utils.ts.
 +
 +export interface SIWEMessage {
@@ -1003,11 +1135,49 @@ index 0000000..a64f2b0
 +  })) as string
 +  return { siweMessage, siweSignature }
 +}
++
++/**
++ * Makes sure the browser holds a valid httpOnly wallet session for `address`
++ * (GET /api/auth/siwe/session); if not, asks the wallet to sign a SIWE message
++ * and exchanges it at /api/auth/siwe/verify, which sets the cookie.
++ * Throws if the user rejects the signature -- callers must do this BEFORE
++ * asking the user to pay anything.
++ */
++export async function ensureWalletSession(
++  provider: { request: (args: { method: string; params?: unknown[] }) => Promise<unknown> },
++  address: string,
++): Promise<void> {
++  try {
++    const res = await fetch("/api/auth/siwe/session", { credentials: "include" })
++    const s = await res.json()
++    if (s?.authenticated && String(s.wallet).toLowerCase() === address.toLowerCase()) return
++  } catch {
++    /* fall through to sign-in */
++  }
++  const { siweMessage, siweSignature } = await signSIWE(provider, address)
++  const verify = await fetch("/api/auth/siwe/verify", {
++    method: "POST",
++    credentials: "include",
++    headers: { "Content-Type": "application/json" },
++    body: JSON.stringify({ message: siweMessage, signature: siweSignature }),
++  })
++  if (!verify.ok) {
++    const err = await verify.json().catch(() => ({}))
++    throw new Error(err?.error || "Wallet sign-in failed")
++  }
++}
 diff --git a/lib/siwe-utils.ts b/lib/siwe-utils.ts
-index 6727535..9e47ea2 100644
+index 6727535..97f99bf 100644
 --- a/lib/siwe-utils.ts
 +++ b/lib/siwe-utils.ts
-@@ -6,72 +6,8 @@ import { supabaseServiceRole } from "@/lib/supabase-server"
+@@ -1,4 +1,5 @@
+-import { verifyMessage } from "viem"
++import { createPublicClient, http } from "viem"
++import { base } from "viem/chains"
+ import { supabaseServiceRole } from "@/lib/supabase-server"
+ 
+ /**
+@@ -6,72 +7,8 @@ import { supabaseServiceRole } from "@/lib/supabase-server"
   * Supports Base App and other EVM chains
   */
  
@@ -1082,7 +1252,7 @@ index 6727535..9e47ea2 100644
  
  /**
   * Verifies a SIWE signature and returns the address if valid
-@@ -89,15 +25,27 @@ export async function verifySIWESignature(
+@@ -89,15 +26,33 @@ export async function verifySIWESignature(
        }
      }
  
@@ -1099,10 +1269,16 @@ index 6727535..9e47ea2 100644
 +      return { valid: false, error: "SIWE message is stale" }
 +    }
 +
-+    // Format and verify the signature (viem's verifyMessage returns a boolean)
++    // Format and verify the signature (returns a boolean)
      const formattedMessage = formatSIWEMessage(message)
 -    const recoveredAddress = await verifyMessage({
-+    const ok = await verifyMessage({
++    // publicClient.verifyMessage supports EOAs plus smart wallets (EIP-1271,
++    // and EIP-6492 for not-yet-deployed counterfactual accounts).
++    const client = createPublicClient({
++      chain: base,
++      transport: http(process.env.BASE_RPC_URL || process.env.COINBASE_RPC_URL || "https://mainnet.base.org"),
++    })
++    const ok = await client.verifyMessage({
        address: message.address as `0x${string}`,
        message: formattedMessage,
        signature: signature as `0x${string}`,
@@ -1113,7 +1289,7 @@ index 6727535..9e47ea2 100644
        return { valid: true, address: message.address }
      }
  
-@@ -162,3 +110,31 @@ export async function isNonceUsed(nonce: string): Promise<boolean> {
+@@ -162,3 +117,31 @@ export async function isNonceUsed(nonce: string): Promise<boolean> {
      return false
    }
  }
@@ -1147,10 +1323,10 @@ index 6727535..9e47ea2 100644
 +}
 diff --git a/lib/verified-identity.ts b/lib/verified-identity.ts
 new file mode 100644
-index 0000000..8ff8831
+index 0000000..1b7bc3c
 --- /dev/null
 +++ b/lib/verified-identity.ts
-@@ -0,0 +1,36 @@
+@@ -0,0 +1,53 @@
 +import { createClient, Errors } from "@farcaster/quick-auth"
 +
 +const quickAuthClient = createClient()
@@ -1186,6 +1362,91 @@ index 0000000..8ff8831
 +    if (!(e instanceof Errors.InvalidTokenError)) console.error("[auth] Quick Auth verification error:", e)
 +    return null
 +  }
++}
++
++export type VerifiedIdentity =
++  | { kind: "farcaster"; fid: number }
++  | { kind: "wallet"; fid: number; wallet: string }
++
++/**
++ * Verified identity: Farcaster Quick Auth JWT first, else a signed SIWE wallet
++ * session cookie (issued by /api/auth/siwe/verify). Wallet users get their
++ * canonical pseudo-FID (walletToFid), which is how user_profiles keys them.
++ */
++export async function getVerifiedIdentity(request: Request): Promise<VerifiedIdentity | null> {
++  const fid = await getVerifiedFid(request)
++  if (fid) return { kind: "farcaster", fid }
++  const { getWalletSession } = await import("@/lib/wallet-session")
++  const session = getWalletSession(request)
++  return session ? { kind: "wallet", fid: session.fid, wallet: session.wallet } : null
++}
+diff --git a/lib/wallet-session.ts b/lib/wallet-session.ts
+new file mode 100644
+index 0000000..1cceaf5
+--- /dev/null
++++ b/lib/wallet-session.ts
+@@ -0,0 +1,62 @@
++import { createHmac, timingSafeEqual } from "crypto"
++import { walletToFid } from "@/lib/wallet-fid"
++
++/**
++ * Short-lived wallet session for wallet-only (SIWE) users. Stateless,
++ * HMAC-SHA256-signed with SESSION_SECRET, stored in an httpOnly cookie.
++ * Format: base64url(JSON{a,exp}).base64url(hmac)
++ */
++export const WALLET_SESSION_COOKIE = "bt_wallet_session"
++export const WALLET_SESSION_TTL_SECONDS = 12 * 60 * 60
++
++function secret(): string | null {
++  const s = process.env.SESSION_SECRET
++  return s && s.length >= 32 ? s : null
++}
++
++function sign(data: string, key: string): string {
++  return createHmac("sha256", key).update(data).digest("base64url")
++}
++
++export function createWalletSessionToken(address: string): string | null {
++  const key = secret()
++  if (!key) return null
++  const payload = Buffer.from(
++    JSON.stringify({ a: address.toLowerCase(), exp: Math.floor(Date.now() / 1000) + WALLET_SESSION_TTL_SECONDS }),
++  ).toString("base64url")
++  return `${payload}.${sign(payload, key)}`
++}
++
++export function readWalletSession(token: string | undefined | null): { wallet: string; fid: number } | null {
++  const key = secret()
++  if (!key || !token) return null
++  const [payload, mac] = token.split(".")
++  if (!payload || !mac) return null
++  const expected = Buffer.from(sign(payload, key))
++  const given = Buffer.from(mac)
++  if (expected.length !== given.length || !timingSafeEqual(expected, given)) return null
++  try {
++    const { a, exp } = JSON.parse(Buffer.from(payload, "base64url").toString())
++    if (typeof a !== "string" || !/^0x[0-9a-f]{40}$/.test(a)) return null
++    if (typeof exp !== "number" || exp < Math.floor(Date.now() / 1000)) return null
++    // Wallet-only users are keyed by the canonical pseudo-FID everywhere (points, claims).
++    return { wallet: a, fid: walletToFid(a) }
++  } catch {
++    return null
++  }
++}
++
++export function getWalletSession(request: Request): { wallet: string; fid: number } | null {
++  const cookie = request.headers.get("cookie") || ""
++  const m = cookie.match(new RegExp(`(?:^|;\\s*)${WALLET_SESSION_COOKIE}=([^;]+)`))
++  return readWalletSession(m ? decodeURIComponent(m[1]) : null)
++}
++
++export const walletSessionCookieOptions = {
++  httpOnly: true,
++  secure: true,
++  // "none" so the cookie also works when the app is embedded (Base App / mini-app webviews)
++  sameSite: "none" as const,
++  path: "/",
++  maxAge: WALLET_SESSION_TTL_SECONDS,
 +}
 diff --git a/supabase/migrations/20261028_claim_points_and_share_guard.sql b/supabase/migrations/20261028_claim_points_and_share_guard.sql
 new file mode 100644

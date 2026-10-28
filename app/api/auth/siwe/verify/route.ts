@@ -2,6 +2,8 @@ import { type NextRequest, NextResponse } from "next/server"
 import { verifySIWESignature, consumeSignatureNonce, isNonceUsed, type SIWEMessage } from "@/lib/siwe-utils"
 import { supabaseServiceRole } from "@/lib/supabase-server"
 import { isWalletBlocked } from "@/lib/wallet-blocklist"
+import { walletToFid } from "@/lib/wallet-fid"
+import { createWalletSessionToken, WALLET_SESSION_COOKIE, walletSessionCookieOptions } from "@/lib/wallet-session"
 
 /**
  * POST /api/auth/siwe/verify
@@ -85,8 +87,8 @@ export async function POST(request: NextRequest) {
       userId = existingUser.id
     } else {
       // Create new wallet-based user
-      // Generate a pseudo-FID for wallet users (3000000-3999999 range)
-      const pseudoFid = 3000000 + Math.floor(Math.random() * 1000000)
+      // Canonical pseudo-FID (same derivation the points/claim routes use)
+      const pseudoFid = walletToFid(address)
 
       const { data: newUserData, error: createError } = await supabaseServiceRole
         .from("user_profiles")
@@ -102,13 +104,27 @@ export async function POST(request: NextRequest) {
         .select("id")
         .single()
 
-      if (createError) {
+      if (createError && createError.code === "23505") {
+        // A row already exists under the canonical pseudo-FID (created by the
+        // points system before the wallet signed in) -- link it instead.
+        const { data: linked, error: linkError } = await supabaseServiceRole
+          .from("user_profiles")
+          .update({ wallet_address: address, wallet_address_verified: true })
+          .eq("fid", pseudoFid)
+          .select("id")
+          .single()
+        if (linkError || !linked) {
+          console.error("[v0] Error linking user profile:", linkError)
+          return NextResponse.json({ error: "Failed to create user" }, { status: 500 })
+        }
+        userId = linked.id
+      } else if (createError || !newUserData) {
         console.error("[v0] Error creating user profile:", createError)
         return NextResponse.json({ error: "Failed to create user" }, { status: 500 })
+      } else {
+        userId = newUserData.id
+        newUser = true
       }
-
-      userId = newUserData.id
-      newUser = true
 
       // Initialize points for new wallet user
       await supabaseServiceRole
@@ -129,7 +145,7 @@ export async function POST(request: NextRequest) {
       .from("user_activities")
       .insert([
         {
-          fid: existingUser?.fid || 3000000,
+          fid: existingUser?.fid || walletToFid(address),
           activity_type: "wallet_auth",
           points_earned: 0,
           metadata: {
@@ -140,7 +156,13 @@ export async function POST(request: NextRequest) {
         },
       ])
 
-    return NextResponse.json({
+    const sessionToken = createWalletSessionToken(address)
+    if (!sessionToken) {
+      console.error("[v0] SESSION_SECRET missing or too short (>=32 chars); cannot issue wallet session")
+      return NextResponse.json({ error: "Wallet sessions are not configured" }, { status: 503 })
+    }
+
+    const res = NextResponse.json({
       success: true,
       user: {
         id: userId,
@@ -150,6 +172,8 @@ export async function POST(request: NextRequest) {
       },
       message: newUser ? "Welcome! Your wallet is now connected." : "Wallet verified successfully.",
     })
+    res.cookies.set(WALLET_SESSION_COOKIE, sessionToken, walletSessionCookieOptions)
+    return res
   } catch (error) {
     console.error("[v0] SIWE verification error:", error)
     return NextResponse.json(

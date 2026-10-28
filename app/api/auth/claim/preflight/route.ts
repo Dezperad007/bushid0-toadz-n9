@@ -1,8 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server"
-import { getVerifiedFid } from "@/lib/verified-identity"
+import { getVerifiedIdentity } from "@/lib/verified-identity"
 import { pointsDatabase } from "@/lib/database"
 import { isWalletBlocked } from "@/lib/wallet-blocklist"
-import { walletToFid } from "@/lib/wallet-fid"
 import { checkClaimEligibility, getDistributionStock } from "@/lib/claim-eligibility"
 
 export const dynamic = "force-dynamic"
@@ -26,12 +25,17 @@ export async function POST(request: NextRequest) {
     let userFid: number | null = null
     let recipientAddress: string | null = null
 
-    // Verified identity only: Quick Auth JWT, or a wallet address for wallet-only
-    // users (preflight is read-only; the real claim requires a SIWE signature).
-    userFid = await getVerifiedFid(request)
-    if (!userFid && typeof body.walletAddress === "string" && /^0x[0-9a-fA-F]{40}$/.test(body.walletAddress)) {
-      userFid = walletToFid(body.walletAddress)
-      recipientAddress = body.walletAddress
+    // Verified identity only: Quick Auth JWT or SIWE wallet session cookie.
+    const identity = await getVerifiedIdentity(request)
+    userFid = identity?.fid ?? null
+    if (identity?.kind === "wallet") recipientAddress = identity.wallet
+    // Wallet-only users must hold a SIWE session BEFORE paying the fee, so the
+    // claim that follows is guaranteed to be authenticated.
+    if (!userFid && body.walletAddress) {
+      return NextResponse.json(
+        { canClaim: false, reason: "Sign in with your wallet first.", needsWalletSignIn: true },
+        { status: 401 },
+      )
     }
 
     if (!recipientAddress) recipientAddress = body.recipientAddress || body.walletAddress || null

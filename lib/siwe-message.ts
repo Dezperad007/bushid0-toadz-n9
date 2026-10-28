@@ -83,3 +83,34 @@ export async function signSIWE(
   })) as string
   return { siweMessage, siweSignature }
 }
+
+/**
+ * Makes sure the browser holds a valid httpOnly wallet session for `address`
+ * (GET /api/auth/siwe/session); if not, asks the wallet to sign a SIWE message
+ * and exchanges it at /api/auth/siwe/verify, which sets the cookie.
+ * Throws if the user rejects the signature -- callers must do this BEFORE
+ * asking the user to pay anything.
+ */
+export async function ensureWalletSession(
+  provider: { request: (args: { method: string; params?: unknown[] }) => Promise<unknown> },
+  address: string,
+): Promise<void> {
+  try {
+    const res = await fetch("/api/auth/siwe/session", { credentials: "include" })
+    const s = await res.json()
+    if (s?.authenticated && String(s.wallet).toLowerCase() === address.toLowerCase()) return
+  } catch {
+    /* fall through to sign-in */
+  }
+  const { siweMessage, siweSignature } = await signSIWE(provider, address)
+  const verify = await fetch("/api/auth/siwe/verify", {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ message: siweMessage, signature: siweSignature }),
+  })
+  if (!verify.ok) {
+    const err = await verify.json().catch(() => ({}))
+    throw new Error(err?.error || "Wallet sign-in failed")
+  }
+}

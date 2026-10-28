@@ -14,7 +14,7 @@ import { OpenInAppChip } from "@/components/open-in-app-chip"
 import { readActiveWallet, type WalletOption } from "@/lib/wallet-providers"
 import { getSigningProvider } from "@/lib/wallet-tx"
 import { authFetch } from "@/lib/auth-fetch"
-import { signSIWE } from "@/lib/siwe-message"
+import { ensureWalletSession } from "@/lib/siwe-message"
 import { useWagmiClaim } from "@/hooks/use-wagmi-claim"
 import { useServerTokenBalance } from "@/hooks/use-server-token-balance"
 import { useCoinbaseBalances } from "@/hooks/use-coinbase-balances"
@@ -1495,6 +1495,15 @@ Seek toadgod's wisdom: ${shareUrl}`
       // enforces (points, cooldowns, daily limit, account age) plus a live check
       // that the distribution wallet can actually pay out a reward. Without it,
       // users were charged the fee and then told "Not enough TABOSHI in wallet".
+      // Step -1: wallet-only users sign in with SIWE FIRST, so a rejected
+      // signature never costs them the claim fee.
+      if (!isAuthenticated && wallet.isConnected && wallet.address) {
+        setStatus("Sign the message in your wallet to verify ownership...")
+        const siweProvider = await getSigningProvider(sdk)
+        if (!siweProvider) throw new Error("Wallet provider unavailable for sign-in")
+        await ensureWalletSession(siweProvider as any, wallet.address)
+      }
+
       setStatus("Checking claim availability...")
       const preflightHeaders: Record<string, string> = { "Content-Type": "application/json" }
       const preflightRes = await authFetch(sdk, "/api/auth/claim/preflight", {
@@ -1786,19 +1795,15 @@ Seek toadgod's wisdom: ${shareUrl}`
           }),
         })
       } else if (wallet.isConnected && wallet.address) {
-        // Wallet-only users prove wallet ownership with a SIWE signature
-        setStatus("Sign the message in your wallet to verify ownership...")
-        const siweProvider = await getSigningProvider(sdk)
-        if (!siweProvider) throw new Error("Wallet provider unavailable for sign-in")
-        const { siweMessage, siweSignature } = await signSIWE(siweProvider as any, wallet.address)
+        // Wallet-only users are identified by the SIWE session cookie that was
+        // established BEFORE the fee was paid (see Step -1 above).
         response = await fetch("/api/auth/claim", {
           method: "POST",
+          credentials: "include",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             recipientAddress: wallet.address,
             walletAddress: wallet.address,
-            siweMessage,
-            siweSignature,
             feeTxHash,
           }),
         })
