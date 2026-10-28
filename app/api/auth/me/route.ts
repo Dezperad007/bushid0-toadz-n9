@@ -44,7 +44,6 @@ async function resolveUser(fid: number) {
         }
       }
     } catch (neynarError) {
-      console.log("Neynar API not available, using basic profile")
     }
 
     return {

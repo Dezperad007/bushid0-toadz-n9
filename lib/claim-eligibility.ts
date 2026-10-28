@@ -223,7 +223,6 @@ export async function checkClaimEligibility(userFid: number, recipientAddress: s
     const accountAge = Date.now() - new Date(userProfile.created_at).getTime()
     if (accountAge < MIN_ACCOUNT_AGE_MS) {
       const minutesLeft = Math.ceil((MIN_ACCOUNT_AGE_MS - accountAge) / 60000)
-      console.log(`[v0] BLOCKED: New account FID ${userFid} is only ${Math.floor(accountAge / 1000)}s old`)
       return { ok: false, status: 429, reason: `New accounts must wait ${minutesLeft} minute(s) before claiming.` }
     }
   }
@@ -235,7 +234,6 @@ export async function checkClaimEligibility(userFid: number, recipientAddress: s
     .gte("created_at", new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString())
 
   if (dailyClaims && dailyClaims.length >= DAILY_CLAIM_LIMIT) {
-    console.log(`[v0] DAILY LIMIT: FID ${userFid} has ${dailyClaims.length} claims in 24h`)
     return {
       ok: false,
       status: 429,
@@ -254,7 +252,6 @@ export async function checkClaimEligibility(userFid: number, recipientAddress: s
   if (!recentErr && recentClaims && recentClaims.length > 0) {
     const lastClaimTime = new Date(recentClaims[0].created_at).getTime()
     const minutesLeft = Math.ceil((lastClaimTime + COOLDOWN_MS - Date.now()) / 60000)
-    console.log(`[v0] COOLDOWN: FID ${userFid} claimed too recently, ${minutesLeft}m left`)
     return {
       ok: false,
       status: 429,
@@ -270,7 +267,6 @@ export async function checkClaimEligibility(userFid: number, recipientAddress: s
     .limit(1)
 
   if (recentWalletClaims && recentWalletClaims.length > 0) {
-    console.log(`[v0] COOLDOWN: Wallet ${recipientAddress} claimed too recently`)
     return { ok: false, status: 429, reason: "This wallet claimed recently. Wait 15 minutes between claims." }
   }
 

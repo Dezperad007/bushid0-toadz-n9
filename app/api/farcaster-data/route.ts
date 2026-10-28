@@ -19,7 +19,6 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    console.log(`🔍 Fetching Farcaster data for FID ${fid}, action: ${action}`)
 
     // Server-side fetch() requires an ABSOLUTE URL -- relative "/api/..." throws
     // "Failed to parse URL" in Node. Build the origin once for all proxy calls.
@@ -90,12 +89,10 @@ export async function GET(request: NextRequest) {
         )
     }
 
-    console.log(`✅ Farcaster data fetched successfully for FID ${fid}`)
 
     return NextResponse.json(results, {
       headers: {
         "Cache-Control": "public, max-age=300", // Cache for 5 minutes
-        "Access-Control-Allow-Origin": "*",
       },
     })
   } catch (error) {
@@ -131,7 +128,6 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    console.log(`🔍 Batch fetching Farcaster data for ${fids.length} FIDs`)
 
     const results = await Promise.allSettled(
       fids.map(async (fid) => {

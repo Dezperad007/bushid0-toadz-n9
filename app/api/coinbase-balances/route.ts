@@ -55,7 +55,6 @@ export async function POST(request: NextRequest): Promise<NextResponse<CoinbaseB
   try {
     const { userAddress } = await request.json()
 
-    console.log(`🔵 Fetching balances for: ${userAddress}`)
 
     if (!userAddress) {
       throw new Error("User address is required")
@@ -68,7 +67,6 @@ export async function POST(request: NextRequest): Promise<NextResponse<CoinbaseB
     // Try each endpoint until one works
     for (const endpoint of rpcEndpoints) {
       try {
-        console.log(`🔄 Trying RPC endpoint: ${endpoint.substring(0, 50)}...`)
         
         const ethBalanceResponse = await fetch(endpoint, {
           method: "POST",
@@ -87,12 +85,10 @@ export async function POST(request: NextRequest): Promise<NextResponse<CoinbaseB
             const ethBalanceWei = BigInt(ethData.result)
             ethBalance = (Number(ethBalanceWei) / 1e18).toString()
             workingEndpoint = endpoint
-            console.log(`✅ RPC endpoint working: ${endpoint.substring(0, 50)}...`)
             break
           }
         }
       } catch (error) {
-        console.log(`⚠️ RPC endpoint failed: ${endpoint.substring(0, 50)}...`)
         continue
       }
     }
@@ -128,13 +124,6 @@ export async function POST(request: NextRequest): Promise<NextResponse<CoinbaseB
       lastUpdated: new Date(),
     }
 
-    console.log(`✅ Balances fetched:`, {
-      eth: ethBalance,
-      toby: tobyBalance?.balance || "0",
-      taboshi: taboshiBalance?.balance || "0",
-      patience: patienceBalance?.balance || "0",
-      source: sourceName,
-    })
 
     return NextResponse.json(response)
   } catch (error) {

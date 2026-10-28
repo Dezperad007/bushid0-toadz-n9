@@ -56,7 +56,6 @@ async function fetchLiveFarcasterUserData(
   fid: number,
 ): Promise<{ username?: string; displayName?: string; pfpUrl?: string; custodyAddress?: string } | null> {
   try {
-    console.log(`🔍 Fetching LIVE Farcaster data for FID ${fid}`)
 
     // Method 1: Try Neynar API first (most reliable)
     if (process.env.NEYNAR_API_KEY) {
@@ -74,7 +73,6 @@ async function fetchLiveFarcasterUserData(
           const user = data.users?.[0]
 
           if (user) {
-            console.log(`✅ LIVE Neynar data for ${user.username}`)
             return {
               username: user.username,
               displayName: user.display_name || user.username,
@@ -98,7 +96,6 @@ async function fetchLiveFarcasterUserData(
         const userData = await hubResponse.json()
         if (userData.result?.user) {
           const user = userData.result.user
-          console.log(`✅ LIVE Hub data for ${user.username}`)
           return {
             username: user.username,
             displayName: user.displayName || user.username,
@@ -111,7 +108,6 @@ async function fetchLiveFarcasterUserData(
       console.warn(`Hub API failed for FID ${fid}:`, hubError)
     }
 
-    console.log(`⚠️ No LIVE Farcaster data found for FID ${fid}`)
     return null
   } catch (error) {
     console.error(`❌ Error fetching LIVE Farcaster data for FID ${fid}:`, error)
@@ -125,7 +121,6 @@ async function batchFetchFarcasterUsers(fids: number[]): Promise<Map<number, any
   if (fids.length === 0) return profileMap
 
   try {
-    console.log(`🔍 Batch fetching ${fids.length} Farcaster profiles`)
 
     // Method 1: Try Neynar bulk endpoint (best option)
     if (process.env.NEYNAR_API_KEY) {
@@ -153,7 +148,6 @@ async function batchFetchFarcasterUsers(fids: number[]): Promise<Map<number, any
                 custodyAddress: user.custody_address
               })
             })
-            console.log(`✅ Fetched ${profileMap.size} profiles from Neynar bulk API`)
             return profileMap
           }
         } else {
@@ -164,7 +158,6 @@ async function batchFetchFarcasterUsers(fids: number[]): Promise<Map<number, any
       }
     }
 
-    console.log(`⚠️ Could not batch fetch Farcaster profiles, will use database data`)
   } catch (error) {
     console.error('Error in batch fetch:', error)
   }
@@ -175,7 +168,6 @@ async function batchFetchFarcasterUsers(fids: number[]): Promise<Map<number, any
 async function enrichUserDataLive(users: any[], currentFid: number | null = null, currentWallet: string | null = null): Promise<LeaderboardUser[]> {
   const enrichedUsers: LeaderboardUser[] = []
 
-  console.log(`🔄 Enriching ${users.length} users with profile data...`)
 
   // Separate users by type
   const farcasterUsers = users.filter(user => user.fid && user.fid > 0)
@@ -210,7 +202,6 @@ async function enrichUserDataLive(users: any[], currentFid: number | null = null
       .not("custom_display_name", "is", null)
     
     if (customError) {
-      console.log("[v0] Error fetching custom profiles:", customError.message)
     }
     
     if (customProfiles && customProfiles.length > 0) {
@@ -367,7 +358,6 @@ async function enrichUserDataLive(users: any[], currentFid: number | null = null
     }
   }
 
-  console.log(`✅ Successfully enriched ${enrichedUsers.length} users`)
   return enrichedUsers
 }
 
@@ -380,7 +370,6 @@ export async function GET(request: NextRequest): Promise<NextResponse<Leaderboar
     const currentFid = searchParams.get("currentFid") ? Number(searchParams.get("currentFid")) : null
     const currentWallet = searchParams.get("currentWallet")?.toLowerCase() || null
 
-    console.log(`🏆 Fetching SUPABASE leaderboard - Page: ${page}, Limit: ${limit}, Search: "${search}"`)
 
     const activeSince = LEADERBOARD_RESET_CUTOFF
 
@@ -448,7 +437,6 @@ export async function GET(request: NextRequest): Promise<NextResponse<Leaderboar
       })
     }
 
-    console.log(`🏆 Found ${users.length} users from Supabase (total: ${totalCount})`)
 
     // Fetch current user's position if they're not in the results
     let currentUserData = null
@@ -545,7 +533,6 @@ export async function GET(request: NextRequest): Promise<NextResponse<Leaderboar
       currentUser: currentUserData,
     }
 
-    console.log(`🏆 Returning ${finalSortedUsers.length} users from SUPABASE with LIVE data`)
 
     return NextResponse.json(response, {
       headers: {
@@ -579,7 +566,6 @@ export async function GET(request: NextRequest): Promise<NextResponse<Leaderboar
 // Database stats endpoint
 export async function DELETE(request: NextRequest) {
   try {
-    console.log("📊 Getting Supabase database statistics...")
 
     // Get comprehensive stats from Supabase
     const [usersResult, activitiesResult, claimsResult] = await Promise.all([
@@ -617,7 +603,6 @@ export async function DELETE(request: NextRequest) {
       timestamp: new Date().toISOString(),
     }
 
-    console.log(`📊 Supabase database stats:`, stats)
 
     return NextResponse.json({
       success: true,

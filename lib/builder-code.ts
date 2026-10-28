@@ -76,7 +76,6 @@ export async function registerForBuilderCode(walletAddress: string): Promise<str
     }
     
     const data = await response.json()
-    console.log('[v0] Builder code registered:', data.builderCode)
     return data.builderCode
   } catch (error) {
     console.error('[v0] Error registering for builder code:', error)

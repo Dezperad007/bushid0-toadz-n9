@@ -58,7 +58,6 @@ async function makeRPCCall(method: string, params: any[] = []): Promise<any> {
 
   for (const endpoint of RPC_ENDPOINTS) {
     try {
-      console.log(`🔗 Trying RPC endpoint: ${endpoint?.slice(0, 50)}...`)
 
       const headers: Record<string, string> = {
         "Content-Type": "application/json",
@@ -91,12 +90,10 @@ async function makeRPCCall(method: string, params: any[] = []): Promise<any> {
         throw new Error(`RPC error: ${data.error.message}`)
       }
 
-      console.log(`✅ RPC call successful via ${endpoint?.slice(0, 50)}...`)
       return data.result
     } catch (error) {
       const errorMsg = `${endpoint?.slice(0, 30)}...: ${error instanceof Error ? error.message : "Unknown error"}`
       errors.push(errorMsg)
-      console.log(`❌ RPC endpoint failed: ${errorMsg}`)
       continue
     }
   }
@@ -107,7 +104,6 @@ async function makeRPCCall(method: string, params: any[] = []): Promise<any> {
 // Enhanced token balance fetching with better error handling
 async function getTokenBalance(userAddress: string, tokenAddress: string): Promise<TokenBalance | null> {
   try {
-    console.log(`🔍 Checking balance for token: ${tokenAddress}`)
 
     // ERC20 function signatures
     const balanceOfData = "0x70a08231" + userAddress.slice(2).padStart(64, "0")
@@ -146,9 +142,6 @@ async function getTokenBalance(userAddress: string, tokenAddress: string): Promi
       source: "rpc",
     }
 
-    console.log(
-      `✅ Token ${symbolDecoded}: ${balanceFormatted} (${tokenBalance.hasBalance ? "HAS BALANCE" : "NO BALANCE"})`,
-    )
     return tokenBalance
   } catch (error) {
     console.error(`❌ Failed to get token balance for ${tokenAddress}:`, error)
@@ -210,11 +203,9 @@ async function discoverTokensViaBaseScan(userAddress: string): Promise<TokenBala
   try {
     const basescanKey = process.env.BASESCAN_API_KEY
     if (!basescanKey) {
-      console.log("⚠️ No BaseScan API key available")
       return []
     }
 
-    console.log(`🔍 Discovering tokens via BaseScan for: ${userAddress}`)
 
     const response = await fetch(
       `https://api.basescan.org/api?module=account&action=tokentx&address=${userAddress}&page=1&offset=100&sort=desc&apikey=${basescanKey}`,
@@ -227,7 +218,6 @@ async function discoverTokensViaBaseScan(userAddress: string): Promise<TokenBala
 
     const data = await response.json()
     if (data.status !== "1" || !data.result) {
-      console.log("⚠️ No token transactions found via BaseScan")
       return []
     }
 
@@ -248,7 +238,6 @@ async function discoverTokensViaBaseScan(userAddress: string): Promise<TokenBala
       }
     }
 
-    console.log(`📊 Found ${uniqueTokens.size} unique tokens via BaseScan`)
 
     // Get current balances for discovered tokens
     const tokenBalances: TokenBalance[] = []
@@ -260,7 +249,6 @@ async function discoverTokensViaBaseScan(userAddress: string): Promise<TokenBala
           tokenBalances.push(balance)
         }
       } catch (error) {
-        console.log(`⚠️ Failed to get balance for ${tokenInfo.symbol}: ${error}`)
       }
     }
 
@@ -278,11 +266,9 @@ async function scanAllUserTokens(userAddress: string): Promise<{
   patience: TokenBalance | null
   allTokens: TokenBalance[]
 }> {
-  console.log(`🔍 Starting comprehensive token scan for: ${userAddress}`)
 
   try {
     // Method 1: Direct contract calls for known tokens
-    console.log("📊 Method 1: Direct contract calls...")
     const directTokenPromises = [
       getTokenBalance(userAddress, TOBY_TOKEN_ADDRESS),
       getTokenBalance(userAddress, PATIENCE_TOKEN_ADDRESS),
@@ -294,12 +280,9 @@ async function scanAllUserTokens(userAddress: string): Promise<{
       .filter((result) => result.status === "fulfilled" && result.value !== null)
       .map((result) => (result as PromiseFulfilledResult<TokenBalance>).value)
 
-    console.log(`📊 Direct scan found ${directTokens.length} tokens`)
 
     // Method 2: BaseScan token discovery
-    console.log("📊 Method 2: BaseScan discovery...")
     const baseScanTokens = await discoverTokensViaBaseScan(userAddress)
-    console.log(`📊 BaseScan found ${baseScanTokens.length} tokens`)
 
     // Combine all tokens
     const allTokens = [...directTokens, ...baseScanTokens]
@@ -328,43 +311,22 @@ async function scanAllUserTokens(userAddress: string): Promise<{
         t.contractAddress.toLowerCase() === PATIENCE_TOKEN_ADDRESS.toLowerCase(),
     )
 
-    console.log(`📊 Token scan results:`)
-    console.log(`  - Total tokens found: ${finalTokens.length}`)
-    console.log(`  - From BaseScan: ${baseScanTokens.length}`)
-    console.log(`  - From RPC: ${directTokens.length}`)
-    console.log(`  - With balance: ${tokensWithBalance.length}`)
-    console.log(`  - TABOSHI candidates: ${taboshiCandidates.length}`)
-    console.log(`  - #patience candidates: ${patienceCandidates.length}`)
 
     if (tokensWithBalance.length > 0) {
-      console.log(`💰 Found tokens with balance:`)
       for (const token of tokensWithBalance) {
-        console.log(
-          `  - ${token.balance} ${token.symbol} (${token.name}) [${token.source}] at ${token.contractAddress}`,
-        )
       }
     }
 
     if (taboshiCandidates.length > 0) {
-      console.log(`🍃 TABOSHI candidates:`)
       for (const token of taboshiCandidates) {
-        console.log(
-          `  - ${token.balance} ${token.symbol} (${token.name}) [${token.source}] at ${token.contractAddress}`,
-        )
       }
     } else {
-      console.log(`⚠️ No TABOSHI candidates found`)
     }
 
     if (patienceCandidates.length > 0) {
-      console.log(`🔺 #patience candidates:`)
       for (const token of patienceCandidates) {
-        console.log(
-          `  - ${token.balance} ${token.symbol} (${token.name}) [${token.source}] at ${token.contractAddress}`,
-        )
       }
     } else {
-      console.log(`⚠️ No #patience candidates found`)
     }
 
     // Find TOBY, TABOSHI, and #patience
@@ -399,7 +361,6 @@ export async function POST(request: NextRequest): Promise<NextResponse<WalletBal
   try {
     const { userAddress, forceRefresh } = await request.json()
 
-    console.log(`🔄 Fetching server balances for: ${userAddress}`)
 
     if (!userAddress || !ethers.isAddress(userAddress)) {
       throw new Error("Invalid user address")
@@ -428,9 +389,6 @@ export async function POST(request: NextRequest): Promise<NextResponse<WalletBal
       ).length,
     }
 
-    console.log(
-      `✅ Balances updated: TOBY=${response.tobyBalance} ${response.tobySymbol}, TABOSHI=${response.taboshiBalance} ${response.taboshiSymbol}, #patience=${response.patienceBalance} ${response.patienceSymbol}`,
-    )
 
     return NextResponse.json(response)
   } catch (error) {

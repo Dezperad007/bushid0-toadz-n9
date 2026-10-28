@@ -16,7 +16,7 @@ export async function GET() {
   } catch (error) {
     console.error("OG image error:", error)
     // Redirect to the static file as fallback
-    const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || "https://toadtracker.vercel.app"
+    const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || "https://bushid0toadtracker.vercel.app"
     return NextResponse.redirect(`${baseUrl}/bushido-toad-tracker-og.jpg`)
   }
 }

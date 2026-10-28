@@ -45,7 +45,6 @@ export async function POST(request: NextRequest) {
     let data = null
     let userExists = false
 
-    console.log("[v0] Update profile request:", { fid, walletAddress: normalizedWallet, displayName: cleanName })
 
     // First check if user exists by FID
     if (fid && !isNaN(Number(fid))) {
@@ -74,7 +73,6 @@ export async function POST(request: NextRequest) {
         
         if (!updateError) {
           data = updatedUser
-          console.log("[v0] Updated user by FID:", updatedUser)
         } else {
           console.error("[v0] FID update error:", updateError)
         }
@@ -118,18 +116,15 @@ export async function POST(request: NextRequest) {
         
         if (!updateError) {
           data = updatedUser
-          console.log("[v0] Updated user by wallet:", updatedUser)
         } else {
           console.error("[v0] Wallet update error:", updateError)
         }
       }
     }
     
-    console.log("[v0] User exists check:", { userExists, hasData: !!data })
 
     // If no existing user found, auto-create one for wallet users
     if (!data && normalizedWallet) {
-      console.log("[v0] No existing user found, creating new profile for wallet:", normalizedWallet)
       
       // CANONICAL pseudo-FID (keccak256 -> mod 1e6 + 2_000_000) so a profile edit
       // lands on the SAME user_profiles row that points/claims/games use for this
@@ -171,7 +166,6 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: "Failed to create profile: " + createError.message }, { status: 500 })
       }
 
-      console.log("[v0] Created new user profile:", newUser)
       data = newUser
 
       // Also create/update entry in user_leaderboard
@@ -219,9 +213,7 @@ export async function POST(request: NextRequest) {
         .ilike("wallet_address", walletToSync)
       
       if (lbError) {
-        console.log("[v0] Could not sync to user_leaderboard:", lbError.message)
       } else {
-        console.log("[v0] Synced profile to user_leaderboard for wallet:", walletToSync)
       }
       
       // Also update user_points table

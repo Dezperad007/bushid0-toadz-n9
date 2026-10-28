@@ -22,7 +22,6 @@ const COOLDOWN_HOURS = {
   game_play: 4, // 4 hours for game
 }
 
-export { TOKEN_CONVERSION, calculateTokenValue }
 
 // GET endpoint - fetch user points
 export async function GET(request: NextRequest) {
@@ -36,12 +35,11 @@ export async function GET(request: NextRequest) {
     }
 
     const userFid = Number.parseInt(fid)
-    console.log(`🔍 Points GET - FID: ${userFid}, Action: ${action}`)
 
     // Handle special actions
     if (action === "generate-referral") {
       const referralCode = `TOAD${userFid}${Date.now().toString(36).toUpperCase()}`
-      const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || "https://toadtracker.vercel.app"
+      const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || "https://bushid0toadtracker.vercel.app"
 
       return NextResponse.json({
         referralCode,
@@ -70,7 +68,6 @@ export async function GET(request: NextRequest) {
     // Check weekly points reset (7-day expiry)
     const resetResult = await db.checkWeeklyReset(userFid)
     if (resetResult.wasReset) {
-      console.log(`Weekly reset triggered for FID ${userFid}: ${resetResult.previousPoints} points expired`)
       // Re-fetch user after reset
       user = (await db.getUser(userFid)) || user
     }
@@ -90,7 +87,6 @@ export async function GET(request: NextRequest) {
     // Calculate token value
     const tokenValue = calculateTokenValue(user.available_points)
 
-    console.log(`Points fetched for FID ${userFid}: ${user.total_points} total, ${user.available_points} available, streak: ${user.streak_days}`)
 
     return NextResponse.json({
       points: {
@@ -100,7 +96,7 @@ export async function GET(request: NextRequest) {
         claimedTokens: user.claimed_tokens,
         streakDays: user.streak_days,
         lastActivity: user.last_activity,
-        activities: activities.map((a) => ({
+        activities: activities.map((a: any) => ({
           type: a.activity_type,
           points: a.points_earned,
           timestamp: a.created_at,
@@ -114,9 +110,9 @@ export async function GET(request: NextRequest) {
         dailyLogin: ACTIVITY_POINTS.daily_login,
         firstTime: ACTIVITY_POINTS.first_time,
         gamePlay: ACTIVITY_POINTS.game_play,
-        minTokens: TOKEN_CONVERSION.minTokens,
-        pointsPerClaim: TOKEN_CONVERSION.pointsPerClaim,
-        targetValueUSD: TOKEN_CONVERSION.targetValueUSD,
+        minPoints: TOKEN_CONVERSION.minPoints,
+        maxTokens: TOKEN_CONVERSION.maxTokens,
+        dollarsPerPoint: TOKEN_CONVERSION.dollarsPerPoint,
         cooldowns: COOLDOWN_HOURS,
       },
       database: await db.getGlobalStats(),
@@ -148,9 +144,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Unauthorized. Use /api/auth/points." }, { status: 401 })
     }
 
-    console.log("[v0] POST /api/points-system - Starting")
     const body = await request.json()
-    console.log("[v0] Request body received:", { fid: body.fid, activityType: body.activityType })
     const { fid, activityType, metadata = {}, walletAddress } = body
 
     if (!fid || !activityType) {
@@ -158,13 +152,11 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "FID and activityType required" }, { status: 400 })
     }
 
-    console.log("[v0] Attempting to get activities for rate limit check...")
     // SECURITY: Rate limit per FID - max 10 point-earning actions per hour
     const rateLimitKey = `points_${fid}_${new Date().getUTCHours()}`
     let currentHourActivities: any[] = []
     try {
       currentHourActivities = await db.getActivities(fid, 100)
-      console.log(`[v0] Got ${currentHourActivities.length} activities for rate limit check`)
     } catch (activityError) {
       console.error("[v0] Error getting activities for rate limit:", activityError)
       // Continue anyway - don't block on rate limit check error
@@ -184,7 +176,6 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    console.log(`[v0] Creating or getting user ${fid}...`)
     let user = await db.getOrCreateUser(fid, {
       username: `user_${fid}`,
       display_name: `User ${fid}`,
@@ -195,7 +186,6 @@ export async function POST(request: NextRequest) {
       console.error("[v0] Failed to get or create user")
       return NextResponse.json({ error: "Failed to get or create user" }, { status: 500 })
     }
-    console.log(`[v0] User retrieved/created: FID ${fid}`)
 
     // Backfill wallet_address on existing rows so the leaderboard and game/profile
     // syncing can match this user by wallet (older rows were created without it).
@@ -205,20 +195,16 @@ export async function POST(request: NextRequest) {
     }
 
     // Check weekly points reset before awarding new points
-    console.log(`[v0] Checking weekly reset for FID ${fid}...`)
     const resetResult = await db.checkWeeklyReset(fid)
     if (resetResult.wasReset) {
-      console.log(`Weekly reset triggered for FID ${fid}: ${resetResult.previousPoints} points expired`)
       user = (await db.getUser(fid)) || user
     }
 
-    console.log(`[v0] Updating streak for FID ${fid}...`)
     await db.updateUserStreak(fid)
 
     // Re-fetch user after streak update for fresh streak_days
     user = (await db.getUser(fid)) || user
 
-    console.log(`[v0] Getting cooldown status for FID ${fid}...`)
     const cooldownStatus = await db.getCooldownStatus(fid)
     let canClaim = true
     let hoursLeft = 0
@@ -245,7 +231,6 @@ export async function POST(request: NextRequest) {
     }
 
     if (!canClaim && activityType !== "first_time") {
-      console.log(`⏰ Activity ${activityType} is on cooldown for FID ${fid} (${hoursLeft} hours left)`)
       return NextResponse.json({
         success: false,
         pointsEarned: 0,
@@ -265,7 +250,6 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Invalid activity type" }, { status: 400 })
     }
 
-    console.log(`[v0] Adding activity for FID ${fid}: ${activityType} = ${pointsToAward} points`)
     const activityResult = await db.addActivity(fid, activityType, pointsToAward, metadata)
 
     if (!activityResult) {
@@ -273,7 +257,6 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Failed to add activity" }, { status: 500 })
     }
 
-    console.log(`[v0] Activity added successfully, fetching updated user...`)
     const updatedUser = await db.getUser(fid)
 
     if (!updatedUser) {
@@ -281,9 +264,6 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Failed to fetch updated user" }, { status: 500 })
     }
 
-    console.log(
-      `✅ Activity processed: ${pointsToAward} points earned, total: ${updatedUser.total_points}, available: ${updatedUser.available_points}`,
-    )
 
     return NextResponse.json({
       success: true,
@@ -317,7 +297,6 @@ export async function PATCH(request: NextRequest) {
       return NextResponse.json({ error: "FID required" }, { status: 400 })
     }
 
-    console.log(`🎯 Points PATCH - FID: ${fid}`)
 
     const user = await db.getUser(fid)
 
@@ -327,11 +306,8 @@ export async function PATCH(request: NextRequest) {
 
     // Handle claim completion - deduct points
     if (pointsUsed && tokensReceived) {
-      console.log(`💰 Deducting ${pointsUsed} points from FID ${fid}`)
-      console.log(`📊 Current available points: ${user.available_points}`)
 
       const newAvailablePoints = Math.max(0, user.available_points - pointsUsed)
-      console.log(`📊 New available points: ${newAvailablePoints}`)
 
       // Deduct points using database method
       const success = await db.deductPoints(fid, pointsUsed, tokensReceived, transactionHash)
@@ -346,7 +322,6 @@ export async function PATCH(request: NextRequest) {
         return NextResponse.json({ error: "Failed to fetch updated user" }, { status: 500 })
       }
 
-      console.log(`✅ Points deducted successfully - New available points: ${updatedUser.available_points}`)
 
       return NextResponse.json({
         success: true,
@@ -361,7 +336,6 @@ export async function PATCH(request: NextRequest) {
 
     // Handle Base App profile update
     if (baseAppProfile) {
-      console.log(`👤 Updating Base App profile for FID ${fid}`)
 
       const success = await db.updateUserProfile(fid, {
         username: baseAppProfile.username,

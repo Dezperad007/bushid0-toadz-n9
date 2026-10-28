@@ -48,7 +48,6 @@ export async function GET(request: NextRequest) {
       hubbleUrl += `?${params.toString()}`
     }
 
-    console.log(`🔗 Proxying Hubble request: ${hubbleUrl}`)
 
     const response = await fetch(hubbleUrl, {
       method: "GET",
@@ -86,14 +85,10 @@ export async function GET(request: NextRequest) {
     }
 
     const data = await response.json()
-    console.log(`✅ Hubble API success: ${Object.keys(data).join(", ")}`)
 
     return NextResponse.json(data, {
       headers: {
         "Cache-Control": "public, max-age=60", // Cache for 1 minute
-        "Access-Control-Allow-Origin": "*",
-        "Access-Control-Allow-Methods": "GET",
-        "Access-Control-Allow-Headers": "Content-Type",
       },
     })
   } catch (error) {

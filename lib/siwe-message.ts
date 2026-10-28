@@ -1,3 +1,4 @@
+import { clearWalletSessionToken, storeWalletSessionToken, walletFetch } from "@/lib/auth-fetch"
 // Client-safe SIWE helpers (no server imports). Server verification lives in lib/siwe-utils.ts.
 
 export interface SIWEMessage {
@@ -96,9 +97,10 @@ export async function ensureWalletSession(
   address: string,
 ): Promise<void> {
   try {
-    const res = await fetch("/api/auth/siwe/session", { credentials: "include" })
+    const res = await walletFetch("/api/auth/siwe/session")
     const s = await res.json()
     if (s?.authenticated && String(s.wallet).toLowerCase() === address.toLowerCase()) return
+    if (s?.authenticated) clearWalletSessionToken() // session for a different wallet
   } catch {
     /* fall through to sign-in */
   }
@@ -113,4 +115,12 @@ export async function ensureWalletSession(
     const err = await verify.json().catch(() => ({}))
     throw new Error(err?.error || "Wallet sign-in failed")
   }
+  const data = await verify.json().catch(() => ({}))
+  storeWalletSessionToken(data?.sessionToken)
+}
+
+/** Sign out of the wallet session (cookie + header token). */
+export async function clearWalletSession(): Promise<void> {
+  clearWalletSessionToken()
+  await fetch("/api/auth/siwe/session", { method: "DELETE", credentials: "include" }).catch(() => {})
 }

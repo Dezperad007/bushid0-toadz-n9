@@ -22,7 +22,7 @@ export function useUnifiedAuth() {
   const [error, setError] = useState<string | null>(null)
 
   // Farcaster auth
-  const { sdk: farcasterSdk, isSDKReady } = useFarcasterSDK()
+  const { sdk: farcasterSdk, isReady: isSDKReady } = useFarcasterSDK()
 
   // Wallet auth (wagmi)
   const { address, isConnected } = useAccount()
@@ -56,7 +56,6 @@ export function useUnifiedAuth() {
               return
             }
           } catch (err) {
-            console.log("[v0] Farcaster SDK auth not available, trying wallet")
           }
         }
 

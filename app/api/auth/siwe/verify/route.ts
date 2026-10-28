@@ -170,6 +170,8 @@ export async function POST(request: NextRequest) {
         verified: true,
         new_user: newUser,
       },
+      // Same signed token as the cookie, for the X-Wallet-Session header fallback.
+      sessionToken,
       message: newUser ? "Welcome! Your wallet is now connected." : "Wallet verified successfully.",
     })
     res.cookies.set(WALLET_SESSION_COOKIE, sessionToken, walletSessionCookieOptions)

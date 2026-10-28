@@ -19,7 +19,6 @@ class BaseAppProfileService {
         return cached
       }
 
-      console.log(`🔍 Fetching Base App profile for address: ${address}`)
 
       // Method 1: Try Coinbase Developer Platform API
       const coinbaseProfile = await this.fetchCoinbaseProfile(address)
@@ -42,7 +41,6 @@ class BaseAppProfileService {
         return ensProfile
       }
 
-      console.log(`⚠️ No profile data found for address: ${address}`)
       return null
     } catch (error) {
       console.error(`❌ Error fetching Base App profile for ${address}:`, error)

@@ -38,7 +38,6 @@ export async function POST(request: NextRequest) {
       })
     }
 
-    console.log(`Share points awarded: FID ${userFid} +${SHARE_POINTS}`)
 
     return NextResponse.json({
       success: true,

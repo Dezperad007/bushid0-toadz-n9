@@ -136,7 +136,6 @@ async function handleClaim(request: NextRequest) {
 
     // Check wallet blocklist FIRST
     if (recipientAddress && isWalletBlocked(recipientAddress)) {
-      console.log(`[v0] BLOCKED wallet attempted claim: ${recipientAddress}`)
       return NextResponse.json(
         {
           error: "Wallet Blocked: This address has been permanently banned from claiming tokens.",
@@ -177,7 +176,6 @@ async function handleClaim(request: NextRequest) {
         .limit(1)
 
       if (existingFeeTx && existingFeeTx.length > 0) {
-        console.log(`[v0] DUPLICATE FEE TX: ${feeTxHash} already used`)
         return NextResponse.json(
           { error: "This fee transaction has already been used for a claim." },
           { status: 400 },
@@ -193,7 +191,6 @@ async function handleClaim(request: NextRequest) {
         .maybeSingle()
 
       if (existingReservation) {
-        console.log(`[v0] DUPLICATE FEE TX: ${feeTxHash} reserved (${existingReservation.status})`)
         return NextResponse.json(
           {
             error:
@@ -235,7 +232,6 @@ async function handleClaim(request: NextRequest) {
         )
 
         if (hasScamToken) {
-          console.log(`[v0] ⚠️ Wallet ${recipientAddress} flagged for holding scam token`)
           return NextResponse.json(
             {
               error: "Wallet flagged: This wallet has been identified as holding a malicious token and cannot claim.",
@@ -341,7 +337,6 @@ async function handleClaim(request: NextRequest) {
         if (!feeReceipt && attempt === 3 && onchainTxHash === feeTxHash) {
           const resolved = await resolveUserOpHash()
           if (resolved && resolved !== feeTxHash) {
-            console.log(`[v0] Resolved userOp ${feeTxHash} -> real tx ${resolved}`)
             onchainTxHash = resolved
             // Immediately try the real hash before sleeping.
             try {
@@ -370,7 +365,7 @@ async function handleClaim(request: NextRequest) {
 
       // SECURITY: Verify the fee transaction details. Use the resolved on-chain hash
       // (may differ from feeTxHash when the wallet handed us a userOp hash).
-      let feeTx = null
+      let feeTx: any = null
       try {
         feeTx = await rpc("eth_getTransactionByHash", [onchainTxHash])
       } catch { /* continue */ }
@@ -402,12 +397,10 @@ async function handleClaim(request: NextRequest) {
       const isAcceptedRecipient = (addr?: string) => !!addr && ACCEPTED_RECIPIENTS.includes(addr)
       const MIN_FEE_WEI = BigInt("4500000000000") // 0.0000045 ETH minimum (~$0.01)
 
-      console.log("[v0] Claim fee verification — accepted recipients:", ACCEPTED_RECIPIENTS)
 
       if (feeTx) {
         const txTo = feeTx.to?.toLowerCase()
         const txValue = feeTx.value ? BigInt(feeTx.value) : 0n
-        console.log(`[v0] Fee tx top-level to=${txTo} value=${txValue.toString()}`)
 
         // SECURITY CHECK 1: For direct ETH transfers (EOA wallets, e.g. Farcaster),
         // verify recipient is an accepted payment address and value >= min fee.
@@ -495,7 +488,6 @@ async function handleClaim(request: NextRequest) {
 
             // 1) Smart wallet called directly: tx.input is execute/executeBatch.
             if (checkExecuteData(input)) {
-              console.log("[v0] Internal payment verified via calldata (direct execute)")
               return true
             }
 
@@ -507,7 +499,6 @@ async function handleClaim(request: NextRequest) {
                 for (const op of ops) {
                   const callData = String(op.callData ?? op[3] ?? "0x")
                   if (callData.length >= 10 && checkExecuteData(callData)) {
-                    console.log("[v0] Internal payment verified via calldata (handleOps)")
                     return true
                   }
                 }
@@ -599,7 +590,6 @@ async function handleClaim(request: NextRequest) {
                 return hash === txHashStr.toLowerCase() && ethValue >= 0.000004
               })
               if (match) {
-                console.log("[v0] Internal payment verified via alchemy_getAssetTransfers")
                 return true
               }
             } catch (e) {
@@ -622,7 +612,6 @@ async function handleClaim(request: NextRequest) {
             const data = await res.json()
             if (data.status !== "1" || !Array.isArray(data.result)) {
               if (data.message && data.message !== "No transactions found") {
-                console.log(`[v0] Etherscan internal status: ${data.message}`)
               }
               return false
             }
@@ -708,7 +697,6 @@ async function handleClaim(request: NextRequest) {
             }
             if (await checkTrace()) {
               hasInternalPayment = true
-              console.log("[v0] Internal payment verified via trace")
               break
             }
             if (await checkAlchemyTransfers()) {
@@ -717,20 +705,16 @@ async function handleClaim(request: NextRequest) {
             }
             if (await checkEtherscanInternal()) {
               hasInternalPayment = true
-              console.log("[v0] Internal payment verified via Etherscan")
               break
             }
             if (await checkBlockscout()) {
               hasInternalPayment = true
-              console.log("[v0] Internal payment verified via Blockscout (tx)")
               break
             }
             if (await checkBlockscoutAddress()) {
               hasInternalPayment = true
-              console.log("[v0] Internal payment verified via Blockscout (address)")
               break
             }
-            console.log(`[v0] Internal payment not yet found, attempt ${attempt + 1}/10`)
             await new Promise((r) => setTimeout(r, 3000))
           }
         }
@@ -790,7 +774,6 @@ async function handleClaim(request: NextRequest) {
           )
         }
 
-        console.log(`[v0] Fee verified: ${feeTxHash} - direct=${isDirectPayment}, internal=${hasInternalPayment}`)
       } else {
         console.error(`[v0] Could not fetch fee transaction details for ${feeTxHash}`)
         return NextResponse.json(
@@ -799,7 +782,6 @@ async function handleClaim(request: NextRequest) {
         )
       }
 
-      console.log(`[v0] Fee verified: ${feeTxHash} confirmed in block ${Number(feeReceipt.blockNumber)}`)
     } catch (feeErr: any) {
       console.error("[v0] Fee verification error:", feeErr)
       // SECURITY: Do NOT proceed without verified fee transaction
@@ -809,7 +791,6 @@ async function handleClaim(request: NextRequest) {
       )
     }
 
-    console.log(`[v0] Processing claim for FID ${userFid}, recipient: ${recipientAddress}`)
 
     const user = await pointsDatabase.getUser(userFid)
 
@@ -839,15 +820,6 @@ async function handleClaim(request: NextRequest) {
     // so reaching "none in stock" here means stock changed in the last few seconds.
     const stock = await getDistributionStock(pointsToUse)
     const selectedToken = selectClaimToken(stock)
-    console.log(
-      "[v0] Distribution stock:",
-      stock
-        .map(
-          (s) =>
-            `${s.symbol}=${s.inStock ? "ok" : s.balanceUnknown ? "UNKNOWN" : "OUT"}(${s.balance === null ? "?" : s.balance.toFixed(2)}/${s.needed.toFixed(2)})`,
-        )
-        .join(" "),
-    )
 
     if (!selectedToken) {
       console.error("[v0] No reward token in stock at payout time; points preserved for FID", userFid)
@@ -875,15 +847,9 @@ async function handleClaim(request: NextRequest) {
     // This ensures the amount can be safely converted to wei without overflow/underflow
     const tokensToDistribute = Math.floor(tokensToDistributeRaw * 100000000) / 100000000
 
-    console.log(`[v0] Selected token: ${selectedToken.symbol}`)
-    console.log(`[v0] Points to use: ${pointsToUse}`)
-    console.log(`[v0] Target dollar value: $${targetDollarValue.toFixed(6)}`)
-    console.log(`[v0] Current market price: $${currentTokenPrice}`)
-    console.log(`[v0] Tokens to distribute: ${tokensToDistribute.toFixed(8)}`)
 
     // SERVER-SIDE DISTRIBUTION: Send tokens directly from the distribution wallet
     // This prevents anyone from calling the contract directly to drain tokens
-    console.log(`[v0] Executing server-side distribution to ${recipientAddress}`)
 
     try {
       // Use raw fetch JSON-RPC calls instead of ethers JsonRpcProvider
@@ -930,12 +896,10 @@ async function handleClaim(request: NextRequest) {
       // Create wallet (offline - no provider needed)
       const wallet = new ethersLib.Wallet(DIST_PRIVATE_KEY)
       const walletAddress = wallet.address
-      console.log(`[v0] Distribution wallet: ${walletAddress}`)
 
       // Check ETH balance via raw RPC
       const ethBalanceHex = await rpcCall("eth_getBalance", [walletAddress, "latest"])
       const ethBalance = BigInt(ethBalanceHex)
-      console.log(`[v0] Distribution wallet ETH: ${ethersLib.formatEther(ethBalance)}`)
 
       if (ethBalance < ethersLib.parseEther("0.00005")) {
         console.error("[v0] Not enough ETH for gas!")
@@ -959,8 +923,6 @@ async function handleClaim(request: NextRequest) {
       ])
       const tokenBalance = BigInt(tokenBalanceHex)
       const tokenAmountWei = ethersLib.parseUnits(tokensToDistribute.toFixed(8), 18)
-      console.log(`[v0] Token balance: ${ethersLib.formatUnits(tokenBalance, 18)} ${selectedToken.symbol}`)
-      console.log(`[v0] Sending: ${tokensToDistribute.toFixed(8)} ${selectedToken.symbol}`)
 
       if (tokenBalance < tokenAmountWei) {
         return NextResponse.json(
@@ -1066,12 +1028,10 @@ async function handleClaim(request: NextRequest) {
       }
       pointsReserved = true
 
-      console.log(`[v0] Transaction signed and fee reserved, broadcasting...`)
 
       // Broadcast via raw RPC
       const txHash = await rpcCall("eth_sendRawTransaction", [signedTx])
       distributionBroadcast = true
-      console.log(`[v0] Tx sent: ${txHash}`)
       void supabase
         .from("claim_fee_reservations")
         .update({ status: "broadcast", distribution_tx_hash: txHash })
@@ -1109,11 +1069,6 @@ async function handleClaim(request: NextRequest) {
       //                            user can retry and is never robbed.
       const txConfirmed = !!receipt
       const txSuccess = receipt ? receipt.status === "0x1" : false
-      console.log(
-        `[v0] Tx result: ${
-          txConfirmed ? (txSuccess ? "confirmed" : "reverted") : "NO RECEIPT (pending/stuck)"
-        }${receipt ? ` in block ${Number(receipt.blockNumber)}` : ""} hash=${txHash}`,
-      )
 
       // If the distribution tx never confirmed, do NOT deduct points and do NOT log
       // a successful claim. Return an explicit retry response so the user keeps their
@@ -1141,7 +1096,6 @@ async function handleClaim(request: NextRequest) {
         tokenName: selectedToken.name,
         error: !txSuccess ? "Transaction reverted" : undefined,
       }
-      console.log("[v0] Distribution result:", distributionResult)
 
       if (distributionResult.success) {
         // Log claim to database FIRST (anti-spam + audit trail)
@@ -1163,7 +1117,6 @@ async function handleClaim(request: NextRequest) {
           console.error("[v0] Failed to log claim to DB:", insertErr)
           // Don't block the response -- tokens already sent
         } else {
-          console.log(`[v0] Claim logged to DB for FID ${userFid}`)
         }
 
         // Unified activity tracking (fire-and-forget).
@@ -1215,7 +1168,6 @@ async function handleClaim(request: NextRequest) {
       console.error("[v0] Server distribution error:", distError)
       if (reservedFeeTxHash && !distributionBroadcast) {
         await supabase.from("claim_fee_reservations").delete().eq("fee_tx_hash", reservedFeeTxHash)
-        console.log(`[v0] Released fee reservation ${reservedFeeTxHash} (nothing was broadcast)`)
       }
       if (!distributionBroadcast) await restorePoints()
       return NextResponse.json(

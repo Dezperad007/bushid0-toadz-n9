@@ -8,7 +8,6 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Address required" }, { status: 400 })
     }
 
-    console.log(`🔍 Fetching Coinbase profile for address: ${address}`)
 
     // Method 1: Try Coinbase Developer Platform API
     if (process.env.COINBASE_API_KEY && process.env.COINBASE_RPC_URL) {
@@ -23,7 +22,6 @@ export async function POST(request: NextRequest) {
         if (response.ok) {
           const data = await response.json()
           if (data.result) {
-            console.log(`✅ Coinbase profile found for ${address}`)
             return NextResponse.json({
               username: data.result.username,
               displayName: data.result.displayName || data.result.username,
@@ -49,7 +47,6 @@ export async function POST(request: NextRequest) {
       if (baseNameResponse.ok) {
         const baseNameData = await baseNameResponse.json()
         if (baseNameData.name) {
-          console.log(`✅ Base name found for ${address}: ${baseNameData.name}`)
           return NextResponse.json({
             username: baseNameData.name,
             displayName: baseNameData.name,
@@ -72,7 +69,6 @@ export async function POST(request: NextRequest) {
       if (ensResponse.ok) {
         const ensData = await ensResponse.json()
         if (ensData.name) {
-          console.log(`✅ ENS name found for ${address}: ${ensData.name}`)
           return NextResponse.json({
             username: ensData.name,
             displayName: ensData.name,
@@ -85,7 +81,6 @@ export async function POST(request: NextRequest) {
       console.warn("ENS proxy failed:", ensError)
     }
 
-    console.log(`⚠️ No profile data found for address: ${address}`)
     return NextResponse.json(
       {
         message: "No profile data found",

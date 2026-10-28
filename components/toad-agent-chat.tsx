@@ -107,7 +107,6 @@ export function ToadAgentChat() {
               }
             }
           } catch (sdkError) {
-            console.log("[v0] Farcaster SDK wallet access failed:", sdkError)
           }
         }
 

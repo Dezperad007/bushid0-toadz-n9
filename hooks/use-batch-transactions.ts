@@ -27,19 +27,16 @@ export function useBatchTransactions() {
     setError(null)
 
     try {
-      console.log("[v0] Preparing atomic claim batch transaction")
 
       const feeAmountWei = parseEther(feeAmountETH)
 
       // Create batch calls
       const calls = createAtomicClaimBatch(distributionWalletAddress, feeAmountWei, tokenTransfer)
 
-      console.log("[v0] Batch calls prepared:", calls)
 
       // Prepare request
       const request = prepareSendCallsRequest(userAddress, BASE_CHAIN_ID, calls)
 
-      console.log("[v0] Sending batch transaction request:", request)
 
       // Check if wallet supports batch transactions
       if (!window.ethereum) {
@@ -52,7 +49,6 @@ export function useBatchTransactions() {
         params: [request],
       })
 
-      console.log("[v0] Batch transaction submitted:", batchId)
 
       setIsProcessing(false)
       return batchId as string
@@ -76,17 +72,14 @@ export function useBatchTransactions() {
     setError(null)
 
     try {
-      console.log("[v0] Preparing batch distribution transaction")
 
       // Create batch calls
       const calls = createBatchDistributionCalls(transfers)
 
-      console.log("[v0] Batch distribution calls prepared:", calls.length, "transfers")
 
       // Prepare request
       const request = prepareSendCallsRequest(fromAddress, BASE_CHAIN_ID, calls)
 
-      console.log("[v0] Sending batch distribution request")
 
       // Check if wallet supports batch transactions
       if (!window.ethereum) {
@@ -99,7 +92,6 @@ export function useBatchTransactions() {
         params: [request],
       })
 
-      console.log("[v0] Batch distribution submitted:", batchId)
 
       setIsProcessing(false)
       return batchId as string

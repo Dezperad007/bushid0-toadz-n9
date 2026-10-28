@@ -24,7 +24,6 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: "FID or wallet address required" }, { status: 400 })
     }
 
-    console.log(`🔍 GET request - FID: ${userFid}, Action: ${action}`)
 
     // Forward to main points system on the SAME origin.
     // points-system always lives in this same app, so we must NOT forward to a
@@ -37,7 +36,6 @@ export async function GET(request: NextRequest) {
       pointsUrl.searchParams.set("action", action)
     }
 
-    console.log(`🔍 Forwarding GET to: ${pointsUrl.toString()}`)
 
     const response = await fetch(pointsUrl.toString(), {
       method: "GET",
@@ -90,17 +88,11 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Activity type required" }, { status: 400 })
     }
 
-    console.log(`🎯 Processing activity: ${activityType} for FID ${userFid}`)
 
     // Forward to main points system with proper URL construction
     const baseUrl = internalOrigin(request.nextUrl)
     const pointsUrl = `${baseUrl}/api/points-system`
 
-    console.log(`[v0] Auth/points forwarding POST to: ${pointsUrl}`)
-    console.log(`[v0] Request origin: ${request.nextUrl.origin}`)
-    console.log(`[v0] NEXT_PUBLIC_BASE_URL env: ${process.env.NEXT_PUBLIC_BASE_URL}`)
-    console.log(`[v0] Effective baseUrl: ${baseUrl}`)
-    console.log(`[v0] Sending FID: ${userFid}, Activity: ${activityType}`)
 
     let response
     try {
@@ -122,7 +114,6 @@ export async function POST(request: NextRequest) {
       throw fetchError
     }
 
-    console.log(`[v0] Response status from points-system: ${response.status}`)
 
     if (!response.ok) {
       console.error(`Points system POST error: ${response.status} ${response.statusText}`)
@@ -133,7 +124,6 @@ export async function POST(request: NextRequest) {
 
     const result = await response.json()
 
-    console.log(`🎯 Auth points activity processed: ${result.pointsEarned || 0} points earned`)
 
     return NextResponse.json(result)
   } catch (error) {
@@ -167,8 +157,6 @@ export async function PATCH(request: NextRequest) {
 
     // Handle claim completion update
     if (body.claimCompleted && body.pointsUsed) {
-      console.log(`🎯 Updating user ${userFid} after successful claim`)
-      console.log(`Points used: ${body.pointsUsed}, Tokens received: ${body.tokensReceived}`)
 
       // Forward to main points system
       const baseUrl = internalOrigin(request.nextUrl)
@@ -195,14 +183,12 @@ export async function PATCH(request: NextRequest) {
       }
 
       const result = await response.json()
-      console.log(`🎯 User updated after claim:`, result)
 
       return NextResponse.json(result)
     }
 
     // Handle Base App profile update
     if (body.baseAppProfile) {
-      console.log(`🎯 Updating Base App profile for user ${userFid}`)
       
       const baseUrl = internalOrigin(request.nextUrl)
       const pointsUrl = `${baseUrl}/api/points-system`

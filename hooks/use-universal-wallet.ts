@@ -52,7 +52,6 @@ export function useUniversalWallet() {
         platform: { isFarcaster, isCoinbase, isMobile },
       }))
 
-      console.log("🔍 Platform detection:", { isFarcaster, isCoinbase, isMobile })
     }
 
     detectPlatform()
@@ -64,7 +63,6 @@ export function useUniversalWallet() {
       try {
         // Check for Coinbase Wallet
         if ((window as any).ethereum?.isCoinbaseWallet) {
-          console.log("🔵 Coinbase Wallet detected, attempting auto-connect...")
           const accounts = await (window as any).ethereum.request({ method: "eth_accounts" })
           if (accounts.length > 0) {
             const chainId = await (window as any).ethereum.request({ method: "eth_chainId" })
@@ -75,12 +73,10 @@ export function useUniversalWallet() {
               chainId: Number.parseInt(chainId, 16),
               walletType: "coinbase",
             }))
-            console.log("✅ Auto-connected to Coinbase Wallet:", accounts[0])
           }
         }
         // Check for other injected wallets
         else if ((window as any).ethereum) {
-          console.log("🔗 Injected wallet detected...")
           const accounts = await (window as any).ethereum.request({ method: "eth_accounts" })
           if (accounts.length > 0) {
             const chainId = await (window as any).ethereum.request({ method: "eth_chainId" })
@@ -91,7 +87,6 @@ export function useUniversalWallet() {
               chainId: Number.parseInt(chainId, 16),
               walletType: "injected",
             }))
-            console.log("✅ Auto-connected to injected wallet:", accounts[0])
           }
         }
       } catch (error) {
@@ -110,7 +105,6 @@ export function useUniversalWallet() {
 
       // Try Coinbase Wallet first
       if ((window as any).ethereum?.isCoinbaseWallet) {
-        console.log("🔵 Connecting to Coinbase Wallet...")
         const accounts = await (window as any).ethereum.request({ method: "eth_requestAccounts" })
         const chainId = await (window as any).ethereum.request({ method: "eth_chainId" })
 
@@ -129,12 +123,10 @@ export function useUniversalWallet() {
           isLoading: false,
         }))
 
-        console.log("✅ Connected to Coinbase Wallet:", connection)
         return connection
       }
       // Try other injected wallets
       else if ((window as any).ethereum) {
-        console.log("🔗 Connecting to injected wallet...")
         const accounts = await (window as any).ethereum.request({ method: "eth_requestAccounts" })
         const chainId = await (window as any).ethereum.request({ method: "eth_chainId" })
 
@@ -153,7 +145,6 @@ export function useUniversalWallet() {
           isLoading: false,
         }))
 
-        console.log("✅ Connected to injected wallet:", connection)
         return connection
       } else {
         throw new Error("No wallet detected. Please install Coinbase Wallet or another Web3 wallet.")
@@ -176,7 +167,6 @@ export function useUniversalWallet() {
         throw new Error("Wallet not connected")
       }
 
-      console.log("🔄 Switching to Base network...")
 
       // Base network parameters
       const baseNetwork = {
@@ -215,7 +205,6 @@ export function useUniversalWallet() {
         chainId: 8453,
       }))
 
-      console.log("✅ Switched to Base network")
       return true
     } catch (error) {
       console.error("❌ Failed to switch to Base:", error)
@@ -238,7 +227,6 @@ export function useUniversalWallet() {
       capabilities: [],
       platform: state.platform,
     })
-    console.log("🔌 Wallet disconnected")
   }, [state.platform])
 
   // Listen for account and network changes

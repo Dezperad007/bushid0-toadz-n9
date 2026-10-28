@@ -31,8 +31,8 @@ function formatPlayTime(totalSeconds: number): string {
 }
 
 export default function GamePage() {
-  const { sdk, isReady } = useFarcasterSdk()
-  const { user, isFarcasterEnvironment } = useQuickAuth(sdk)
+  const { sdk, isReady, isFarcasterEnvironment } = useFarcasterSdk()
+  const { user } = useQuickAuth(sdk)
   const wallet = useWallet(sdk, isFarcasterEnvironment)
   
   // Use the REAL Farcaster FID only. For wallet-only users we pass the wallet
@@ -238,17 +238,14 @@ export default function GamePage() {
       if (!isScoreMessage) return
 
       if (!Number.isFinite(score) || score < 0) {
-        console.log("[v0] Game score message had invalid score, ignoring:", payload)
         return
       }
 
-      console.log(`[v0] SuperToby score captured: score=${score}, treasures=${treasures} (origin=${event.origin})`)
       setLastReceivedScore(score)
 
       // If identity isn't resolved yet, buffer the score so it isn't lost; the flush
       // effect below saves it the moment fid/wallet becomes available.
       if (!userFid && !wallet.address) {
-        console.log("[v0] Identity not ready -- buffering score until login resolves")
         pendingScoreRef.current = { score, treasures }
         return
       }
@@ -264,7 +261,6 @@ export default function GamePage() {
     if ((userFid || wallet.address) && pendingScoreRef.current) {
       const pending = pendingScoreRef.current
       pendingScoreRef.current = null
-      console.log("[v0] Flushing buffered SuperToby score:", pending)
       updateGameStats(pending)
     }
   }, [userFid, wallet.address, updateGameStats])

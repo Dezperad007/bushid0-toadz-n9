@@ -46,10 +46,15 @@ export function readWalletSession(token: string | undefined | null): { wallet: s
   }
 }
 
+/** Header fallback for webviews that drop third-party cookies (see lib/auth-fetch.ts). */
+export const WALLET_SESSION_HEADER = "x-wallet-session"
+
 export function getWalletSession(request: Request): { wallet: string; fid: number } | null {
   const cookie = request.headers.get("cookie") || ""
   const m = cookie.match(new RegExp(`(?:^|;\\s*)${WALLET_SESSION_COOKIE}=([^;]+)`))
-  return readWalletSession(m ? decodeURIComponent(m[1]) : null)
+  const fromCookie = readWalletSession(m ? decodeURIComponent(m[1]) : null)
+  if (fromCookie) return fromCookie
+  return readWalletSession(request.headers.get(WALLET_SESSION_HEADER)?.trim() || null)
 }
 
 export const walletSessionCookieOptions = {
@@ -57,6 +62,8 @@ export const walletSessionCookieOptions = {
   secure: true,
   // "none" so the cookie also works when the app is embedded (Base App / mini-app webviews)
   sameSite: "none" as const,
+  // CHIPS: lets the cookie survive third-party-cookie blocking inside iframes.
+  partitioned: true,
   path: "/",
   maxAge: WALLET_SESSION_TTL_SECONDS,
 }

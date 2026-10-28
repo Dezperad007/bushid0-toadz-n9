@@ -28,7 +28,6 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   try {
     const body: CoinbaseRPCRequest = await request.json()
 
-    console.log("Coinbase RPC request:", body)
 
     const response = await fetch(COINBASE_API_URL, {
       method: "POST",
@@ -45,7 +44,6 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     }
 
     const data: CoinbaseRPCResponse = await response.json()
-    console.log("Coinbase RPC response:", data)
 
     return NextResponse.json(data)
   } catch (error) {

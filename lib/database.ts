@@ -109,6 +109,8 @@ export interface UserProfile {
   last_login_claim?: string
   session_count: number
   referral_code?: string
+  time_played_seconds?: number
+  points_last_reset?: string
 }
 
 export interface UserActivity {
@@ -242,7 +244,6 @@ export class PointsDatabase {
 
   // Add points using atomic SQL function
   async addPoints(fid: number, points: number): Promise<void> {
-    console.log(`[v0] addPoints called: fid=${fid}, points=${points}`)
     
     try {
       const { error } = await supabase.rpc("increment_user_points", {
@@ -257,7 +258,6 @@ export class PointsDatabase {
 
       // Verify points were actually saved
       const user = await this.getUser(fid)
-      console.log(`[v0] addPoints success: fid=${fid}, +${points} points. User now has total=${user?.total_points}, available=${user?.available_points}`)
     } catch (error) {
       console.error("Error in addPoints:", error)
       throw error
@@ -271,12 +271,10 @@ export class PointsDatabase {
     pointsEarned: number,
     metadata: Record<string, any> = {},
   ): Promise<UserActivity> {
-    console.log(`[v0] addActivity: fid=${fid}, type=${activityType}, points=${pointsEarned}`)
     
     try {
       // First add the points
       await this.addPoints(fid, pointsEarned)
-      console.log(`[v0] Points added successfully for activity type=${activityType}`)
 
       // Update the cooldown timestamp for this activity type
       const cooldownColumn: Record<string, string> = {
@@ -294,7 +292,6 @@ export class PointsDatabase {
         if (cooldownError) {
           console.error(`[v0] Error updating cooldown column ${column}:`, cooldownError)
         } else {
-          console.log(`[v0] Updated cooldown column ${column} for fid=${fid}`)
         }
       }
 
@@ -312,7 +309,6 @@ export class PointsDatabase {
         throw error
       }
 
-      console.log(`[v0] Activity recorded: fid=${fid}, type=${activityType}, points=${pointsEarned}`)
       return data
     } catch (error) {
       console.error("Error in addActivity:", error)
@@ -351,13 +347,22 @@ export class PointsDatabase {
       }
 
       // Update user's claimed_tokens count and deduct points
-      await supabase
+      // supabase-js has no raw(); read-modify-write (the previous supabase.raw
+      // call threw at runtime, so this update never happened).
+      const { data: profile } = await supabase
         .from("user_profiles")
-        .update({
-          claimed_tokens: supabase.raw("claimed_tokens + 1"),
-          available_points: supabase.raw(`available_points - ${claim.points_used}`),
-        })
+        .select("claimed_tokens, available_points")
         .eq("fid", claim.fid)
+        .maybeSingle()
+      if (profile) {
+        await supabase
+          .from("user_profiles")
+          .update({
+            claimed_tokens: (profile.claimed_tokens || 0) + 1,
+            available_points: Math.max(0, (profile.available_points || 0) - (claim.points_used || 0)),
+          })
+          .eq("fid", claim.fid)
+      }
 
       return data
     } catch (error) {
@@ -389,35 +394,28 @@ export class PointsDatabase {
 
   // Check and reset points if 7 days have passed since last reset
   async checkWeeklyReset(fid: number): Promise<{ wasReset: boolean; previousPoints: number }> {
-    console.log(`[v0] checkWeeklyReset called for fid=${fid}`)
     
     try {
       const user = await this.getUser(fid)
       if (!user) {
-        console.log(`[v0] User not found for fid=${fid}`)
         return { wasReset: false, previousPoints: 0 }
       }
 
-      console.log(`[v0] User ${fid} current state: available_points=${user.available_points}, last_reset=${user.points_last_reset}`)
 
       // Check if 7 days have passed
       if (user.points_last_reset) {
         const lastReset = new Date(user.points_last_reset)
         const daysSinceReset = (Date.now() - lastReset.getTime()) / (1000 * 60 * 60 * 24)
-        console.log(`[v0] Days since last reset: ${daysSinceReset.toFixed(1)} / 7`)
         
         if (daysSinceReset < 7) {
-          console.log(`[v0] Not yet time for reset (${daysSinceReset.toFixed(1)} days < 7 days)`)
           return { wasReset: false, previousPoints: user.available_points }
         }
       } else {
-        console.log(`[v0] User has never had a reset, will not trigger auto-reset on first check`)
         return { wasReset: false, previousPoints: user.available_points }
       }
 
       // Time to reset - deduct available points
       const previousPoints = user.available_points
-      console.log(`[v0] RESETTING available_points: ${previousPoints} → 0 for fid=${fid}`)
 
       const { error } = await supabase
         .from("user_profiles")
@@ -433,7 +431,6 @@ export class PointsDatabase {
         throw error
       }
 
-      console.log(`[v0] RESET COMPLETE: fid=${fid} lost ${previousPoints} unclaimed points`)
       return { wasReset: true, previousPoints }
     } catch (error) {
       console.error("Error in checkWeeklyReset:", error)
@@ -479,7 +476,6 @@ export class PointsDatabase {
         throw error
       }
 
-      console.log(`✅ Streak updated for FID ${fid}`)
     } catch (error) {
       console.error("Error in updateUserStreak:", error)
       // Don't throw - we don't want streak updates to break the app
@@ -560,7 +556,6 @@ export class PointsDatabase {
         throw updateError
       }
 
-      console.log(`Successfully deducted ${pointsUsed} points from FID ${fid}. New balance: ${newAvailablePoints}`)
       return true
     } catch (error) {
       console.error("Error in deductPoints:", error)

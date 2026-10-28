@@ -570,20 +570,12 @@ export async function POST(req: NextRequest) {
     const body = await req.json()
     const { messages, walletAddress: bodyWalletAddress }: { messages: UIMessage[]; walletAddress?: string } = body
 
-    console.log('[v0] Toad agent POST received:', {
-      hasBody: !!body,
-      hasMessages: !!messages,
-      messageCount: messages?.length,
-      bodyWalletAddress,
-    })
 
     // Get wallet address from body (preferred) or header (fallback)
     const walletAddress = bodyWalletAddress || req.headers.get('x-wallet-address')
 
-    console.log('[v0] Wallet address resolved:', { walletAddress })
 
     if (!walletAddress) {
-      console.log('[v0] No wallet address provided')
       return NextResponse.json({ error: 'Wallet address required' }, { status: 400 })
     }
 
@@ -595,7 +587,6 @@ export async function POST(req: NextRequest) {
   // for proxied localhost (https -> http) so self-fetches don't fail with
   // ERR_SSL_PACKET_LENGTH_TOO_LONG in the preview environment.
   const internalBaseUrl = internalOrigin(req.url)
-    console.log('[v0] Internal base URL:', internalBaseUrl)
 
     // Inject the user's wallet address into the system prompt
     const dynamicSystemPrompt =
@@ -619,7 +610,6 @@ This is the connected user's wallet. For getWalletBalances and getMyStats, use t
             symbol: z.string().describe('Token symbol, e.g. ETH, BTC, USDC, SOL, TOBY, TABOSHI, PATIENCE'),
           }),
           execute: async ({ symbol }) => {
-            console.log('[v0] getTokenPrice:', symbol)
             return await getPrice(symbol, internalBaseUrl)
           },
         }),
@@ -631,7 +621,6 @@ This is the connected user's wallet. For getWalletBalances and getMyStats, use t
             symbols: z.array(z.string()).describe('Array of token symbols, e.g. ["ETH", "BTC", "TOBY"]'),
           }),
           execute: async ({ symbols }) => {
-            console.log('[v0] getMultiplePrices:', symbols)
             const results = await Promise.all(symbols.map((s) => getPrice(s, internalBaseUrl)))
             const prices: Record<string, { price: number; change24h: number; marketCap?: number }> = {}
             const errors: string[] = []
@@ -649,7 +638,6 @@ This is the connected user's wallet. For getWalletBalances and getMyStats, use t
             'Get live market data for the Bushido Toadz ecosystem tokens TOBY, TABOSHI, and PATIENCE (price, market cap, 24h change, holders). Use when asked about "the ecosystem" or these tokens together.',
           inputSchema: z.object({}),
           execute: async () => {
-            console.log('[v0] getEcosystemStats called')
             const md = await fetchEcosystemMarketData(internalBaseUrl)
             if (!md) return { error: 'Ecosystem market data is temporarily unavailable.' }
             const fmt = (d: any) =>
@@ -684,7 +672,6 @@ This is the connected user's wallet. For getWalletBalances and getMyStats, use t
           execute: async ({ address }) => {
             const target = address || walletAddress
             try {
-              console.log('[v0] getWalletBalances for:', target)
               const response = await fetch(`${internalBaseUrl}/api/wallet/tokens?address=${target}`)
               const data = await response.json()
               if (data.error) return { error: data.error }
@@ -718,7 +705,6 @@ This is the connected user's wallet. For getWalletBalances and getMyStats, use t
           execute: async () => {
             try {
               const fid = walletToFid(walletAddress)
-              console.log('[v0] getMyStats for fid:', fid)
               const { data: profile } = await supabase
                 .from('user_profiles')
                 .select(
@@ -769,7 +755,6 @@ This is the connected user's wallet. For getWalletBalances and getMyStats, use t
               .describe('Amount to sell in token units (e.g. "0.01") or USD if prefixed with $ (e.g. "$50").'),
           }),
           execute: async ({ fromToken, toToken, amount }) => {
-            console.log('[v0] quoteSwap:', fromToken, '->', toToken, amount)
             const resolved = await resolveAmountToTokenUnits(fromToken, amount, internalBaseUrl)
             if ('error' in resolved) return { error: resolved.error }
 
@@ -793,7 +778,6 @@ This is the connected user's wallet. For getWalletBalances and getMyStats, use t
             amount: z.string().describe('Amount in token units, or USD with a $ prefix.'),
           }),
           execute: async ({ fromToken, toToken, amount }) => {
-            console.log('[v0] simulateSwap:', fromToken, toToken, amount)
             const resolved = await resolveAmountToTokenUnits(fromToken, amount, internalBaseUrl)
             if ('error' in resolved) return { error: resolved.error }
             const result = await quoteSwapService({
@@ -818,7 +802,6 @@ This is the connected user's wallet. For getWalletBalances and getMyStats, use t
           }),
           execute: async ({ limit }) => {
             const n = Math.min(Math.max(limit ?? 8, 1), 15)
-            console.log('[v0] getTransactionHistory for:', walletAddress, 'limit:', n)
             return await getAssetTransfers(walletAddress, n)
           },
         }),
@@ -829,7 +812,6 @@ This is the connected user's wallet. For getWalletBalances and getMyStats, use t
             "Get current Base network gas price in gwei, the network condition (very low/low/moderate/elevated), and an estimated cost for a typical swap in ETH and USD. Use before trades or when asked about gas.",
           inputSchema: z.object({}),
           execute: async () => {
-            console.log('[v0] getGasStatus called')
             return await getGasStatus()
           },
         }),
@@ -842,7 +824,6 @@ This is the connected user's wallet. For getWalletBalances and getMyStats, use t
             query: z.string().describe('Token symbol or name to search, e.g. "BRETT", "aerodrome", "$DEGEN".'),
           }),
           execute: async ({ query }) => {
-            console.log('[v0] searchToken:', query)
             return await searchTokenOnBase(query)
           },
         }),
@@ -854,7 +835,6 @@ This is the connected user's wallet. For getWalletBalances and getMyStats, use t
           inputSchema: z.object({}),
           execute: async () => {
             try {
-              console.log('[v0] getPortfolioBreakdown for:', walletAddress)
               const response = await fetch(`${internalBaseUrl}/api/wallet/tokens?address=${walletAddress}`)
               const data = await response.json()
               if (data.error) return { error: data.error }
@@ -910,7 +890,6 @@ This is the connected user's wallet. For getWalletBalances and getMyStats, use t
               .describe('Slippage tolerance in percent. Null = 1%. Use 0.5 for stables, 2-3 for thin memecoins.'),
           }),
           execute: async ({ fromToken, toToken, amount, slippagePercent }) => {
-            console.log('[v0] executeSwap:', fromToken, '->', toToken, amount)
 
             const resolved = await resolveAmountToTokenUnits(fromToken, amount, internalBaseUrl)
             if ('error' in resolved) return { error: resolved.error }
@@ -977,7 +956,6 @@ This is the connected user's wallet. For getWalletBalances and getMyStats, use t
             limit: z.number().nullable().describe('Max results, default 5, max 10.'),
           }),
           execute: async ({ query, limit }) => {
-            console.log('[v0] searchBaseToken:', query)
             const n = Math.min(Math.max(limit ?? 5, 1), 10)
             const tokens = await searchTokens(query, n)
             if (tokens.length === 0) {
@@ -995,7 +973,6 @@ This is the connected user's wallet. For getWalletBalances and getMyStats, use t
             token: z.string().describe('Token symbol or 0x contract address.'),
           }),
           execute: async ({ token }) => {
-            console.log('[v0] getTokenDetails:', token)
             const resolved = await resolveTradeToken(token)
             if (!resolved) return { error: `Could not find a Base token matching "${token}".` }
             const info = resolved.info ?? (await getTokenInfo(resolved.address))
@@ -1019,7 +996,6 @@ This is the connected user's wallet. For getWalletBalances and getMyStats, use t
             limit: z.number().nullable().describe('How many tokens, default 6, max 10.'),
           }),
           execute: async ({ limit }) => {
-            console.log('[v0] getTrendingTokens')
             const n = Math.min(Math.max(limit ?? 6, 1), 10)
             const tokens = await fetchTrending(n)
             return {
@@ -1038,7 +1014,6 @@ This is the connected user's wallet. For getWalletBalances and getMyStats, use t
             token: z.string().describe('Token symbol or 0x contract address to check.'),
           }),
           execute: async ({ token }) => {
-            console.log('[v0] checkTokenSafety:', token)
             const resolved = await resolveTradeToken(token)
             if (!resolved) {
               return {
@@ -1077,7 +1052,6 @@ This is the connected user's wallet. For getWalletBalances and getMyStats, use t
           inputSchema: z.object({}),
           execute: async () => {
             try {
-              console.log('[v0] getMyNfts for:', walletAddress)
               const res = await fetch(`${internalBaseUrl}/api/nfts?address=${walletAddress}`)
               const data = await res.json()
               if (!res.ok || data.error) return { error: data.error || 'Could not open the vault right now.' }
@@ -1126,7 +1100,6 @@ This is the connected user's wallet. For getWalletBalances and getMyStats, use t
           execute: async ({ limit }) => {
             const n = limit ?? 10
             try {
-              console.log('[v0] getLeaderboard limit:', n)
               const res = await fetch(
                 `${internalBaseUrl}/api/leaderboard?limit=${n}&currentWallet=${walletAddress}`,
                 { cache: 'no-store' },
@@ -1189,7 +1162,6 @@ This is the connected user's wallet. For getWalletBalances and getMyStats, use t
             txHash: z.string().describe('The 0x-prefixed 66-character transaction hash.'),
           }),
           execute: async ({ txHash }) => {
-            console.log('[v0] explainTransaction:', txHash)
             return await explainTx(txHash)
           },
         }),

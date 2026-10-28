@@ -12,7 +12,7 @@ import { ToadAgentChat } from "@/components/toad-agent-chat"
 const raleway = Raleway({ subsets: ["latin"], variable: "--font-raleway" })
 const cinzel = Cinzel({ subsets: ["latin"], variable: "--font-cinzel" })
 
-const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || "https://toadtracker.vercel.app"
+const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || "https://bushid0toadtracker.vercel.app"
 const logoUrl = `${baseUrl}/bushido-toad-tracker-logo.png?v=3`
 
 export const metadata: Metadata = {
@@ -182,7 +182,7 @@ export default function RootLayout({
         <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
         <meta
           name="viewport"
-          content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+          content="width=device-width, initial-scale=1, viewport-fit=cover"
         />
 
         <link rel="dns-prefetch" href="//farcaster.xyz" />

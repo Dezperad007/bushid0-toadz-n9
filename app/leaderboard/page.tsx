@@ -9,6 +9,7 @@ import { useFarcasterSDK } from "@/hooks/use-farcaster-sdk"
 import { useQuickAuth } from "@/hooks/use-quick-auth"
 import { useWallet } from "@/hooks/use-wallet"
 import { XHandleLink } from "@/components/x-handle-link"
+import { authFetch } from "@/lib/auth-fetch"
 
 interface LeaderboardUser {
   fid: number
@@ -191,7 +192,7 @@ function LeaderboardContent() {
     setProfileSaveMsg("")
 
     try {
-      const response = await fetch("/api/update-profile", {
+      const response = await authFetch(sdk, "/api/update-profile", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -236,7 +237,7 @@ function LeaderboardContent() {
       const formData = new FormData()
       formData.append("file", file)
 
-      const response = await fetch("/api/upload-pfp", {
+      const response = await authFetch(sdk, "/api/upload-pfp", {
         method: "POST",
         body: formData,
       })

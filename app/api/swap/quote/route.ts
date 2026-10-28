@@ -92,7 +92,6 @@ export async function GET(req: NextRequest) {
 
     // Use DexScreener to get price estimates (reliable, no API key required)
     
-    console.log("[v0] Getting price estimate from DexScreener...")
     const ethPrice = await getEthPrice()
     const sellPrice = sellToken.toUpperCase() === "ETH" || sellToken.toUpperCase() === "WETH" 
       ? ethPrice 
@@ -101,7 +100,6 @@ export async function GET(req: NextRequest) {
       ? ethPrice 
       : await getDexScreenerPrice(buyTokenNormalized)
     
-    console.log("[v0] Prices:", { sellToken, sellPrice, buyToken, buyPrice })
     
     if (sellPrice && buyPrice && sellPrice > 0 && buyPrice > 0) {
       // Determine decimals based on token
@@ -116,7 +114,6 @@ export async function GET(req: NextRequest) {
       const buyAmountNum = (sellValueUsd / buyPrice) * 0.995
       const buyAmountRaw = Math.floor(buyAmountNum * (10 ** buyDecimals))
       
-      console.log("[v0] Calculated swap:", { sellAmountNum, sellValueUsd, buyAmountNum, buyAmountRaw })
       
       return NextResponse.json({
         buyAmount: buyAmountRaw.toString(),

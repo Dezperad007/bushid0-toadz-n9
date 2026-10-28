@@ -100,7 +100,7 @@ export async function GET(request: NextRequest) {
       : daily.index
   const message = DAILY_MESSAGES[messageIndex]
 
-  const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || "https://toadtracker.vercel.app"
+  const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || "https://bushid0toadtracker.vercel.app"
   const targetPath = notificationTargetPath(messageIndex)
   const targetUrl = `${baseUrl}${targetPath}`
 
@@ -118,7 +118,6 @@ export async function GET(request: NextRequest) {
     })
   }
 
-  console.log(`[notifications] ${isCron ? "cron" : "manual"} run for ${dayKey}: "${message.title}"`)
 
   const run: NotificationRun = {
     dayKey,
@@ -166,7 +165,6 @@ export async function GET(request: NextRequest) {
   await appendRun(run)
 
   const success = neynar.ok || baseTokens.successful > 0 || baseDashboard.sent > 0
-  console.log(`[notifications] result:`, JSON.stringify(run))
 
   return NextResponse.json(
     {

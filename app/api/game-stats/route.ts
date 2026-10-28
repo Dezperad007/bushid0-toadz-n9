@@ -48,13 +48,11 @@ export async function GET(request: NextRequest) {
     const { searchParams } = new URL(request.url)
     const fid = searchParams.get("fid")
 
-    console.log(`🎮 Fetching game stats${fid ? ` for FID ${fid}` : " (global)"}...`)
 
     // Get leaderboard from database (sorted by total_points, but we'll re-sort by high_score)
     const allUsers = await pointsDatabase.getLeaderboard(1000)
 
     if (allUsers.length === 0) {
-      console.log("🎮 No users found in database")
       return NextResponse.json({
         success: false,
         error: "No users found",
@@ -156,13 +154,6 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    console.log(`🎮 Game stats calculated:`, {
-      globalPlayers: globalStats.totalPlayers,
-      globalGames: globalStats.totalGames,
-      globalHighScore: globalStats.highScore,
-      userRequested: !!fid,
-      userFound: !!userStats,
-    })
 
     return NextResponse.json({
       success: true,
@@ -202,7 +193,6 @@ export async function POST(request: NextRequest) {
 
     // Handle "get" action for fetching stats
     if (action === "get") {
-      console.log(`🎮 Fetching game stats for ${userFid ? `FID ${userFid}` : `wallet ${wallet}`}`)
 
       let user = null
       
@@ -258,7 +248,6 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Game data required for updates" }, { status: 400 })
     }
 
-    console.log(`🎮 Updating game stats for ${userFid ? `FID ${userFid}` : `wallet ${wallet}`}:`, gameData)
 
     let user = null
     
@@ -368,7 +357,6 @@ export async function POST(request: NextRequest) {
         onConflict: 'fid',
       })
 
-    console.log(`🎮 Game stats updated for ${userFid ? `FID ${userFid}` : `wallet ${wallet}`}`)
 
     return NextResponse.json({
       success: true,

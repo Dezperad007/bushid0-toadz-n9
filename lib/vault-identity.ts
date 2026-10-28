@@ -22,22 +22,35 @@ function fromHeader(request: Request): string | null {
   return UUID_RE.test(value) ? value.toLowerCase() : null
 }
 
-export async function getVaultOwnerKey(request: Request): Promise<string | null> {
-  const header = fromHeader(request)
-  if (header) return header
+async function fromCookie(): Promise<string | null> {
   const store = await cookies()
-  return store.get(COOKIE)?.value ?? null
+  const value = store.get(COOKIE)?.value?.trim() ?? ""
+  return UUID_RE.test(value) ? value.toLowerCase() : null
+}
+
+/**
+ * Resolution order: the httpOnly cookie (server-minted, cannot be set by page
+ * script) wins; the header is only a fallback for webviews that drop cookies.
+ * Previously the header won and was then written back into the cookie, so any
+ * caller could re-key a visitor's cookie to an arbitrary id.
+ */
+export async function getVaultOwnerKey(request: Request): Promise<string | null> {
+  return (await fromCookie()) ?? fromHeader(request)
 }
 
 /** Returns the existing owner key or mints a new one. Always (re)sets the cookie as a best-effort backup. */
 export async function ensureVaultOwnerKey(request: Request): Promise<string> {
-  const key = (await getVaultOwnerKey(request)) ?? randomUUID()
+  const cookieKey = await fromCookie()
+  const key = cookieKey ?? fromHeader(request) ?? randomUUID()
   const store = await cookies()
+  // Only (re)set the cookie with a server-side value; never let a header-sourced
+  // id replace an existing cookie.
   // SameSite=None so the cookie has a chance inside iframes and webviews.
   store.set(COOKIE, key, {
     httpOnly: true,
     secure: true,
     sameSite: "none",
+    partitioned: true,
     path: "/",
     maxAge: ONE_YEAR,
   })

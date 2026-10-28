@@ -29,7 +29,6 @@ export function useServerTokenBalance() {
       setIsLoading(true)
       setError(null)
 
-      console.log("🔄 Fetching server token balances for:", userAddress)
 
       const response = await fetch("/api/wallet-balances", {
         method: "POST",
@@ -69,12 +68,6 @@ export function useServerTokenBalance() {
 
       setData(processedData)
 
-      console.log("✅ Server token balances updated:", {
-        toby: processedData.tobyBalance,
-        taboshi: processedData.taboshiBalance,
-        patience: processedData.patienceBalance,
-        source: processedData.source,
-      })
 
       return processedData
     } catch (err) {

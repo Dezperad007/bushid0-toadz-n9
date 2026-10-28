@@ -43,7 +43,6 @@ export function useTokenBalance(walletProvider: any, userAddress: string | null,
       const provider = new ethers.BrowserProvider(walletProvider)
       const contract = new ethers.Contract(tokenAddress, ERC20_ABI, provider)
 
-      console.log(`Fetching balance for ${tokenAddress} using wallet provider...`)
 
       // Fetch token data using wallet provider only
       const [balance, decimals, symbol, name] = await Promise.all([
@@ -55,7 +54,6 @@ export function useTokenBalance(walletProvider: any, userAddress: string | null,
 
       const formattedBalance = ethers.formatUnits(balance, decimals)
 
-      console.log(`Token ${symbol} balance: ${formattedBalance}`)
 
       setTokenData({
         balance: formattedBalance,

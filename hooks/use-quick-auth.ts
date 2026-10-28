@@ -43,11 +43,9 @@ export function useQuickAuth(sdk: SDK | null) {
       }
 
       try {
-        console.log("🔐 Starting authentication process...")
 
         // Get context from SDK
         const context = await sdk.context
-        console.log("🔐 SDK context:", context)
 
         if (context?.user) {
           const user: User = {
@@ -59,7 +57,6 @@ export function useQuickAuth(sdk: SDK | null) {
             verifications: context.user.verifications,
           }
 
-          console.log("🔐 User authenticated:", user)
 
           // Initialize user in points system
           await initializeUserInPointsSystem(user)
@@ -71,7 +68,6 @@ export function useQuickAuth(sdk: SDK | null) {
             error: null,
           })
         } else {
-          console.log("🔐 No user found in SDK context")
           setAuthState({
             user: null,
             isAuthenticated: false,
@@ -96,7 +92,6 @@ export function useQuickAuth(sdk: SDK | null) {
   // Initialize user in points system
   const initializeUserInPointsSystem = async (user: User) => {
     try {
-      console.log("🎯 Initializing user in points system:", user.fid)
 
       // Get connected wallet address if available
       let walletAddress = null
@@ -107,12 +102,10 @@ export function useQuickAuth(sdk: SDK | null) {
             const accounts = await provider.request({ method: "eth_accounts" })
             if (accounts && accounts.length > 0) {
               walletAddress = accounts[0]
-              console.log("🔗 Connected wallet:", walletAddress)
             }
           }
         }
       } catch (walletError) {
-        console.log("🔗 No wallet connected or error getting wallet:", walletError)
       }
 
       // Initialize user with profile and wallet info
@@ -137,7 +130,6 @@ export function useQuickAuth(sdk: SDK | null) {
 
       if (response.ok) {
         const result = await response.json()
-        console.log("🎯 User initialized in points system:", result)
       } else {
         console.error("🎯 Failed to initialize user in points system:", response.status)
       }

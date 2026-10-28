@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 
 // Token mappings for the Toad Agent
-export const SUPPORTED_TOKENS = {
+const SUPPORTED_TOKENS = {
   ETH: {
     symbol: 'ETH',
     name: 'Ethereum',

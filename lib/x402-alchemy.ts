@@ -11,8 +11,10 @@ import { base } from 'viem/chains'
 
 const X402_GATEWAY = 'https://x402.alchemy.com'
 
-// Agent wallet for x402 payments (uses distribution wallet)
-const AGENT_PRIVATE_KEY = process.env.DISTRIBUTION_WALLET_PRIVATE_KEY
+// Dedicated payer wallet for x402 gateway calls. Deliberately NOT the token
+// distribution wallet: a compromise or drain of one must not affect the other.
+// Fund this wallet with only a small USDC float for API calls.
+const AGENT_PRIVATE_KEY = process.env.X402_PAYER_PRIVATE_KEY
 
 interface SIWEMessage {
   domain: string
@@ -82,7 +84,7 @@ let cachedToken: { token: string; expiry: number } | null = null
 
 async function getAuthToken(): Promise<string> {
   if (!AGENT_PRIVATE_KEY) {
-    throw new Error('DISTRIBUTION_WALLET_PRIVATE_KEY not set for x402 gateway')
+    throw new Error('X402_PAYER_PRIVATE_KEY not set for x402 gateway')
   }
   
   // Return cached token if still valid
@@ -120,7 +122,6 @@ async function x402Request(
   
   // Handle 402 Payment Required (for future implementation)
   if (response.status === 402) {
-    console.log('[x402] Payment required - handling payment flow')
     // In a full implementation, we would extract the payment details
     // from the response headers and execute the payment
     throw new Error('x402 payment required - not yet implemented')

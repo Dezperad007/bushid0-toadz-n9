@@ -50,7 +50,6 @@ export async function getBankrQuote(
   try {
     const apiKey = process.env.BANKR_API_KEY
     if (!apiKey) {
-      console.log("[v0] BANKR_API_KEY not set, skipping Bankr quote")
       return null
     }
 
@@ -93,7 +92,6 @@ export async function getBankrSwapTransaction(
   try {
     const apiKey = process.env.BANKR_API_KEY
     if (!apiKey) {
-      console.log("[v0] BANKR_API_KEY not set, skipping Bankr swap")
       return null
     }
 
@@ -144,7 +142,6 @@ export async function getBankrWalletBalance(
   try {
     const apiKey = process.env.BANKR_API_KEY
     if (!apiKey) {
-      console.log("[v0] BANKR_API_KEY not set, skipping Bankr balance")
       return null
     }
 
@@ -179,7 +176,6 @@ export async function getBankrCrossChainBalances(
   try {
     const apiKey = process.env.BANKR_API_KEY
     if (!apiKey) {
-      console.log("[v0] BANKR_API_KEY not set, skipping cross-chain balance")
       return null
     }
 
@@ -211,7 +207,6 @@ export async function launchTokenOnBankr(
   try {
     const apiKey = process.env.BANKR_API_KEY
     if (!apiKey) {
-      console.log("[v0] BANKR_API_KEY not set, skipping token launch")
       return null
     }
 

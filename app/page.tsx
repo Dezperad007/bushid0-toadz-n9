@@ -13,7 +13,7 @@ import { WalletCorner } from "@/components/wallet/wallet-corner"
 import { OpenInAppChip } from "@/components/open-in-app-chip"
 import { readActiveWallet, type WalletOption } from "@/lib/wallet-providers"
 import { getSigningProvider } from "@/lib/wallet-tx"
-import { authFetch } from "@/lib/auth-fetch"
+import { authFetch, walletFetch } from "@/lib/auth-fetch"
 import { ensureWalletSession } from "@/lib/siwe-message"
 import { useWagmiClaim } from "@/hooks/use-wagmi-claim"
 import { useServerTokenBalance } from "@/hooks/use-server-token-balance"
@@ -158,7 +158,6 @@ function formatTimeUntilClaim(nextClaimTime: string): string {
 
 function handleExternalLink(url: string) {
   try {
-    console.log("🔗 Opening link:", url)
 
     // For Telegram links - special handling
     if (url.includes("telegram") || url.includes("t.me")) {
@@ -315,13 +314,11 @@ export default function ToadTracker() {
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
       const target = event.target as Element
-      console.log("Click outside detected, target:", target)
 
       // Check if the click is inside any dropdown container
       const isInsideDropdown = target.closest(".dropdown-container")
 
       if (!isInsideDropdown) {
-        console.log("Closing dropdowns due to outside click")
         setShowCommunityDropdown(false)
         setShowMerchDropdown(false)
         setShowClaimsHistory(false)
@@ -344,7 +341,6 @@ export default function ToadTracker() {
 
         // Only log for manual refreshes to reduce console spam
         if (forceRefresh) {
-          console.log("🔄 Manual refresh: Fetching REAL LIVE market data...")
         }
 
         setLastFetchTime(now)
@@ -399,7 +395,6 @@ export default function ToadTracker() {
         }
 
         if (forceRefresh) {
-          console.log("Live market data:", formattedData)
         }
         return formattedData
       } catch (error) {
@@ -422,32 +417,19 @@ export default function ToadTracker() {
 
       const effectiveAddress = overrideAddress || wallet.address
 
-      console.log("[v0] fetchUserPoints called with:", {
-        isAuthenticated,
-        walletConnected: wallet.isConnected,
-        effectiveAddress,
-        overrideAddress,
-      })
 
       if (isAuthenticated && makeAuthenticatedRequest) {
         // Farcaster authenticated user
         response = await makeAuthenticatedRequest("/api/auth/points")
       } else if (effectiveAddress) {
         // Coinbase/Base wallet user - use effectiveAddress which may come from the caller
-        console.log("[v0] Fetching points for wallet user:", effectiveAddress)
         response = await fetch(`/api/auth/points?walletAddress=${effectiveAddress}`)
       } else {
-        console.log("[v0] No authentication method available")
         return null
       }
 
       if (response.ok) {
         const pointsData = await response.json()
-        console.log("✅ Points data received:", {
-          totalPoints: pointsData?.points?.totalPoints,
-          availablePoints: pointsData?.points?.availablePoints,
-          streakDays: pointsData?.points?.streakDays,
-        })
 
         // Also fetch cooldown status
         let cooldownResponse: Response
@@ -495,7 +477,6 @@ export default function ToadTracker() {
           })
         } else if (effectiveAddress) {
           // Coinbase/Base wallet user
-          console.log("[v0] Adding activity for wallet user:", effectiveAddress)
           response = await fetch("/api/auth/points", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -506,13 +487,11 @@ export default function ToadTracker() {
             }),
           })
         } else {
-          console.log("🎯 No authentication method available for adding activity")
           return null
         }
 
         if (response.ok) {
           const data = await response.json()
-          console.log("✅ Activity added:", data)
           return data
         } else {
           console.error("Failed to add activity:", response.status)
@@ -620,11 +599,26 @@ export default function ToadTracker() {
 
     const syncPointsFromServer = async () => {
       try {
-        // Step 1: Award daily_login (server-side cooldown prevents gaming)
+        // Step 0: wallet-only users sign in with SIWE right at connect (not only at
+        // first claim) so point-earning actions are attributed from the start.
+        // A rejected signature just leaves them in read-only mode.
+        let hasWalletSession = isAuthenticated
         if (!isAuthenticated) {
+          try {
+            const siweProvider = await getSigningProvider(sdk)
+            if (siweProvider) {
+              await ensureWalletSession(siweProvider as any, addr)
+              hasWalletSession = true
+            }
+          } catch (e) {
+            console.warn("[v0] wallet sign-in skipped:", e)
+          }
+        }
+
+        // Step 1: Award daily_login (server-side cooldown prevents gaming)
+        if (!isAuthenticated && hasWalletSession) {
           // Only for wallet-only users; Farcaster users get this via useQuickAuth
-          console.log("[v0] Wallet user daily_login for:", addr)
-          await fetch("/api/auth/points", {
+          await walletFetch("/api/auth/points", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -639,7 +633,6 @@ export default function ToadTracker() {
         const res = await fetch(`/api/auth/points?walletAddress=${addr}`)
         if (!res.ok) throw new Error(`HTTP ${res.status}`)
         const pointsData = await res.json()
-        console.log("[v0] points from server:", pointsData?.points?.availablePoints)
         if (pointsData) {
           setUserPoints(pointsData.points)
           setTokenValue(pointsData.tokenValue)
@@ -681,7 +674,6 @@ export default function ToadTracker() {
         if (!res.ok) return
         const data = await res.json()
         if (data.success && data.profile && data.profile.hasCustomProfile) {
-          console.log("[v0] Loaded saved profile:", data.profile)
           setSavedProfile(data.profile)
         }
       } catch (err) {
@@ -713,7 +705,6 @@ export default function ToadTracker() {
         }
       } catch (error) {
         // Silently handle haptic errors - they're not critical
-        console.debug("Haptic feedback failed:", error)
       }
     },
     [sdk, isSDKReady, capabilities, isMobileEnvironment],
@@ -742,7 +733,6 @@ export default function ToadTracker() {
 
         // Try both balance sources and use whichever succeeds
         setStatus("Loading token balances...")
-        console.log("🔄 Fetching balances for:", result.address)
 
         // Try Coinbase balances first
         const coinbaseResult = await coinbaseBalances.fetchBalances(result.address)
@@ -755,16 +745,13 @@ export default function ToadTracker() {
         )) {
           setBalanceSource("coinbase")
           setStatus("✅ Balances loaded!")
-          console.log("✅ Using Coinbase balances:", coinbaseResult)
         } else {
           // Fallback to server balances (uses multiple RPC endpoints)
-          console.log("Coinbase API returned empty, trying server balances...")
           setStatus("Loading token balances (fallback)...")
           const serverResult = await serverBalances.fetchBalances(result.address)
           
           if (serverResult) {
             setBalanceSource("basescan")
-            console.log("✅ Using server balances:", serverResult)
           }
           setStatus("✅ Balances loaded!")
         }
@@ -788,7 +775,6 @@ export default function ToadTracker() {
           const baseProfile = await baseAppProfileService.fetchBaseAppProfile(result.address)
 
           if (baseProfile) {
-            console.log("✅ Base App profile loaded:", baseProfile)
             setStatus(`Connected as ${baseProfile.username || baseProfile.displayName || "Base User"}`)
 
             // Update the user profile in the database with Base App data
@@ -803,7 +789,6 @@ export default function ToadTracker() {
               })
 
               if (profileUpdateResponse.ok) {
-                console.log("✅ Base App profile saved to database")
               }
             } catch (profileError) {
               console.warn("Failed to save Base App profile:", profileError)
@@ -868,7 +853,6 @@ export default function ToadTracker() {
   // EDIT PROFILE HANDLERS
   const handleSaveProfile = useCallback(async () => {
     if (!wallet.address && !user?.fid) {
-      console.log("[v0] No wallet or FID, cannot save profile")
       setProfileSaveMsg("Please connect wallet first")
       return
     }
@@ -881,17 +865,15 @@ export default function ToadTracker() {
       displayName: editName.trim(),
       pfpUrl: editPfpUrl.trim() || null,
     }
-    console.log("[v0] Saving profile with payload:", payload)
 
     try {
-      const response = await fetch("/api/update-profile", {
+      const response = await authFetch(sdk, "/api/update-profile", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       })
 
       const result = await response.json()
-      console.log("[v0] Profile save response:", result)
       
       if (result.success) {
         setProfileSaveMsg("Profile updated!")
@@ -934,7 +916,7 @@ export default function ToadTracker() {
       const formData = new FormData()
       formData.append("file", file)
 
-      const response = await fetch("/api/upload-pfp", {
+      const response = await authFetch(sdk, "/api/upload-pfp", {
         method: "POST",
         body: formData,
       })
@@ -1039,7 +1021,6 @@ export default function ToadTracker() {
 
         // Always try to add activity if user has wallet or authentication
         if (isAuthenticated || wallet.isConnected || currentAddress) {
-          console.log("[v0] Attempting to add market_refresh activity for:", currentAddress)
           const activityResult = await addActivity("market_refresh", {
             tobyHolders: newHolderData.tobyHolders,
             taboshiHolders: newHolderData.taboshiHolders,
@@ -1052,13 +1033,11 @@ export default function ToadTracker() {
 
           if (activityResult) {
             pointsEarned = activityResult.pointsEarned || 0
-            console.log(`[v0] Activity added, earned ${pointsEarned} points`)
           }
 
           // ALWAYS fetch points after reveal - pass address directly to avoid stale closure
           const pointsData = await fetchUserPoints(currentAddress || undefined)
           if (pointsData) {
-            console.log("[v0] Points refreshed after reveal:", pointsData.points?.availablePoints)
             setUserPoints(pointsData.points)
             setTokenValue(pointsData.tokenValue)
             setPointsRevealed(true)
@@ -1131,11 +1110,9 @@ Seek toadgod's wisdom: ${shareUrl}`
       if (
         isAuthenticated &&
         isFarcasterEnvironment &&
-        makeAuthenticatedRequest &&
         capabilities.includes("actions.composeCast")
       ) {
         try {
-          console.log("[v0] Composing mystical cast...")
 
           const result = await sdk.actions.composeCast({
             text: shareText,
@@ -1239,7 +1216,7 @@ Seek toadgod's wisdom: ${shareUrl}`
     setSharingClaim(true)
 
     try {
-      const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || "https://toadtracker.vercel.app"
+      const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || "https://bushid0toadtracker.vercel.app"
 
       // Embed the animated per-token reveal page. It carries OG + fc:frame meta,
       // so the cast preview shows this token's artwork card with the amount and
@@ -1357,7 +1334,6 @@ Seek toadgod's wisdom: ${shareUrl}`
             appFid: isBaseApp ? 309857 : 9152,
           }),
         })
-        console.log(`[v0] Saved notification token (app_fid ${isBaseApp ? 309857 : 9152})`)
       } catch (err) {
         console.error("[v0] Failed to save notification token:", err)
       }
@@ -1385,12 +1361,6 @@ Seek toadgod's wisdom: ${shareUrl}`
           context = sdk.context
         }
 
-        console.log("[v0] SDK context for add-app check:", JSON.stringify({
-          hasContext: !!context,
-          clientAdded: context?.client?.added,
-          hasAddMiniApp: !!sdk.actions?.addMiniApp,
-          hasAddFrame: !!sdk.actions?.addFrame,
-        }))
 
         // If already added, just mark it -- and capture any existing notification
         // token from context (Base App needs this stored on our side).
@@ -1405,14 +1375,12 @@ Seek toadgod's wisdom: ${shareUrl}`
         // Need to prompt -- try addMiniApp first, fall back to addFrame
         const addFn = sdk.actions?.addMiniApp || sdk.actions?.addFrame
         if (!addFn) {
-          console.log("[v0] No addMiniApp/addFrame capability available")
           return
         }
 
         setHasPromptedNotifications(true)
 
         const result = await addFn()
-        console.log("[v0] addMiniApp result:", JSON.stringify(result))
 
         if (result?.added !== false) {
           setHasAddedApp(true)
@@ -1425,7 +1393,6 @@ Seek toadgod's wisdom: ${shareUrl}`
         setHasPromptedNotifications(true)
         // RejectedByUser is normal
         if (err?.message?.includes("Rejected") || err?.message?.includes("rejected")) {
-          console.log("[v0] User declined add-app prompt")
         } else {
           console.error("[v0] Auto add-app error:", err)
         }
@@ -1536,7 +1503,6 @@ Seek toadgod's wisdom: ${shareUrl}`
           throw new Error("Distribution wallet not configured")
         }
 
-        console.log("[v0] Fee recipient:", distributionWalletAddress)
         setStatus("Confirm fee in your wallet ($0.017)...")
 
         const feeValueWei = ethers.parseEther(CLAIM_FEE)
@@ -1619,7 +1585,6 @@ Seek toadgod's wisdom: ${shareUrl}`
             const id = typeof sendCallsResult === "string" ? sendCallsResult : sendCallsResult?.id
             if (!id) throw new Error("wallet_sendCalls returned no id")
             callsId = id
-            console.log("[v0] wallet_sendCalls accepted, id:", id, "-> polling for tx hash")
           } catch (err: any) {
             if (isUserRejection(err)) throw err
             // Anything else means the batch was never accepted, so falling back is
@@ -1628,11 +1593,6 @@ Seek toadgod's wisdom: ${shareUrl}`
             // refusal as viem's UnknownRpcError -- code -1, "An unknown RPC error
             // occurred." -- which matches no method-specific check and previously
             // aborted the whole claim instead of falling back.
-            console.log(
-              "[v0] wallet_sendCalls submit failed, falling back to eth_sendTransaction:",
-              err?.code,
-              err?.message,
-            )
             return await sendViaLegacyTx()
           }
 
@@ -1661,25 +1621,12 @@ Seek toadgod's wisdom: ${shareUrl}`
 
         // TEMP DIAGNOSTICS (claim fee) -- remove once the Farcaster web claim is
         // confirmed working. Shows which of the three provider branches runs.
-        console.log("[v0] claim-fee host state:", {
-          isBaseApp,
-          isMiniAppEnvironment,
-          isFarcasterEnvironment,
-          isCoinbaseEnvironment,
-          hasSdkWallet: !!sdk?.wallet,
-          hasWindowEthereum: typeof window !== "undefined" && !!window.ethereum,
-          inIframe: typeof window !== "undefined" && window.parent !== window,
-          isReactNativeWebView: typeof window !== "undefined" && !!(window as any).ReactNativeWebView,
-          recipientAddr,
-          feeValueWei: String(feeValueWei),
-        })
 
         if (isBaseApp) {
           // Base App forked off the Farcaster Mini App SDK and now uses the
           // standard wagmi/viem stack (Coinbase Smart Wallet). Sending through
           // the old sdk.wallet provider does NOT surface a prompt here, so route
           // the fee transaction through wagmi instead.
-          console.log("[v0] Sending claim fee via wagmi (Base App)")
           feeTxHash = await sendClaimFeeViaWagmi(distributionWalletAddress, feeValueWei)
         } else if (sdk?.wallet && (isFarcasterEnvironment || isMiniAppEnvironment)) {
           // Farcaster Mini App hosts use the SDK's EIP-1193 provider. Use the raw
@@ -1699,9 +1646,7 @@ Seek toadgod's wisdom: ${shareUrl}`
             if (fcAccounts?.[0]) farcasterFrom = fcAccounts[0]
           } catch (e: any) {
             // Host refused account enumeration -- fall back to recipientAddr.
-            console.log("[v0] eth_requestAccounts failed on Farcaster provider:", e?.code, e?.message)
           }
-          console.log("[v0] branch=farcaster-sdk from:", farcasterFrom, "recipient:", recipientAddr)
           if (!farcasterFrom) {
             // Sending with a null `from` fails deep inside the provider as an
             // opaque RPC error, so surface something actionable instead.
@@ -1718,11 +1663,9 @@ Seek toadgod's wisdom: ${shareUrl}`
           // Sign from the account shown in the UI (the user may have chosen a non-primary one).
           const fromAddr =
             accounts.find((a) => a.toLowerCase() === wallet.address?.toLowerCase()) ?? accounts[0]
-          console.log("[v0] branch=active-wallet from:", fromAddr)
           feeTxHash = await sendFeeViaProvider(webProvider as any, fromAddr)
         }
 
-        console.log("[v0] Fee tx hash:", feeTxHash)
         setStatus("Fee sent! Waiting for confirmation...")
 
         // If wallet_sendCalls already returned a mined receipt, skip the redundant
@@ -1760,7 +1703,6 @@ Seek toadgod's wisdom: ${shareUrl}`
 
           if (!feeConfirmed) {
             // Even if we can't confirm locally, proceed -- the server will verify
-            console.log("[v0] Fee receipt not confirmed locally, proceeding anyway")
           }
         }
       } catch (feeError: any) {
@@ -1797,9 +1739,8 @@ Seek toadgod's wisdom: ${shareUrl}`
       } else if (wallet.isConnected && wallet.address) {
         // Wallet-only users are identified by the SIWE session cookie that was
         // established BEFORE the fee was paid (see Step -1 above).
-        response = await fetch("/api/auth/claim", {
+        response = await walletFetch("/api/auth/claim", {
           method: "POST",
-          credentials: "include",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             recipientAddress: wallet.address,
@@ -2393,7 +2334,7 @@ Seek toadgod's wisdom: ${shareUrl}`
             >
                 {/* ENHANCED REVEAL BUTTON - With REAL LIVE data indicator */}
                 <Button
-                  onClick={handleReveal}
+                  onClick={() => handleReveal()}
                   disabled={isRefreshing}
                   className="w-full metal-gold font-semibold transform hover:scale-[1.02] active:scale-95 disabled:transform-none py-2 sm:py-3 px-2 text-sm sm:text-base"
                 >

@@ -11,15 +11,9 @@ export async function GET(request: NextRequest) {
   if (unauthorized) return unauthorized
   // Check if this is a legitimate cron request
   const isVercelCron = Boolean(request.headers.get("x-vercel-cron-schedule"))
-  console.log(`[v0] Request source: ${isVercelCron ? "Vercel Cron" : "Manual/External"}`)
   try {
     const startTime = new Date().toISOString()
     const dayOfWeek = new Date().toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' })
-    console.log(`[v0] ============================================`)
-    console.log(`[v0] WEEKLY RESET CRON TRIGGERED`)
-    console.log(`[v0] Time: ${startTime}`)
-    console.log(`[v0] Day: ${dayOfWeek}`)
-    console.log(`[v0] ============================================`)
 
     // Verify environment variables are available
     if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) {
@@ -41,7 +35,6 @@ export async function GET(request: NextRequest) {
     }
 
     if (!users || users.length === 0) {
-      console.log("[v0] No users with available points to reset")
       return NextResponse.json({ 
         resetCount: 0, 
         message: "No users to reset",
@@ -50,7 +43,6 @@ export async function GET(request: NextRequest) {
       })
     }
 
-    console.log(`[v0] Found ${users.length} users with available points to reset`)
 
     // Reset all users' available points to 0
     const resetResult = await supabaseServiceRole
@@ -70,7 +62,6 @@ export async function GET(request: NextRequest) {
       )
     }
 
-    console.log("[v0] Successfully reset available_points in user_profiles")
 
     // Also reset in user_points table
     const userPointsResult = await supabaseServiceRole
@@ -81,7 +72,6 @@ export async function GET(request: NextRequest) {
       })
       .gt("available_points", 0)
 
-    console.log("[v0] user_points table reset result:", userPointsResult.error ? `Error: ${userPointsResult.error.message}` : "Success")
 
     // Also reset in user_leaderboard table
     const leaderboardResult = await supabaseServiceRole
@@ -92,7 +82,6 @@ export async function GET(request: NextRequest) {
       })
       .gt("available_points", 0)
 
-    console.log("[v0] user_leaderboard table reset result:", leaderboardResult.error ? `Error: ${leaderboardResult.error.message}` : "Success")
 
     // Log the reset activity for each user
     const activities = users.map((user: any) => ({
@@ -109,7 +98,6 @@ export async function GET(request: NextRequest) {
     await supabaseServiceRole.from("user_activities").insert(activities)
 
     const resetCount = users.length
-    console.log(`[v0] Successfully reset ${resetCount} users' points at ${new Date().toISOString()}`)
 
     return NextResponse.json({
       success: true,

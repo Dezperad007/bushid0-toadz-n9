@@ -21,13 +21,11 @@ export function useFarcasterContext(sdk: any) {
       const rawContext = sdk.context
 
       if (!rawContext) {
-        console.log("No context available from SDK")
         setContext(null)
         setIsLoading(false)
         return
       }
 
-      console.log("Raw context from SDK:", rawContext)
 
       // Validate and structure the context according to official types
       const structuredContext: FrameContext = {
@@ -51,9 +49,7 @@ export function useFarcasterContext(sdk: any) {
       // Only set context if we have a valid user FID
       if (structuredContext.user.fid > 0) {
         setContext(structuredContext)
-        console.log("Structured context:", structuredContext)
       } else {
-        console.log("No valid user FID found in context")
         setContext(null)
       }
     } catch (error) {

@@ -42,7 +42,6 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Failed to save token" }, { status: 500 })
     }
 
-    console.log(`Notification token saved for FID ${fid} (app_fid ${resolvedAppFid}) via SDK response`)
     return NextResponse.json({ success: true })
   } catch (error) {
     console.error("Save notification token error:", error)

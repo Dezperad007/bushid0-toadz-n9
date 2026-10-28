@@ -53,23 +53,12 @@ export function useFarcasterSdk() {
 
     const isStandalone = !isFarcaster && !isCoinbase
 
-    console.log("Environment detection:", {
-      userAgent,
-      referrer,
-      isInFrame,
-      isFarcaster,
-      isCoinbase,
-      isStandalone,
-      hasEthereum: !!window.ethereum,
-      parentWindow: window.parent !== window,
-    })
 
     return { isFarcaster, isCoinbase, isStandalone }
   }, [])
 
   const initializeSDK = useCallback(async () => {
     try {
-      console.log("Initializing SDK...")
       const { isFarcaster, isCoinbase, isStandalone } = detectEnvironment()
 
       setSDKState((prev) => ({
@@ -187,7 +176,6 @@ export function useFarcasterSdk() {
               isBaseApp,
             })
 
-            console.log(`Mini App SDK ready (${isBaseApp ? "Base App" : "Farcaster"})`)
             return
           }
         } catch (error) {
@@ -198,7 +186,6 @@ export function useFarcasterSdk() {
 
       // For standalone mode, provide mock capabilities
       if (isStandalone) {
-        console.log("Standalone mode detected - providing mock capabilities")
         setSDKState((prev) => ({
           ...prev,
           isReady: true,
@@ -242,7 +229,6 @@ export function useFarcasterSdk() {
       // For Farcaster environment, use the current frame SDK
       if (isFarcaster) {
         try {
-          console.log("Loading Farcaster MiniApp SDK...")
           const sdkModule = await Promise.race([
             import("@farcaster/miniapp-sdk").catch(() => import("@farcaster/frame-sdk")),
             new Promise((_, reject) => setTimeout(() => reject(new Error("SDK import timeout")), 8000)),
@@ -254,7 +240,6 @@ export function useFarcasterSdk() {
             throw new Error("SDK not found in module")
           }
 
-          console.log("SDK imported, calling ready...")
 
           // SDK ready with retry logic
           let readySuccess = false
@@ -269,10 +254,8 @@ export function useFarcasterSdk() {
                 ),
               ])
               readySuccess = true
-              console.log(`SDK ready success on attempt ${attempt}`)
               break
             } catch (error) {
-              console.log(`SDK ready attempt ${attempt} failed:`, error)
               if (attempt < 3) {
                 await new Promise((resolve) => setTimeout(resolve, 2000))
               }
@@ -298,7 +281,6 @@ export function useFarcasterSdk() {
             ]
           }
 
-          console.log("SDK capabilities:", capabilities)
 
           setSDKState({
             sdk,
@@ -313,7 +295,6 @@ export function useFarcasterSdk() {
             isBaseApp: false,
           })
 
-          console.log("Farcaster SDK initialization complete")
         } catch (error) {
           console.error("Farcaster SDK initialization failed:", error)
 
@@ -333,7 +314,6 @@ export function useFarcasterSdk() {
         }
       } else if (isCoinbase) {
         // For Coinbase environment, provide basic capabilities
-        console.log("Coinbase environment detected")
         setSDKState((prev) => ({
           ...prev,
           isReady: true,

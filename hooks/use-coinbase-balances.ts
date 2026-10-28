@@ -32,7 +32,6 @@ export function useCoinbaseBalances() {
       setIsLoading(true)
       setError(null)
 
-      console.log("🔄 Fetching Coinbase balances for:", userAddress)
 
       const response = await fetch("/api/coinbase-balances", {
         method: "POST",
@@ -67,13 +66,6 @@ export function useCoinbaseBalances() {
 
       setData(processedData)
 
-      console.log("✅ Coinbase balances updated:", {
-        eth: processedData.ethBalance,
-        toby: processedData.tobyBalance?.balance || "0",
-        taboshi: processedData.taboshiBalance?.balance || "0",
-        patience: processedData.patienceBalance?.balance || "0",
-        source: processedData.source,
-      })
 
       return processedData
     } catch (err) {

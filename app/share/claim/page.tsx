@@ -5,7 +5,7 @@ import { getTokenVisual, formatTokenAmount, formatUsd } from "@/lib/token-visual
 
 type SearchParams = Promise<{ symbol?: string; amount?: string; usd?: string }>
 
-const BASE_URL = process.env.NEXT_PUBLIC_BASE_URL || "https://toadtracker.vercel.app"
+const BASE_URL = process.env.NEXT_PUBLIC_BASE_URL || "https://bushid0toadtracker.vercel.app"
 
 function parse(params: { symbol?: string; amount?: string; usd?: string }) {
   const visual = getTokenVisual(params.symbol)

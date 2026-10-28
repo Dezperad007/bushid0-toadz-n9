@@ -20,14 +20,13 @@ export function MobileOptimizedWrapper({ children }: Props) {
         const isFarcaster = userAgent.includes("farcaster") || userAgent.includes("warpcast")
         const isCoinbase = userAgent.includes("coinbase") || !!(window as any).ethereum?.isCoinbaseWallet
 
-        console.log("Mobile initialization:", { isMobile, isFarcaster, isCoinbase, userAgent })
 
         // Add mobile-specific viewport meta tag if not present
         if (isMobile && !document.querySelector('meta[name="viewport"]')) {
           const viewport = document.createElement("meta")
           viewport.name = "viewport"
           viewport.content =
-            "width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+            "width=device-width, initial-scale=1, viewport-fit=cover"
           document.head.appendChild(viewport)
         }
 
@@ -38,7 +37,7 @@ export function MobileOptimizedWrapper({ children }: Props) {
           if (viewport) {
             viewport.setAttribute(
               "content",
-              "width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover",
+              "width=device-width, initial-scale=1.0, viewport-fit=cover",
             )
           }
 

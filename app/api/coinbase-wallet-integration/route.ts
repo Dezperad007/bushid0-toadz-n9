@@ -19,7 +19,6 @@ export async function POST(request: NextRequest) {
   try {
     const { userAgent, platform, capabilities } = await request.json()
 
-    console.log("🔗 Analyzing wallet integration capabilities...")
 
     // Detect platform
     const platformInfo = analyzePlatform(userAgent)
@@ -39,7 +38,6 @@ export async function POST(request: NextRequest) {
       timestamp: new Date().toISOString(),
     }
 
-    console.log("✅ Wallet integration analysis complete:", response)
     return NextResponse.json(response)
   } catch (error) {
     console.error("💥 Wallet integration API error:", error)

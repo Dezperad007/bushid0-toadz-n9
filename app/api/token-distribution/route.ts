@@ -88,7 +88,7 @@ interface TokenDistributionResponse {
   tokenAmount: number
   recipientAddress: string
   gasUsed?: string
-  blockNumber?: number
+  blockNumber?: number | null
   tokenSymbol?: string
   tokenName?: string
 }
@@ -115,7 +115,6 @@ export async function POST(request: NextRequest): Promise<NextResponse<TokenDist
     }
 
     const rawBody = await request.text()
-    console.log("[v0] Token distribution raw request body:", rawBody)
 
     let body: TokenDistributionRequest
     try {
@@ -135,14 +134,6 @@ export async function POST(request: NextRequest): Promise<NextResponse<TokenDist
 
     const { recipientAddress, tokenAmount, userFid, claimId, tokenSymbol } = body
 
-    console.log(`[v0] Token distribution request parsed:`, {
-      recipientAddress,
-      tokenAmount,
-      userFid,
-      claimId,
-      tokenSymbol,
-      tokenAmountType: typeof tokenAmount,
-    })
 
     if (typeof tokenAmount !== "number" || isNaN(tokenAmount) || !isFinite(tokenAmount)) {
       console.error("[v0] Invalid token amount:", tokenAmount)
@@ -165,13 +156,10 @@ export async function POST(request: NextRequest): Promise<NextResponse<TokenDist
 
     const selectedToken = TOKENS[selectedTokenKey]
 
-    console.log(`[v0] Selected token: ${selectedToken.symbol} at ${selectedToken.address}`)
 
-    console.log(`[v0] Token distribution request:`, { recipientAddress, tokenAmount, userFid, claimId, tokenSymbol })
 
     // Check wallet blocklist
     if (isWalletBlocked(recipientAddress)) {
-      console.log(`[v0] BLOCKED wallet in token-distribution: ${recipientAddress}`)
       return NextResponse.json(
         {
           success: false,
@@ -236,15 +224,12 @@ export async function POST(request: NextRequest): Promise<NextResponse<TokenDist
     const wallet = new ethers.Wallet(DISTRIBUTION_CONFIG.distributionWalletPrivateKey!)
     const walletAddress = wallet.address
 
-    console.log(`Distribution wallet: ${walletAddress}`)
-    console.log(`Selected token: ${selectedToken.name} (${selectedToken.symbol})`)
 
     // Check ETH balance
     const ethBalanceHex = await rpcCall("eth_getBalance", [walletAddress, "latest"])
     const ethBalance = BigInt(ethBalanceHex)
     const minRequiredETH = ethers.parseEther("0.00005")
 
-    console.log(`ETH balance: ${ethers.formatEther(ethBalance)} ETH`)
 
     if (ethBalance < minRequiredETH) {
       console.error(`Insufficient ETH for gas. Balance: ${ethers.formatEther(ethBalance)}`)
@@ -267,8 +252,6 @@ export async function POST(request: NextRequest): Promise<NextResponse<TokenDist
     const distributionBalance = BigInt(distributionBalanceHex)
     const tokenAmountWei = ethers.parseUnits(tokenAmount.toString(), selectedToken.decimals)
 
-    console.log(`Token balance: ${ethers.formatUnits(distributionBalance, selectedToken.decimals)} ${selectedToken.symbol}`)
-    console.log(`Requested: ${tokenAmount} ${selectedToken.symbol}`)
 
     if (distributionBalance < tokenAmountWei) {
       return NextResponse.json({
@@ -294,7 +277,6 @@ export async function POST(request: NextRequest): Promise<NextResponse<TokenDist
       : transferData
     
     if (BUILDER_CODE) {
-      console.log(`[v0] Appending ERC-8021 attribution with Builder Code: ${BUILDER_CODE}`)
     }
 
     // Build and sign tx
@@ -311,10 +293,8 @@ export async function POST(request: NextRequest): Promise<NextResponse<TokenDist
     })
 
     const signedTx = await wallet.signTransaction(tx)
-    console.log(`Transaction signed, broadcasting...`)
 
     const txHash = await rpcCall("eth_sendRawTransaction", [signedTx])
-    console.log(`Tx sent: ${txHash}`)
 
     // Wait for receipt
     let receipt = null
@@ -328,7 +308,6 @@ export async function POST(request: NextRequest): Promise<NextResponse<TokenDist
 
     const txSuccess = receipt ? receipt.status === "0x1" : true
     if (txSuccess) {
-      console.log(`Distribution successful: ${txHash}`)
       return NextResponse.json({
         success: true,
         transactionHash: txHash,

@@ -69,7 +69,6 @@ export async function POST(request: NextRequest) {
         message: body,
         targetPath: resolvedPath,
       })
-      console.log("[v0] Manual send -- Base Dashboard result:", baseDashboardResult)
     } catch (dashErr) {
       console.error("[v0] Manual send -- Base Dashboard error:", dashErr)
     }

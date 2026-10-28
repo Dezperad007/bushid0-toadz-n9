@@ -31,7 +31,6 @@ export async function POST(req: NextRequest) {
     // If we have a pre-fetched quote with tx data, use it directly
     if (quote?.to && quote?.data) {
       // Simulate the swap against pending block state
-      console.log('[v0] Simulating swap against pending block...')
       const simulation = await simulateSwapTransaction(fbClient, {
         to: quote.to,
         data: quote.data,
@@ -46,7 +45,6 @@ export async function POST(req: NextRequest) {
         )
       }
 
-      console.log('[v0] Simulation passed, calculating optimal gas price...')
 
       // Get optimal gas prices
       const gasPrices = await calculateOptimalGasPrice(fbClient)
@@ -66,7 +64,6 @@ export async function POST(req: NextRequest) {
       )
 
       if (shouldDefer) {
-        console.log(`[v0] L1 fee ratio ${(l1FeeRatio * 100).toFixed(1)}% > 80%, deferring...`)
         return NextResponse.json(
           {
             error: "Ethereum congestion too high",
@@ -131,7 +128,6 @@ export async function POST(req: NextRequest) {
       takerAddress: walletAddress,
     })
 
-    console.log('[v0] Fetching 0x quote for execute...')
     const response = await fetch(`https://base.api.0x.org/swap/v1/quote?${params}`, {
       headers,
     })
@@ -153,7 +149,6 @@ export async function POST(req: NextRequest) {
     })
 
     if (!simulation.success) {
-      console.log(`[v0] Quote simulation failed: ${simulation.error}`)
       return NextResponse.json(
         { error: `Quote would revert: ${simulation.error}` },
         { status: 400 }

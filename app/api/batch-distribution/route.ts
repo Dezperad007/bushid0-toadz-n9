@@ -76,7 +76,6 @@ export async function POST(request: NextRequest): Promise<NextResponse<BatchDist
     const body: BatchDistributionRequest = await request.json()
     const { recipients } = body
 
-    console.log(`[v0] Batch distribution request for ${recipients.length} recipients`)
 
     if (!recipients || recipients.length === 0) {
       return NextResponse.json({
@@ -132,7 +131,6 @@ export async function POST(request: NextRequest): Promise<NextResponse<BatchDist
       const token = TOKENS[tokenSymbol as keyof typeof TOKENS]
       const tokenContract = new ethers.Contract(token.address, ERC20_ABI, distributionWallet)
 
-      console.log(`[v0] Processing ${tokenRecipients.length} transfers for ${tokenSymbol}`)
 
       // Execute transfers sequentially (can be optimized with multicall)
       for (const recipient of tokenRecipients) {
@@ -142,7 +140,6 @@ export async function POST(request: NextRequest): Promise<NextResponse<BatchDist
         const receipt = await tx.wait()
 
         results.push(receipt.hash)
-        console.log(`[v0] Transferred ${recipient.amount} ${tokenSymbol} to ${recipient.address}: ${receipt.hash}`)
       }
     }
 

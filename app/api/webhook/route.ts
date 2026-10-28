@@ -6,7 +6,6 @@ import { NextResponse } from "next/server"
 export async function POST(request: Request) {
   try {
     const body = await request.json()
-    console.log("Webhook event received (fallback):", JSON.stringify(body).slice(0, 200))
 
     return NextResponse.json({ success: true })
   } catch (error) {

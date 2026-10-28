@@ -12,7 +12,7 @@ export function createFlashblocksClient(): PublicClient {
   return createPublicClient({
     chain: base,
     transport: http(PRECONF_RPC),
-  })
+  }) as unknown as PublicClient
 }
 
 /**

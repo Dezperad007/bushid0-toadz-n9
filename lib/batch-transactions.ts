@@ -93,7 +93,8 @@ export interface SendCallsParams {
   version: string
   chainId: string
   from: Address
-  calls: BatchCall[]
+  // EIP-5792 wire format: value is a 0x-prefixed hex string
+  calls: Array<{ to: Address; value: Hex; data: Hex }>
 }
 
 export function prepareSendCallsRequest(from: Address, chainId: number, calls: BatchCall[]): SendCallsParams {

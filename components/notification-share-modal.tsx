@@ -29,7 +29,7 @@ export function NotificationShareModal({ isOpen, onClose, seed }: NotificationSh
 
   const riddle = LORE_RIDDLES[riddleIndex]
   const daily = typeof seed === "number" && DAILY_MESSAGES[seed] ? DAILY_MESSAGES[seed] : pickDailyMessage().message
-  const appUrl = typeof window !== "undefined" ? window.location.origin : "https://toadtracker.vercel.app"
+  const appUrl = typeof window !== "undefined" ? window.location.origin : "https://bushid0toadtracker.vercel.app"
   const shareText = riddleShareText(riddle, appUrl)
 
   const nextRiddle = () => {

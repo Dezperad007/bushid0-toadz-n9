@@ -10,7 +10,6 @@ export async function PATCH(request: NextRequest) {
       return NextResponse.json({ error: "Wallet address or FID required" }, { status: 400 })
     }
 
-    console.log("🎯 Updating user profile with Base App data:", { walletAddress, baseAppProfile })
 
     // Update user profile with Base App data
     const updatedUser = await db.createOrUpdateUserWithBaseProfile({
@@ -20,7 +19,6 @@ export async function PATCH(request: NextRequest) {
     })
 
     if (updatedUser) {
-      console.log("✅ User profile updated with Base App data")
       return NextResponse.json({
         success: true,
         user: updatedUser,

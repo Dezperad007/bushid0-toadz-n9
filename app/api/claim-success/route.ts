@@ -5,7 +5,6 @@ import { ethers } from "ethers"
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json()
-    console.log("Claim success callback:", body)
 
     const { fid, walletAddress, transactionHash, pointsUsed, tokenAmount, tokenSymbol } = body
 
@@ -43,7 +42,6 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "FID or wallet address required" }, { status: 400 })
     }
 
-    console.log(`Deducting ${pointsUsed} points from FID ${userFid} after successful claim`)
 
     const tokensReceived = tokenAmount ? Number.parseFloat(tokenAmount) : 1
 
@@ -79,7 +77,6 @@ export async function POST(request: NextRequest) {
       claimed_at: new Date().toISOString(),
     })
 
-    console.log(`Successfully recorded claim for FID ${userFid}`)
 
     // Get updated user data
     const updatedUser = await pointsDatabase.getUser(userFid)
