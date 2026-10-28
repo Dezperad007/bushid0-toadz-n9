@@ -1,0 +1,548 @@
+"use client"
+
+import { useState, useRef, useEffect } from "react"
+import Image from "next/image"
+import { useChat } from "@ai-sdk/react"
+import { DefaultChatTransport } from "ai"
+import { useAccount } from "wagmi"
+import { Button } from "@/components/ui/button"
+import {
+  X,
+  Send,
+  Square,
+  MessageCircle,
+  ArrowLeftRight,
+  Zap,
+  Maximize2,
+  Minimize2,
+  RotateCcw,
+  TriangleAlert,
+  Wallet,
+  LineChart,
+  Gem,
+  Scroll,
+} from "lucide-react"
+import { ToadAgentTrade } from "./toad-agent-trade"
+import { ToadAgentArmySwap } from "./toad-agent-army-swap"
+import { ToolResult } from "./agent/tool-result"
+import { useFarcasterSDK } from "@/hooks/use-farcaster-sdk"
+import { useWallet } from "@/hooks/use-wallet"
+
+type TabType = "chat" | "trade" | "army"
+
+const AVATAR_SRC = "/images/toad-agent-007-avatar.jpg"
+const BACKDROP_SRC = "/images/toad-agent-007-crystal.jpg"
+const ORBIT_LABEL = "Toad Agent ∅07 • "
+
+const isHexAddress = (value: string | null | undefined): value is string =>
+  !!value && /^0x[a-fA-F0-9]{40}$/.test(value)
+
+/** Grouped starter prompts shown on the empty state; a flat subset lives above the input. */
+const CAPABILITIES: { label: string; icon: typeof Wallet; prompts: string[] }[] = [
+  { label: "Markets", icon: LineChart, prompts: ["What's TOBY worth?", "Ecosystem stats", "Trending on Base", "Is gas high right now?"] },
+  { label: "My wallet", icon: Wallet, prompts: ["Show my wallet", "My portfolio breakdown", "My recent transactions"] },
+  { label: "Trade", icon: ArrowLeftRight, prompts: ["Quote: $50 ETH to TOBY", "Is BRETT safe to trade?", "Swap 0.005 ETH for TOBY"] },
+  { label: "Toadgang", icon: Gem, prompts: ["My NFT vault", "My points & rank", "Show the leaderboard", "Today's lore scroll"] },
+]
+
+const QUICK_ASKS = [
+  "Show my wallet",
+  "What's TOBY worth?",
+  "My NFT vault",
+  "Show the leaderboard",
+  "Is gas high right now?",
+  "Today's lore scroll",
+]
+
+export function ToadAgentChat() {
+  const [isOpen, setIsOpen] = useState(false)
+  const [isExpanded, setIsExpanded] = useState(false)
+  const [activeTab, setActiveTab] = useState<TabType>("chat")
+  const [input, setInput] = useState("")
+  const messagesEndRef = useRef<HTMLDivElement>(null)
+  const inputRef = useRef<HTMLInputElement>(null)
+  const { address: wagmiAddress } = useAccount()
+  const { sdk, isFarcasterEnvironment } = useFarcasterSDK()
+  // Same persisted wallet source the rest of the app uses (localStorage + auto-connect).
+  const appWallet = useWallet(sdk, isFarcasterEnvironment)
+  const [directAddress, setDirectAddress] = useState<string | null>(null)
+  const [paramAddress, setParamAddress] = useState<string | null>(null)
+
+  // The app passes ?wallet= between pages; read it from location so this layout-level
+  // component doesn't need a Suspense boundary for useSearchParams.
+  useEffect(() => {
+    const fromUrl = new URLSearchParams(window.location.search).get("wallet")
+    if (isHexAddress(fromUrl)) setParamAddress(fromUrl)
+  }, [])
+
+  // The app's wallet is authoritative. When the user explicitly disconnected, don't
+  // resurrect an address from wagmi, the provider, or the URL — that would make
+  // "Disconnect" a no-op in the agent.
+  const userAddress = appWallet.userDisconnected
+    ? null
+    : appWallet.address || wagmiAddress || directAddress || paramAddress || null
+  const isConnected = !!userAddress
+
+  useEffect(() => {
+    if (appWallet.userDisconnected) setDirectAddress(null)
+  }, [appWallet.userDisconnected])
+
+  // Last-resort: ask an injected/Farcaster provider directly (no prompt)
+  useEffect(() => {
+    let mounted = true
+
+    const getDirectWalletInfo = async () => {
+      if (wagmiAddress || appWallet.address || appWallet.userDisconnected) return
+
+      try {
+        // In Farcaster environment, use SDK's getEthereumProvider (doesn't prompt in Farcaster)
+        if (isFarcasterEnvironment && sdk?.wallet?.getEthereumProvider) {
+          try {
+            const provider = await sdk.wallet.getEthereumProvider()
+            if (provider?.request) {
+              const accounts = await provider.request({ method: "eth_accounts" })
+              if (accounts?.[0] && mounted) {
+                setDirectAddress(accounts[0])
+                return
+              }
+            }
+          } catch (sdkError) {
+            console.log("[v0] Farcaster SDK wallet access failed:", sdkError)
+          }
+        }
+
+        // For Base App/Coinbase/Web: use window.ethereum only (avoids prompts)
+        if (typeof window !== "undefined" && (window as any).ethereum) {
+          const provider = (window as any).ethereum
+          const accounts = await provider.request({ method: "eth_accounts" })
+          if (accounts?.[0] && mounted) setDirectAddress(accounts[0])
+        }
+      } catch (error) {
+        console.error("[v0] Toad chat failed to get direct wallet info:", error)
+      }
+    }
+
+    // Slight delay to ensure providers are ready
+    const timer = setTimeout(getDirectWalletInfo, 300)
+
+    return () => {
+      mounted = false
+      clearTimeout(timer)
+    }
+  }, [sdk, wagmiAddress, appWallet.address, appWallet.userDisconnected, isFarcasterEnvironment])
+
+  const { messages, sendMessage, status, stop, setMessages, error, regenerate } = useChat({
+    transport: new DefaultChatTransport({
+      api: "/api/toad-agent",
+    }),
+    onError: (err) => {
+      console.error("[v0] Chat onError:", err)
+    },
+  })
+
+  const isLoading = status === "streaming" || status === "submitted"
+
+  // Auto-scroll to bottom when new messages arrive
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" })
+  }, [messages, isLoading])
+
+  // Focus input when chat opens
+  useEffect(() => {
+    if (isOpen && activeTab === "chat") {
+      inputRef.current?.focus()
+    }
+  }, [isOpen, activeTab])
+
+  const ask = (text: string) => {
+    if (!text.trim() || isLoading || !userAddress) return
+    sendMessage({ text }, { body: { walletAddress: userAddress } })
+  }
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!input.trim() || isLoading || !userAddress) return
+    ask(input)
+    setInput("")
+  }
+
+  const clearChat = () => {
+    if (isLoading) stop()
+    setMessages([])
+  }
+
+  // Extract text from message parts
+  const getMessageText = (message: (typeof messages)[0]) => {
+    if (!message.parts || !Array.isArray(message.parts)) return ""
+    return message.parts
+      .filter((p): p is { type: "text"; text: string } => p.type === "text")
+      .map((p) => p.text)
+      .join("")
+  }
+
+  const shortAddress = userAddress ? `${userAddress.slice(0, 6)}…${userAddress.slice(-4)}` : null
+
+  return (
+    <>
+      {/* Floating bubble: agent portrait with the orbiting label */}
+      <div
+        className="fixed left-4 z-50 sm:left-6"
+        style={{ bottom: "max(1rem, env(safe-area-inset-bottom))" }}
+      >
+        {!isOpen && (
+          <div className="pointer-events-none absolute left-1/2 top-1/2 h-28 w-28 -translate-x-1/2 -translate-y-1/2">
+            <div className="relative h-full w-full animate-[spin_20s_linear_infinite_reverse]">
+              {Array.from(ORBIT_LABEL).map((char, i) => (
+                <span
+                  key={i}
+                  className="absolute left-1/2 top-1/2 font-mono text-[11px] font-bold text-[#7fb3ea] [text-shadow:0_0_6px_rgba(0,0,0,0.9)]"
+                  style={{
+                    transform: `rotate(${(i * 360) / ORBIT_LABEL.length}deg) translateY(-52px)`,
+                    transformOrigin: "0 0",
+                  }}
+                >
+                  {char}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <button
+          onClick={() => setIsOpen(!isOpen)}
+          className={`group relative flex h-14 w-14 items-center justify-center overflow-hidden rounded-full transition-all duration-300 ${
+            isOpen
+              ? "bg-zinc-800 shadow-xl hover:bg-zinc-700"
+              : "ring-2 ring-[#4d8fd6]/80 shadow-[0_0_28px_rgba(77,143,214,0.5)] hover:scale-110 hover:shadow-[0_0_40px_rgba(77,143,214,0.7)]"
+          }`}
+          aria-label={isOpen ? "Close chat" : "Open toad agent chat"}
+        >
+          {isOpen ? (
+            <X className="h-5 w-5 text-white" />
+          ) : (
+            <>
+              <Image
+                src={AVATAR_SRC}
+                alt="Toad Agent 007"
+                fill
+                sizes="56px"
+                priority
+                className="object-cover transition-transform duration-500 group-hover:scale-110"
+              />
+              <span className="pointer-events-none absolute inset-0 rounded-full bg-gradient-to-b from-transparent via-transparent to-[#0d3a6a]/50" />
+            </>
+          )}
+        </button>
+
+        {!isOpen && (
+          <span className="pointer-events-none absolute inset-0 -z-10 rounded-full bg-[#4d8fd6]/40 animate-ping [animation-duration:2.4s]" />
+        )}
+      </div>
+
+      {/* Chat Panel */}
+      <div
+        className={`fixed left-3 right-3 z-50 transition-all duration-300 sm:left-6 sm:right-auto ${
+          isExpanded ? "sm:w-[min(760px,calc(100vw-48px))]" : "sm:w-[370px]"
+        } ${isOpen ? "pointer-events-auto translate-y-0 opacity-100" : "pointer-events-none translate-y-4 opacity-0"}`}
+        style={{ bottom: "calc(max(1rem, env(safe-area-inset-bottom)) + 4.5rem)" }}
+      >
+        <div
+          className={`flex flex-col overflow-hidden rounded-2xl border border-cyan-500/25 bg-zinc-950 shadow-[0_24px_80px_rgba(0,0,0,0.6),0_0_0_1px_rgba(34,211,238,0.08)] transition-all duration-300 ${
+            isExpanded
+              ? "h-[calc(100dvh-7rem)] sm:h-[min(820px,calc(100dvh-140px))]"
+              : "h-[calc(100dvh-8rem)] max-h-[600px] sm:h-[540px] sm:max-h-[72vh]"
+          }`}
+        >
+          {/* Header */}
+          <div className="border-b border-cyan-500/15 bg-gradient-to-r from-cyan-950/60 via-zinc-950 to-zinc-950 px-4 py-3">
+            <div className="flex items-center gap-3">
+              <div className="relative h-10 w-10 shrink-0">
+                <div className="relative h-10 w-10 overflow-hidden rounded-full ring-1 ring-cyan-400/50">
+                  <Image src={AVATAR_SRC} alt="" fill sizes="40px" className="object-cover" />
+                </div>
+                <span
+                  className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-zinc-950 ${
+                    isLoading ? "bg-amber-400 animate-pulse" : "bg-cyan-400"
+                  }`}
+                />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h3 className="truncate text-sm font-semibold text-white">toad agent∅07</h3>
+                <div className="flex items-center gap-2 whitespace-nowrap font-mono text-[10px] uppercase tracking-[0.16em] text-cyan-400/80">
+                  <span className="truncate">{isLoading ? "Consulting" : "Core active"}</span>
+                  {shortAddress && (
+                    <>
+                      <span className="text-cyan-700">|</span>
+                      <span className="normal-case tracking-normal text-zinc-500">{shortAddress}</span>
+                    </>
+                  )}
+                </div>
+              </div>
+              {messages.length > 0 && activeTab === "chat" && (
+                <button
+                  onClick={clearChat}
+                  aria-label="Clear the conversation"
+                  title="New conversation"
+                  className="p-1 text-zinc-500 transition-colors hover:text-cyan-300"
+                >
+                  <RotateCcw className="h-4 w-4" />
+                </button>
+              )}
+              <button
+                onClick={() => setIsExpanded((v) => !v)}
+                aria-label={isExpanded ? "Shrink the pond" : "Expand the pond"}
+                title={isExpanded ? "Shrink" : "Expand"}
+                className="hidden p-1 text-zinc-500 transition-colors hover:text-cyan-300 sm:block"
+              >
+                {isExpanded ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+              </button>
+              <button
+                onClick={() => setIsOpen(false)}
+                aria-label="Close the toad agent"
+                className="p-1 text-zinc-500 transition-colors hover:text-white"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {/* Tabs */}
+            {isConnected && (
+              <div className="mt-3 flex gap-1 rounded-lg bg-zinc-900/80 p-1 ring-1 ring-zinc-800">
+                {(
+                  [
+                    { id: "chat", label: "Chat", Icon: MessageCircle },
+                    { id: "trade", label: "Trade", Icon: ArrowLeftRight },
+                    { id: "army", label: "Army", Icon: Zap },
+                  ] as const
+                ).map(({ id, label, Icon }) => (
+                  <button
+                    key={id}
+                    onClick={() => setActiveTab(id)}
+                    className={`flex flex-1 items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                      activeTab === id
+                        ? "bg-cyan-500 text-zinc-950 shadow-[0_0_14px_rgba(34,211,238,0.35)]"
+                        : "text-zinc-400 hover:bg-zinc-800 hover:text-white"
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5" />
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Content Area */}
+          {!isConnected ? (
+            <div className="relative flex h-full items-center justify-center px-6">
+              <Backdrop />
+              <div className="relative flex flex-col items-center gap-3 py-8 text-center">
+                <div className="relative h-20 w-20 overflow-hidden rounded-full ring-2 ring-cyan-400/50 shadow-[0_0_30px_rgba(34,211,238,0.35)]">
+                  <Image src={AVATAR_SRC} alt="" fill sizes="80px" className="object-cover" />
+                </div>
+                <p className="text-sm text-zinc-200">*ribbit* Enter the swamp to begin</p>
+                <p className="text-xs text-zinc-400">Tap Reveal on the home page and this toad will find your pond.</p>
+              </div>
+            </div>
+          ) : activeTab === "trade" ? (
+            <ToadAgentTrade walletAddress={userAddress || null} />
+          ) : activeTab === "army" ? (
+            <ToadAgentArmySwap walletAddress={userAddress || null} />
+          ) : (
+            <>
+              {/* Chat Messages */}
+              <div className="relative flex-1 overflow-hidden">
+                <Backdrop />
+                <div className="scrollbar-thin scrollbar-thumb-zinc-700 scrollbar-track-transparent relative flex h-full flex-col gap-4 overflow-y-auto p-4">
+                  {messages.length === 0 && (
+                    <div className="flex flex-col items-center gap-4 py-4 text-center">
+                      <div className="relative h-20 w-20 overflow-hidden rounded-full ring-2 ring-cyan-400/50 shadow-[0_0_30px_rgba(34,211,238,0.35)]">
+                        <Image src={AVATAR_SRC} alt="" fill sizes="80px" className="object-cover" />
+                      </div>
+                      <div>
+                        <p className="text-sm text-zinc-100">*ribbit* Greetings, pond dweller...</p>
+                        <p className="mt-1 text-xs text-zinc-400 text-pretty">
+                          Markets, your wallet, live swaps, your NFT vault, the leaderboard and the ancient lore — ask away.
+                        </p>
+                      </div>
+                      <div className={`grid w-full gap-2 ${isExpanded ? "grid-cols-2" : "grid-cols-1"}`}>
+                        {CAPABILITIES.map(({ label, icon: Icon, prompts }) => (
+                          <div
+                            key={label}
+                            className="rounded-xl border border-cyan-500/15 bg-zinc-950/70 p-3 text-left backdrop-blur-sm"
+                          >
+                            <div className="mb-2 flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.18em] text-cyan-400/90">
+                              <Icon className="h-3 w-3" />
+                              {label}
+                            </div>
+                            <div className="flex flex-wrap gap-1.5">
+                              {prompts.map((prompt) => (
+                                <button
+                                  key={prompt}
+                                  type="button"
+                                  onClick={() => ask(prompt)}
+                                  disabled={isLoading}
+                                  className="rounded-full border border-zinc-700/80 bg-zinc-900/80 px-2.5 py-1 text-[11px] text-zinc-300 transition-colors hover:border-cyan-400/60 hover:text-cyan-300 disabled:cursor-not-allowed disabled:opacity-50"
+                                >
+                                  {prompt}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {messages.map((message) => {
+                    const text = getMessageText(message)
+                    // Tool parts render as rich cards (quotes, swap confirm, etc).
+                    const toolParts = (message.parts ?? []).filter(
+                      (p: any) => typeof p?.type === "string" && p.type.startsWith("tool-"),
+                    )
+
+                    if (message.role === "user") {
+                      return (
+                        <div key={message.id} className="flex justify-end">
+                          <div className="max-w-[85%] rounded-2xl rounded-br-md bg-cyan-500 px-4 py-2.5 text-zinc-950 shadow-[0_4px_20px_rgba(34,211,238,0.25)]">
+                            <p className="whitespace-pre-wrap text-sm leading-relaxed">{text}</p>
+                          </div>
+                        </div>
+                      )
+                    }
+
+                    return (
+                      <div key={message.id} className={`flex gap-2 ${isExpanded ? "max-w-[85%]" : "w-full"}`}>
+                        <div className="relative mt-1 h-6 w-6 shrink-0 overflow-hidden rounded-full ring-1 ring-cyan-400/40">
+                          <Image src={AVATAR_SRC} alt="" fill sizes="24px" className="object-cover" />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          {text && (
+                            <div className="mb-1 inline-block max-w-full rounded-2xl rounded-tl-md border border-cyan-500/15 bg-zinc-900/90 px-4 py-2.5 text-zinc-100 backdrop-blur-sm">
+                              <p className="whitespace-pre-wrap text-sm leading-relaxed">{text}</p>
+                            </div>
+                          )}
+                          {toolParts.map((p: any, i: number) => (
+                            <ToolResult key={`${message.id}-${i}`} part={p} />
+                          ))}
+                        </div>
+                      </div>
+                    )
+                  })}
+
+                  {isLoading && messages.length > 0 && messages[messages.length - 1].role === "user" && (
+                    <div className="flex gap-2">
+                      <div className="relative mt-1 h-6 w-6 shrink-0 overflow-hidden rounded-full ring-1 ring-cyan-400/40">
+                        <Image src={AVATAR_SRC} alt="" fill sizes="24px" className="object-cover" />
+                      </div>
+                      <div className="rounded-2xl rounded-tl-md border border-cyan-500/15 bg-zinc-900/90 px-4 py-3 backdrop-blur-sm">
+                        <div className="flex gap-1.5">
+                          <span className="h-2 w-2 animate-bounce rounded-full bg-cyan-400" style={{ animationDelay: "0ms" }} />
+                          <span className="h-2 w-2 animate-bounce rounded-full bg-cyan-400" style={{ animationDelay: "150ms" }} />
+                          <span className="h-2 w-2 animate-bounce rounded-full bg-cyan-400" style={{ animationDelay: "300ms" }} />
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {error && !isLoading && (
+                    <div className="flex items-start gap-2 rounded-xl border border-amber-500/25 bg-amber-950/30 px-3 py-2 backdrop-blur-sm">
+                      <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
+                      <div className="flex-1 text-[11px] leading-relaxed text-amber-200/90">
+                        The mist swallowed that reply.{" "}
+                        <button
+                          type="button"
+                          onClick={() => regenerate()}
+                          className="font-semibold text-amber-300 underline-offset-2 hover:underline"
+                        >
+                          Ask the toad again
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  <div ref={messagesEndRef} />
+                </div>
+              </div>
+
+              {/* Quick asks + input */}
+              <div className="border-t border-cyan-500/15 bg-zinc-950">
+                {messages.length > 0 && (
+                  <div className="scrollbar-none flex gap-1.5 overflow-x-auto px-3 pt-2.5">
+                    {QUICK_ASKS.map((prompt) => (
+                      <button
+                        key={prompt}
+                        type="button"
+                        onClick={() => ask(prompt)}
+                        disabled={isLoading}
+                        className="shrink-0 rounded-full border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-[11px] text-zinc-400 transition-colors hover:border-cyan-400/50 hover:text-cyan-300 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {prompt}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <form onSubmit={handleSubmit} className="p-3">
+                  <div className="flex gap-2">
+                    <input
+                      ref={inputRef}
+                      type="text"
+                      value={input}
+                      onChange={(e) => setInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && (e.nativeEvent.isComposing || e.keyCode === 229)) e.preventDefault()
+                      }}
+                      placeholder="Ask the toad oracle..."
+                      disabled={isLoading}
+                      className="flex-1 rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-2.5 text-sm text-white placeholder-zinc-500 transition-all focus:border-cyan-400/50 focus:outline-none focus:ring-1 focus:ring-cyan-400/25 disabled:opacity-50"
+                    />
+                    {isLoading ? (
+                      <Button
+                        type="button"
+                        onClick={() => stop()}
+                        aria-label="Stop the toad"
+                        className="rounded-xl bg-zinc-800 px-4 text-zinc-100 transition-all hover:bg-zinc-700"
+                      >
+                        <Square className="h-4 w-4 fill-current" />
+                      </Button>
+                    ) : (
+                      <Button
+                        type="submit"
+                        disabled={!input.trim()}
+                        aria-label="Send"
+                        className="rounded-xl bg-cyan-500 px-4 text-zinc-950 shadow-[0_0_16px_rgba(34,211,238,0.3)] transition-all hover:bg-cyan-400 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        <Send className="h-4 w-4" />
+                      </Button>
+                    )}
+                  </div>
+                  <p className="mt-2 flex items-center justify-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.14em] text-zinc-600">
+                    <Scroll className="h-3 w-3" />
+                    Not financial advice. Always DYOR.
+                  </p>
+                </form>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    </>
+  )
+}
+
+/** Crystal-toad backdrop behind the chat area, darkened so messages stay legible. */
+function Backdrop() {
+  return (
+    <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
+      <Image
+        src={BACKDROP_SRC}
+        alt=""
+        fill
+        sizes="(max-width: 768px) 100vw, 760px"
+        className="object-cover object-center opacity-50"
+      />
+      <div className="absolute inset-0 bg-gradient-to-b from-zinc-950/85 via-zinc-950/70 to-zinc-950/95" />
+      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(34,211,238,0.10),transparent_65%)]" />
+    </div>
+  )
+}

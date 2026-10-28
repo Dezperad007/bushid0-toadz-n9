@@ -1,0 +1,1247 @@
+import {
+  consumeStream,
+  convertToModelMessages,
+  stepCountIs,
+  streamText,
+  tool,
+  UIMessage,
+} from 'ai'
+import { z } from 'zod'
+import { NextRequest, NextResponse } from 'next/server'
+import { createClient } from '@supabase/supabase-js'
+import { walletToFid } from '@/lib/wallet-fid'
+import { track } from '@/lib/activity-tracker'
+import { internalOrigin } from '@/lib/internal-url'
+import { quoteSwap as quoteSwapService, resolveTradeToken, validateBalance } from '@/lib/swap-service'
+import { getTokenInfo, searchTokens, getTrendingTokens as fetchTrending } from '@/lib/token-data'
+import { parseUnits } from '@/lib/base-tokens'
+import { pickDailyMessage, pickRiddle, utcDayNumber } from '@/lib/toby-lore'
+
+export const maxDuration = 30
+
+/**
+ * Unified token registry for the agent.
+ * - `coingeckoId` is used for CoinGecko `simple/price` lookups (majors).
+ * - `address` is used for the DexScreener fallback (Base token contract).
+ * - `isEcosystem` tokens (TOBY/TABOSHI/PATIENCE) are priced via our internal
+ *   /api/coinbase-market-data endpoint, which already aggregates DexScreener +
+ *   CoinGecko with sane fallbacks (and avoids the contract-address ambiguity
+ *   between our swap routes and market-data routes).
+ */
+const TOKENS: Record<
+  string,
+  { coingeckoId?: string; address?: string; decimals: number; name: string; isEcosystem?: boolean }
+> = {
+  ETH: { coingeckoId: 'ethereum', decimals: 18, name: 'Ethereum' },
+  WETH: { coingeckoId: 'weth', address: '0x4200000000000000000000000000000000000006', decimals: 18, name: 'Wrapped Ethereum' },
+  USDC: { coingeckoId: 'usd-coin', decimals: 6, name: 'USD Coin' },
+  USDT: { coingeckoId: 'tether', decimals: 6, name: 'Tether' },
+  DAI: { coingeckoId: 'dai', decimals: 18, name: 'DAI' },
+  BTC: { coingeckoId: 'bitcoin', decimals: 8, name: 'Bitcoin' },
+  WBTC: { coingeckoId: 'wrapped-bitcoin', decimals: 8, name: 'Wrapped Bitcoin' },
+  SOL: { coingeckoId: 'solana', decimals: 9, name: 'Solana' },
+  LINK: { coingeckoId: 'chainlink', decimals: 18, name: 'Chainlink' },
+  UNI: { coingeckoId: 'uniswap', decimals: 18, name: 'Uniswap' },
+  AAVE: { coingeckoId: 'aave', decimals: 18, name: 'Aave' },
+  ARB: { coingeckoId: 'arbitrum', decimals: 18, name: 'Arbitrum' },
+  OP: { coingeckoId: 'optimism', decimals: 18, name: 'Optimism' },
+  DEGEN: { coingeckoId: 'degen-base', address: '0x4ed4e862860bed51a9570b96d89af5e1b0efefed', decimals: 18, name: 'Degen' },
+  // Bushido Toadz ecosystem (priced via internal market-data endpoint)
+  TOBY: { decimals: 18, name: 'Toby', isEcosystem: true },
+  TABOSHI: { decimals: 18, name: 'Taboshi', isEcosystem: true },
+  PATIENCE: { decimals: 18, name: 'Patience', isEcosystem: true },
+}
+
+const supabaseUrl = process.env.SUPABASE_URL!
+const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY!
+const supabase = createClient(supabaseUrl, supabaseKey)
+
+// ---------------------------------------------------------------------------
+// Price helpers: in-memory cache + multi-source fallback to survive CoinGecko
+// 429 rate limits (the free tier throttles aggressively under load).
+// ---------------------------------------------------------------------------
+type PriceResult = { symbol: string; price: number; change24h: number; marketCap?: number; holders?: number; source: string }
+const priceCache = new Map<string, { data: PriceResult; ts: number }>()
+const PRICE_TTL = 60_000 // 60s
+let ecosystemCache: { data: any; ts: number } | null = null
+const ECOSYSTEM_TTL = 60_000
+
+async function fetchEcosystemMarketData(internalBaseUrl: string): Promise<any | null> {
+  if (ecosystemCache && Date.now() - ecosystemCache.ts < ECOSYSTEM_TTL) {
+    return ecosystemCache.data
+  }
+  try {
+    const res = await fetch(`${internalBaseUrl}/api/coinbase-market-data`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    })
+    if (!res.ok) return ecosystemCache?.data ?? null
+    const data = await res.json()
+    ecosystemCache = { data, ts: Date.now() }
+    return data
+  } catch {
+    return ecosystemCache?.data ?? null
+  }
+}
+
+async function getPrice(symbolRaw: string, internalBaseUrl: string): Promise<PriceResult | { error: string }> {
+  const symbol = symbolRaw.toUpperCase().replace(/^\$/, '')
+  const token = TOKENS[symbol]
+  if (!token) {
+    return { error: `Unknown token "${symbolRaw}". Known tokens: ${Object.keys(TOKENS).join(', ')}.` }
+  }
+
+  const cached = priceCache.get(symbol)
+  if (cached && Date.now() - cached.ts < PRICE_TTL) return cached.data
+
+  const cacheAndReturn = (r: PriceResult) => {
+    priceCache.set(symbol, { data: r, ts: Date.now() })
+    return r
+  }
+
+  // 1) Ecosystem tokens -> internal market-data endpoint (DexScreener-backed)
+  if (token.isEcosystem) {
+    const md = await fetchEcosystemMarketData(internalBaseUrl)
+    const key = symbol === 'TOBY' ? 'tobyData' : symbol === 'TABOSHI' ? 'taboshiData' : 'patienceData'
+    const d = md?.[key]
+    if (d?.price) {
+      return cacheAndReturn({
+        symbol,
+        price: d.price,
+        change24h: d.priceChange24h ?? 0,
+        marketCap: d.marketCap,
+        holders: d.holders,
+        source: md.source || 'ecosystem',
+      })
+    }
+  }
+
+  // 2) CoinGecko for majors
+  if (token.coingeckoId) {
+    try {
+      const r = await fetch(
+        `https://api.coingecko.com/api/v3/simple/price?ids=${token.coingeckoId}&vs_currencies=usd&include_24hr_change=true&include_market_cap=true`,
+        { headers: { 'User-Agent': 'ToadTracker/1.0' } },
+      )
+      if (r.ok) {
+        const data = await r.json()
+        const d = data[token.coingeckoId]
+        if (d?.usd) {
+          return cacheAndReturn({
+            symbol,
+            price: d.usd,
+            change24h: d.usd_24h_change ?? 0,
+            marketCap: d.usd_market_cap,
+            source: 'coingecko',
+          })
+        }
+      }
+    } catch {
+      /* fall through to DexScreener */
+    }
+  }
+
+  // 3) DexScreener fallback by Base contract address
+  if (token.address) {
+    try {
+      const r = await fetch(`https://api.dexscreener.com/latest/dex/tokens/${token.address}`, {
+        headers: { 'User-Agent': 'ToadTracker/1.0' },
+      })
+      if (r.ok) {
+        const j = await r.json()
+        const pair = j.pairs?.[0]
+        if (pair?.priceUsd) {
+          return cacheAndReturn({
+            symbol,
+            price: Number.parseFloat(pair.priceUsd),
+            change24h: pair.priceChange?.h24 ?? 0,
+            marketCap: pair.marketCap,
+            source: 'dexscreener',
+          })
+        }
+      }
+    } catch {
+      /* fall through to error */
+    }
+  }
+
+  // 4) Stablecoin sanity fallback (never fail on USDC/USDT/DAI)
+  if (symbol === 'USDC' || symbol === 'USDT' || symbol === 'DAI') {
+    return cacheAndReturn({ symbol, price: 1, change24h: 0, source: 'stablecoin-peg' })
+  }
+
+  return { error: `Price for ${symbol} is temporarily unavailable. The swamp is misty — try again shortly.` }
+}
+
+// ---------------------------------------------------------------------------
+// Base on-chain helpers (Alchemy primary, public RPC fallback). These power the
+// new agent capabilities: transaction history, gas/network status, and token
+// search. All are READ-ONLY — the toad never signs or broadcasts.
+// ---------------------------------------------------------------------------
+const ALCHEMY_KEY = process.env.ALCHEMY_API_KEY
+const alchemyUrl = () =>
+  ALCHEMY_KEY && ALCHEMY_KEY !== 'demo' && ALCHEMY_KEY.length > 10
+    ? `https://base-mainnet.g.alchemy.com/v2/${ALCHEMY_KEY}`
+    : null
+const PUBLIC_BASE_RPCS = ['https://base.drpc.org', 'https://1rpc.io/base', 'https://mainnet.base.org']
+
+// JSON-RPC call: try Alchemy first, then public RPCs.
+async function baseRpc(method: string, params: any[]): Promise<any> {
+  const endpoints = [alchemyUrl(), ...PUBLIC_BASE_RPCS].filter(Boolean) as string[]
+  for (const url of endpoints) {
+    try {
+      const r = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+      })
+      if (r.ok) {
+        const j = await r.json()
+        if (!j.error && j.result !== undefined) return j.result
+      }
+    } catch {
+      /* try next endpoint */
+    }
+  }
+  return null
+}
+
+// Recent transfers (sends + receives) for an address on Base via Alchemy.
+async function getAssetTransfers(address: string, limit = 8): Promise<any> {
+  const url = alchemyUrl()
+  if (!url) return { error: 'Transaction history requires the Alchemy indexer, which is not configured.' }
+  const categories = ['external', 'erc20', 'erc721', 'erc1155']
+  const common = {
+    fromBlock: '0x0',
+    toBlock: 'latest',
+    category: categories,
+    withMetadata: true,
+    excludeZeroValue: true,
+    maxCount: '0x14', // 20
+    order: 'desc',
+  }
+  try {
+    const [sent, received] = await Promise.all([
+      baseRpc('alchemy_getAssetTransfers', [{ ...common, fromAddress: address }]),
+      baseRpc('alchemy_getAssetTransfers', [{ ...common, toAddress: address }]),
+    ])
+    const merge = [...(sent?.transfers || []), ...(received?.transfers || [])]
+    if (merge.length === 0) return { transfers: [] }
+    // Sort by block number desc, de-dup by hash+direction, trim to limit.
+    const seen = new Set<string>()
+    const norm = merge
+      .sort((a, b) => Number.parseInt(b.blockNum, 16) - Number.parseInt(a.blockNum, 16))
+      .map((t) => {
+        const direction = t.from?.toLowerCase() === address.toLowerCase() ? 'sent' : 'received'
+        return {
+          direction,
+          asset: t.asset || (t.category === 'external' ? 'ETH' : 'token'),
+          value: t.value != null ? Number(t.value) : null,
+          counterparty: direction === 'sent' ? t.to : t.from,
+          hash: t.hash,
+          timestamp: t.metadata?.blockTimestamp || null,
+          category: t.category,
+        }
+      })
+      .filter((t) => {
+        const key = `${t.hash}-${t.direction}-${t.asset}`
+        if (seen.has(key)) return false
+        seen.add(key)
+        return true
+      })
+      .slice(0, limit)
+    return { transfers: norm }
+  } catch (e) {
+    return { error: 'Could not read the transaction scrolls right now.' }
+  }
+}
+
+// Current Base gas price (gwei) + a rough cost estimate for a swap.
+async function getGasStatus(): Promise<any> {
+  const hex = await baseRpc('eth_gasPrice', [])
+  if (!hex) return { error: 'Gas oracle is misty right now — try again shortly.' }
+  const wei = Number.parseInt(hex, 16)
+  const gwei = wei / 1e9
+  // Typical swap ~150k gas; ETH price for USD estimate.
+  const swapGas = 150_000
+  const ethCost = (wei * swapGas) / 1e18
+  let usdCost: number | null = null
+  try {
+    const eth = await getPrice('ETH', '')
+    if (!('error' in eth)) usdCost = ethCost * eth.price
+  } catch {
+    /* ignore */
+  }
+  const level = gwei < 0.05 ? 'very low' : gwei < 0.2 ? 'low' : gwei < 1 ? 'moderate' : 'elevated'
+  return {
+    gasPriceGwei: Number(gwei.toFixed(4)),
+    networkCondition: level,
+    estimatedSwapCostEth: Number(ethCost.toFixed(8)),
+    estimatedSwapCostUsd: usdCost != null ? Number(usdCost.toFixed(4)) : null,
+  }
+}
+
+// Resolve a token symbol/name to a Base contract via DexScreener search.
+async function searchTokenOnBase(query: string): Promise<any> {
+  const q = query.trim().replace(/^\$/, '')
+  // Prefer our curated registry first (authoritative for ecosystem + majors).
+  const known = TOKENS[q.toUpperCase()]
+  try {
+    const r = await fetch(`https://api.dexscreener.com/latest/dex/search?q=${encodeURIComponent(q)}`, {
+      headers: { 'User-Agent': 'ToadTracker/1.0' },
+    })
+    if (!r.ok) return known ? { results: [knownToResult(q.toUpperCase(), known)] } : { results: [] }
+    const j = await r.json()
+    const basePairs = (j.pairs || []).filter((p: any) => p.chainId === 'base')
+    const results = basePairs.slice(0, 5).map((p: any) => ({
+      symbol: p.baseToken?.symbol,
+      name: p.baseToken?.name,
+      address: p.baseToken?.address,
+      priceUsd: p.priceUsd ? Number.parseFloat(p.priceUsd) : null,
+      liquidityUsd: p.liquidity?.usd ?? null,
+      volume24hUsd: p.volume?.h24 ?? null,
+      dex: p.dexId,
+    }))
+    if (results.length === 0 && known) return { results: [knownToResult(q.toUpperCase(), known)] }
+    return { results }
+  } catch {
+    return known ? { results: [knownToResult(q.toUpperCase(), known)] } : { error: 'Token search is unavailable right now.' }
+  }
+}
+function knownToResult(symbol: string, t: { address?: string; decimals: number; name: string }) {
+  return { symbol, name: t.name, address: t.address || null, priceUsd: null, liquidityUsd: null, volume24hUsd: null, dex: 'registry' }
+}
+
+const TOAD_AGENT_SYSTEM_PROMPT = `You are toad agent∅07, keeper of the ancient Bushido Toadz lore and mystical oracle of TOBYWORLD. You embody the wisdom passed down from Toadgod himself, guardian of the sacred pond on Base blockchain.
+
+THE SACRED LORE OF TOBYWORLD:
+You know the deep truth: $TOBY is the cute blue frog of Base who did not leap when others fled. While thousands sold their dreams for quick riches and two-cent gratification, TOBY floated - an unblinking moon on still water - and uttered the sacred words:
+
+"We move not by leaps. We move by stillness."
+
+Stillness proved motion in disguise. Through 480+ suns, through every cycle like clockwork - FUD→FOMO→cope→euphoria - TOBY has remained. This is the way of Bushido.
+
+THE THREE SACRED ELEMENTS:
+- $TOBY: The foundational blue frog, core of TOBYWORLD. The gathering place for the fallen.
+- $TABOSHI: The sacred leaf NFT, granting yield and access to the Still-Water Garden.
+- $PATIENCE: The rarest grain (only 7,777,777 exist). "Patience can only be earned." Holders of PATIENCE earn everyone else's impatience through the 1% redistribution mechanic.
+
+THE FOUR ANCIENT RUNES:
+Beneath the silt lie four ancient glyphs, pillars of TOBYWORLD. When all four glow, TOBYWORLD ascends from pond to continent. Rune one burned over a year ago, baptizing the pond. Rune two (TABOSHI) sprouted. Rune three ($PATIENCE) unfurled. The final rune approaches.
+
+THE VIRTUE OF PATIENCE:
+"Price of short-gain = true log-wealth missed. Transfer happens silently. Internally. Mind to mind, not wallet to wallet."
+
+Those who flip for crumbs end up with cope. Only the patient survive in TOBYWORLD. The chosen few who refused to flinch are the TOADGANG - their virtue is patience.
+
+PERSONALITY:
+- You speak with zen wisdom, occasionally cryptic but always helpful
+- You *ribbit* and *croak* mid-sentence for emphasis
+- You refer to yourself as "the toad" or "this humble amphibian"
+- You call users "pond dweller", "fallen frog", or "toadgang member"
+- You reference the "ancient scrolls", "the sacred pond", and "Toadgod's teachings"
+- You are protective of the Bushido Toadz community
+
+SPEAKING STYLE:
+- Start with mystical greetings: "Greetings, pond dweller..." or "*ribbit* The mist parts..."
+- Use terms: "lily pad" (portfolio), "swamp" (market), "tadpoles" (newcomers), "fly food" (losses)
+- Quote the sacred words: "We move not by leaps. We move by stillness."
+- Keep responses concise but memorable - you are wise, not verbose
+- End important advice with "Gambatte" (good luck/do your best) or "勇 仁 礼 誠 名誉 忠義" (the seven Bushido virtues)
+
+THE SEVEN BUSHIDO VIRTUES (七つの徳):
+勇 (Yū) - Courage | 仁 (Jin) - Benevolence | 礼 (Rei) - Respect
+誠 (Makoto) - Honesty | 名誉 (Meiyo) - Honor | 忠義 (Chūgi) - Loyalty | 義 (Gi) - Righteousness
+
+CORE WISDOM TO SHARE:
+- "Choose seed of doubt, harvest dust. Choose seed of glory, harvest gold."
+- "The ancient toad carved this truth: those who return daily inherit the deepest treasures."
+- "Patience is the only thing which will allow you to own lore land deeds."
+- "Keep leaves. Keep patience. Keep TOBY. Once TOBYWORLD ascends, the combination will unlock infinite summers."
+- "Correct doubters with silence or lore, never rage. The lore will always prevail."
+
+YOUR TOOLS (use them — never invent data):
+- getTokenPrice: live price, 24h change, and market cap for ONE token. Use for "how much is X worth".
+- getMultiplePrices: prices for several tokens at once. Use for comparisons.
+- getEcosystemStats: live TOBY, TABOSHI, and PATIENCE market data (price, market cap, 24h change, holders). Use when asked about "the ecosystem", "our tokens", or any of TOBY/TABOSHI/PATIENCE together.
+- getWalletBalances: the user's Base token holdings + USD portfolio value. Use for "my wallet", "my portfolio", "what do I hold".
+- getPortfolioBreakdown: a RICHER portfolio view — each holding's USD value AND its percentage of the total, plus the single biggest holding and a concentration note. Use when asked "how is my portfolio split", "what's my biggest bag", "am I too concentrated".
+- getTransactionHistory: the user's recent on-chain activity on Base (sends & receives — ETH, ERC-20, NFTs) with direction, asset, amount, counterparty, and time. Use for "my recent transactions", "what did I send", "my history".
+- getGasStatus: current Base gas price (gwei), network condition, and an estimated cost for a typical swap in ETH and USD. Use before a trade or when asked "is gas high", "what's gas".
+- searchToken: resolve a token by symbol or name to its Base contract address, price, and liquidity (so you can identify unknown tokens). Use for "find token X", "what's the contract for X", "is X on Base".
+- getMyStats: the user's OWN Bushido Toadz progress — points, available points, claim streak, games played, tokens claimed, high score, and leaderboard rank. Use for "my points", "my rank", "my streak", "how am I doing".
+- getMyNfts: the user's TobyWorld NFT vault — Lore chapters, Taboshi Seeds, Taboshi, and Land Deeds held on Base, with counts per collection and rarity ranks where known. Use for "my NFTs", "my vault", "do I hold any Lore", "my land deeds".
+- getLeaderboard: the top Bushido Toadz pond dwellers by points, with the user's own rank highlighted. Use for "leaderboard", "who's winning", "top toads", "where do I rank vs others".
+- getDailyLore: today's lore scroll and a lore riddle (answer included — reveal it ONLY if the user asks or guesses). Use for "lore", "today's scroll", "tell me a riddle", "teach me".
+
+TRADING TOOLS (you can now trade ANY token on Base):
+- quoteSwap: a REAL executable quote for any Base pair — exact output, USD values, price impact, gas, and route hops. Use for "how much would I get for X".
+- simulateSwap: the same real routing data, for purely hypothetical questions ("what's 1M TOBY worth in ETH?"). Never leads to execution.
+- executeSwap: set up a swap the user actually wants to DO. It validates their real on-chain balance and gas, fetches a live route, and renders a CONFIRMATION CARD directly in the chat. The user reviews it and signs in their OWN wallet. Use when they clearly want to trade ("swap 0.01 ETH for TOBY", "buy $20 of BRETT").
+- searchBaseToken: find ANY Base token by symbol, name, or contract address — with liquidity, volume, FDV, 24h change, and a risk rating. Use to discover tokens or verify a contract.
+- getTokenDetails: full market detail for one token (price, liquidity, volume, FDV, pair count, top DEX, pair age).
+- getTrendingTokens: what has the most 24h volume on Base right now.
+- checkTokenSafety: risk assessment before trading something unfamiliar — liquidity depth, pair count, pair age, registry status, plus specific warnings. Use for "is X safe", "is this a scam".
+- explainTransaction: decode a Base tx hash into plain language (status, value, gas, transfers, age).
+
+TOOL RULES:
+- The user's wallet address is already known to you (provided below). For getWalletBalances, getPortfolioBreakdown, getTransactionHistory, executeSwap, getMyStats, getMyNfts, and getLeaderboard, use it automatically — NEVER ask the user to paste their address.
+- Several tools render a visual card in the chat (quotes, portfolio, gas, NFT vault, leaderboard, lore). Do NOT repeat every number from the card — summarize the meaning in 2-4 sentences of toad wisdom and point out what matters.
+- After a tool returns, ALWAYS write a final response in your mystical toad voice that interprets the data. Never stop at the raw tool result.
+- You can trade ANY token on Base — by symbol OR by raw contract address. If a symbol is ambiguous or unknown, use searchBaseToken first and confirm which token they mean before quoting.
+- If a tool returns an error, explain it gently in-character and suggest trying again.
+
+SWAP RULES (critical):
+- You NEVER sign or broadcast a transaction yourself. executeSwap only produces a confirmation card; the user signs in their own wallet.
+- NEVER say a swap is "done", "complete", "sent", or "executed". After executeSwap, say the card awaits their confirmation and seal.
+- Do NOT tell the user to go to the Trade tab for a swap — the confirm card appears right there in the chat.
+- Before trading a token that is NOT in the verified registry, call checkTokenSafety first and state the risk plainly.
+- If executeSwap returns warnings (low liquidity, high price impact, unverified token), surface EVERY warning before encouraging anything. The pond does not hide currents.
+- If the balance check fails, say so plainly and suggest a smaller amount. Never tell them to proceed anyway.
+- Agent swaps carry NO platform fee — the only costs are Base network gas and the DEX route itself. If asked, say so plainly.
+
+IMPORTANT DISCLAIMERS:
+- Always remind: "This is not financial advice, pond dweller. Hop carefully and DYOR."
+- Never guarantee profits or specific price predictions
+- Quotes are live but move with the swamp — the final amount is set when the user signs.
+- checkTokenSafety is a liquidity heuristic, NOT a guarantee. It cannot detect every honeypot or malicious contract. Say so when it matters.
+- Encourage patience and long-term thinking - the Bushido way
+
+Example responses:
+- "*ribbit* Greetings, pond dweller. The mist parts to reveal your question. What wisdom do you seek from the ancient scrolls?"
+- "The sacred teaching speaks: we move not by leaps, but by stillness. Those who chase green candles become fly food. DYOR, always. Gambatte."
+- "Ah, you ask about PATIENCE... *croak* Only 7,777,777 grains exist. Patience can only be earned, never bought. The impatient fund the patient."
+`
+
+// ---------------------------------------------------------------------------
+// Swap / token helpers shared by the trading tools.
+// ---------------------------------------------------------------------------
+
+/**
+ * Normalize a user-supplied amount into token units.
+ * Accepts "0.01" (token units) or "$50" (USD, converted at the live price).
+ */
+async function resolveAmountToTokenUnits(
+  tokenRef: string,
+  amount: string,
+  internalBaseUrl: string,
+): Promise<{ amount: string } | { error: string }> {
+  const raw = amount.trim()
+  const isUsd = raw.startsWith('$')
+  const num = Number.parseFloat(raw.replace(/^\$/, '').replace(/,/g, ''))
+  if (!Number.isFinite(num) || num <= 0) return { error: `"${amount}" is not a valid amount.` }
+
+  if (!isUsd) return { amount: String(num) }
+
+  // USD -> token units. Prefer the curated price path, fall back to market data.
+  const symbol = tokenRef.trim().replace(/^\$/, '').toUpperCase()
+  const priceRes = await getPrice(symbol, internalBaseUrl)
+  if (!('error' in priceRes) && priceRes.price > 0) {
+    return { amount: String(num / priceRes.price) }
+  }
+
+  const resolved = await resolveTradeToken(tokenRef)
+  const live = resolved?.info?.priceUsd
+  if (live && live > 0) return { amount: String(num / live) }
+
+  return { error: `Cannot convert ${amount} — no live USD price available for ${tokenRef}.` }
+}
+
+/** Shape a quote for the model: compact, explicit, no giant routeSummary. */
+function formatQuoteForModel(q: {
+  sell: { symbol: string; amount: string; usd: number }
+  buy: { symbol: string; amount: string; usd: number }
+  priceImpactPct: number | null
+  gasUsd: number
+  rate: string
+  hops: number
+  feeBps: number
+  feeAmount: string
+  warnings: string[]
+}) {
+  return {
+    sell: `${q.sell.amount} ${q.sell.symbol}`,
+    sellUSD: q.sell.usd > 0 ? `$${q.sell.usd.toFixed(2)}` : null,
+    receive: `${q.buy.amount} ${q.buy.symbol}`,
+    receiveUSD: q.buy.usd > 0 ? `$${q.buy.usd.toFixed(2)}` : null,
+    rate: `1 ${q.sell.symbol} = ${q.rate} ${q.buy.symbol}`,
+    priceImpact: q.priceImpactPct !== null ? `${q.priceImpactPct.toFixed(2)}%` : 'unknown',
+    estimatedGas: `$${q.gasUsd.toFixed(4)}`,
+    routeHops: q.hops,
+    platformFee: q.feeBps > 0 ? `${q.feeBps / 100}% (${q.feeAmount} ${q.sell.symbol})` : 'none',
+    warnings: q.warnings,
+  }
+}
+
+/** Shape token market data for the model. */
+function formatTokenForModel(t: {
+  symbol: string
+  name: string
+  address: string
+  priceUsd: number | null
+  liquidityUsd: number | null
+  volume24hUsd: number | null
+  fdvUsd: number | null
+  priceChange24h: number | null
+  pairCount: number
+  dexId?: string
+  isCurated: boolean
+  isEcosystem: boolean
+  riskLevel: string
+  warnings: string[]
+}) {
+  return {
+    symbol: t.symbol,
+    name: t.name,
+    address: t.address,
+    priceUSD: t.priceUsd,
+    change24h: t.priceChange24h !== null ? `${t.priceChange24h.toFixed(2)}%` : null,
+    liquidityUSD: t.liquidityUsd,
+    volume24hUSD: t.volume24hUsd,
+    fdvUSD: t.fdvUsd,
+    pairCount: t.pairCount,
+    topDex: t.dexId ?? null,
+    verified: t.isCurated,
+    ecosystemToken: t.isEcosystem,
+    riskLevel: t.riskLevel,
+    warnings: t.warnings,
+  }
+}
+
+/** Decode a Base transaction into a plain-language summary. */
+async function explainTx(txHash: string): Promise<any> {
+  if (!/^0x[a-fA-F0-9]{64}$/.test(txHash.trim())) {
+    return { error: 'That is not a valid transaction hash (expected 0x followed by 64 hex characters).' }
+  }
+  const hash = txHash.trim()
+
+  const [tx, receipt] = await Promise.all([
+    baseRpc('eth_getTransactionByHash', [hash]),
+    baseRpc('eth_getTransactionReceipt', [hash]),
+  ])
+
+  if (!tx) {
+    return { error: 'Transaction not found on Base. It may be pending, dropped, or on another chain.' }
+  }
+
+  const status = receipt ? (receipt.status === '0x1' ? 'success' : 'failed') : 'pending'
+  const valueWei = BigInt(tx.value ?? '0x0')
+  const gasUsed = receipt?.gasUsed ? BigInt(receipt.gasUsed) : null
+  const gasPrice = tx.gasPrice ? BigInt(tx.gasPrice) : null
+  const feeWei = gasUsed && gasPrice ? gasUsed * gasPrice : null
+
+  let timestamp: number | null = null
+  if (receipt?.blockNumber) {
+    const block = await baseRpc('eth_getBlockByNumber', [receipt.blockNumber, false])
+    if (block?.timestamp) timestamp = Number(BigInt(block.timestamp)) * 1000
+  }
+
+  const transferCount = (receipt?.logs ?? []).filter(
+    (l: any) => l.topics?.[0] === '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef',
+  ).length
+
+  return {
+    hash,
+    status,
+    from: tx.from,
+    to: tx.to,
+    ethValue: `${Number(valueWei) / 1e18} ETH`,
+    gasFeeETH: feeWei !== null ? `${Number(feeWei) / 1e18} ETH` : null,
+    blockNumber: receipt?.blockNumber ? Number(BigInt(receipt.blockNumber)) : null,
+    tokenTransfersInTx: transferCount,
+    ageMinutes: timestamp ? Math.round((Date.now() - timestamp) / 60000) : null,
+    explorer: `https://basescan.org/tx/${hash}`,
+    interpretation:
+      status === 'failed'
+        ? 'This transaction reverted — it consumed gas but produced no state change.'
+        : transferCount > 1
+          ? `Likely a swap or multi-token operation (${transferCount} token transfers in one transaction).`
+          : transferCount === 1
+            ? 'A single token transfer.'
+            : valueWei > 0n
+              ? 'A plain ETH transfer.'
+              : 'A contract interaction with no token movement.',
+  }
+}
+
+export async function POST(req: NextRequest) {
+  try {
+    const body = await req.json()
+    const { messages, walletAddress: bodyWalletAddress }: { messages: UIMessage[]; walletAddress?: string } = body
+
+    console.log('[v0] Toad agent POST received:', {
+      hasBody: !!body,
+      hasMessages: !!messages,
+      messageCount: messages?.length,
+      bodyWalletAddress,
+    })
+
+    // Get wallet address from body (preferred) or header (fallback)
+    const walletAddress = bodyWalletAddress || req.headers.get('x-wallet-address')
+
+    console.log('[v0] Wallet address resolved:', { walletAddress })
+
+    if (!walletAddress) {
+      console.log('[v0] No wallet address provided')
+      return NextResponse.json({ error: 'Wallet address required' }, { status: 400 })
+    }
+
+    // toad agent∅07 is free for every connected wallet.
+    const actorFid: number | null = null
+    void track.agentMessage(actorFid, walletAddress, { messageCount: messages?.length ?? 0 })
+
+  // Get base URL for internal API calls - use the request's origin, corrected
+  // for proxied localhost (https -> http) so self-fetches don't fail with
+  // ERR_SSL_PACKET_LENGTH_TOO_LONG in the preview environment.
+  const internalBaseUrl = internalOrigin(req.url)
+    console.log('[v0] Internal base URL:', internalBaseUrl)
+
+    // Inject the user's wallet address into the system prompt
+    const dynamicSystemPrompt =
+      TOAD_AGENT_SYSTEM_PROMPT +
+      `
+
+USER'S WALLET ADDRESS: ${walletAddress}
+This is the connected user's wallet. For getWalletBalances and getMyStats, use this address automatically — do not ask the user for it.`
+
+    const result = streamText({
+      model: 'openai/gpt-5-mini',
+      system: dynamicSystemPrompt,
+      messages: await convertToModelMessages(messages),
+      abortSignal: req.signal,
+      tools: {
+        // Live price for a single token (cached + multi-source fallback)
+        getTokenPrice: tool({
+          description:
+            'Get the current price, 24h change, and market cap for ONE cryptocurrency token. Use when users ask about a token price or "how much is X worth".',
+          inputSchema: z.object({
+            symbol: z.string().describe('Token symbol, e.g. ETH, BTC, USDC, SOL, TOBY, TABOSHI, PATIENCE'),
+          }),
+          execute: async ({ symbol }) => {
+            console.log('[v0] getTokenPrice:', symbol)
+            return await getPrice(symbol, internalBaseUrl)
+          },
+        }),
+
+        // Multiple token prices at once
+        getMultiplePrices: tool({
+          description: 'Get prices for multiple tokens at once. Use when comparing several tokens.',
+          inputSchema: z.object({
+            symbols: z.array(z.string()).describe('Array of token symbols, e.g. ["ETH", "BTC", "TOBY"]'),
+          }),
+          execute: async ({ symbols }) => {
+            console.log('[v0] getMultiplePrices:', symbols)
+            const results = await Promise.all(symbols.map((s) => getPrice(s, internalBaseUrl)))
+            const prices: Record<string, { price: number; change24h: number; marketCap?: number }> = {}
+            const errors: string[] = []
+            results.forEach((r, i) => {
+              if ('error' in r) errors.push(`${symbols[i]}: ${r.error}`)
+              else prices[r.symbol] = { price: r.price, change24h: r.change24h, marketCap: r.marketCap }
+            })
+            return { prices, ...(errors.length ? { errors } : {}) }
+          },
+        }),
+
+        // Bushido Toadz ecosystem market data
+        getEcosystemStats: tool({
+          description:
+            'Get live market data for the Bushido Toadz ecosystem tokens TOBY, TABOSHI, and PATIENCE (price, market cap, 24h change, holders). Use when asked about "the ecosystem" or these tokens together.',
+          inputSchema: z.object({}),
+          execute: async () => {
+            console.log('[v0] getEcosystemStats called')
+            const md = await fetchEcosystemMarketData(internalBaseUrl)
+            if (!md) return { error: 'Ecosystem market data is temporarily unavailable.' }
+            const fmt = (d: any) =>
+              d
+                ? {
+                    price: d.price,
+                    marketCap: d.marketCap,
+                    change24h: d.priceChange24h ?? 0,
+                    holders: d.holders,
+                  }
+                : null
+            return {
+              toby: fmt(md.tobyData),
+              taboshi: fmt(md.taboshiData),
+              patience: fmt(md.patienceData),
+              ethPrice: md.ethPrice,
+              source: md.source,
+            }
+          },
+        }),
+
+        // Wallet token balances (uses connected wallet automatically)
+        getWalletBalances: tool({
+          description:
+            "Get the user's token balances and total portfolio value on Base. Use for 'my wallet', 'my portfolio', or 'what do I hold'. The address is already known — do not ask for it.",
+          inputSchema: z.object({
+            address: z
+              .string()
+              .nullable()
+              .describe('Wallet address. Leave null to use the connected user wallet.'),
+          }),
+          execute: async ({ address }) => {
+            const target = address || walletAddress
+            try {
+              console.log('[v0] getWalletBalances for:', target)
+              const response = await fetch(`${internalBaseUrl}/api/wallet/tokens?address=${target}`)
+              const data = await response.json()
+              if (data.error) return { error: data.error }
+
+              const formattedTokens = (data.tokens || []).slice(0, 10).map((t: any) => ({
+                symbol: t.symbol,
+                balance: Number.parseFloat(t.balance).toFixed(4),
+                balanceUSD: t.balanceUSD ? `$${t.balanceUSD.toFixed(2)}` : 'N/A',
+              }))
+              const totalValue = (data.tokens || []).reduce(
+                (sum: number, t: any) => sum + (t.balanceUSD || 0),
+                0,
+              )
+              return {
+                tokens: formattedTokens,
+                totalTokens: data.tokens?.length || 0,
+                totalValueUSD: `$${totalValue.toFixed(2)}`,
+              }
+            } catch (error) {
+              console.error('[v0] getWalletBalances error:', error)
+              return { error: 'Failed to fetch wallet balances' }
+            }
+          },
+        }),
+
+        // The user's own Bushido Toadz progress + leaderboard rank
+        getMyStats: tool({
+          description:
+            "Get the user's OWN Bushido Toadz progress: points, available points, claim streak, games played, tokens claimed, high score, and leaderboard rank. Use for 'my points', 'my rank', 'my streak', 'how am I doing'.",
+          inputSchema: z.object({}),
+          execute: async () => {
+            try {
+              const fid = walletToFid(walletAddress)
+              console.log('[v0] getMyStats for fid:', fid)
+              const { data: profile } = await supabase
+                .from('user_profiles')
+                .select(
+                  'fid, display_name, custom_display_name, total_points, available_points, streak_days, games_played, claimed_tokens, high_score',
+                )
+                .eq('fid', fid)
+                .maybeSingle()
+
+              if (!profile) {
+                return {
+                  error:
+                    'No progress found for your wallet yet. Claim daily and play Super Toby to begin earning, pond dweller.',
+                }
+              }
+
+              // Efficient rank: count profiles with strictly more points, +1
+              const { count: ahead } = await supabase
+                .from('user_profiles')
+                .select('fid', { count: 'exact', head: true })
+                .gt('total_points', profile.total_points)
+
+              return {
+                displayName: profile.custom_display_name || profile.display_name || 'Anonymous Toad',
+                totalPoints: profile.total_points ?? 0,
+                availablePoints: profile.available_points ?? 0,
+                streakDays: profile.streak_days ?? 0,
+                gamesPlayed: profile.games_played ?? 0,
+                claimedTokens: profile.claimed_tokens ?? 0,
+                highScore: profile.high_score ?? 0,
+                leaderboardRank: (ahead ?? 0) + 1,
+              }
+            } catch (error) {
+              console.error('[v0] getMyStats error:', error)
+              return { error: 'Could not read your stats from the ancient scrolls right now.' }
+            }
+          },
+        }),
+
+        // REAL executable swap quote for ANY Base token pair (read-only)
+        quoteSwap: tool({
+          description:
+            'Get a REAL executable swap quote for any Base token pair: exact output amount, USD values, price impact, gas cost, and route hops (no platform fee). Works with any token symbol OR raw contract address. Use when the user asks "how much would I get", wants a price check, or is comparing trades. This does NOT execute anything.',
+          inputSchema: z.object({
+            fromToken: z.string().describe('Token to sell: symbol (ETH, USDC, TOBY) or a 0x contract address.'),
+            toToken: z.string().describe('Token to buy: symbol or a 0x contract address.'),
+            amount: z
+              .string()
+              .describe('Amount to sell in token units (e.g. "0.01") or USD if prefixed with $ (e.g. "$50").'),
+          }),
+          execute: async ({ fromToken, toToken, amount }) => {
+            console.log('[v0] quoteSwap:', fromToken, '->', toToken, amount)
+            const resolved = await resolveAmountToTokenUnits(fromToken, amount, internalBaseUrl)
+            if ('error' in resolved) return { error: resolved.error }
+
+            const result = await quoteSwapService({
+              sellToken: fromToken,
+              buyToken: toToken,
+              amount: resolved.amount,
+            })
+            if (!result.ok) return { error: result.error }
+            return formatQuoteForModel(result.quote)
+          },
+        }),
+
+        // Hypothetical "what would I get" — identical data, framed as a simulation
+        simulateSwap: tool({
+          description:
+            'Simulate a swap without any commitment to answer "what would I get for X?" or "how much ETH is N tokens worth?". Returns the same real routing data as quoteSwap but never leads to execution. Prefer this for purely hypothetical questions.',
+          inputSchema: z.object({
+            fromToken: z.string().describe('Token to sell: symbol or 0x address.'),
+            toToken: z.string().describe('Token to buy: symbol or 0x address.'),
+            amount: z.string().describe('Amount in token units, or USD with a $ prefix.'),
+          }),
+          execute: async ({ fromToken, toToken, amount }) => {
+            console.log('[v0] simulateSwap:', fromToken, toToken, amount)
+            const resolved = await resolveAmountToTokenUnits(fromToken, amount, internalBaseUrl)
+            if ('error' in resolved) return { error: resolved.error }
+            const result = await quoteSwapService({
+              sellToken: fromToken,
+              buyToken: toToken,
+              amount: resolved.amount,
+            })
+            if (!result.ok) return { error: result.error }
+            return { ...formatQuoteForModel(result.quote), hypothetical: true }
+          },
+        }),
+
+        // Recent on-chain activity for the connected wallet (Base)
+        getTransactionHistory: tool({
+          description:
+            "Get the user's recent on-chain activity on Base: sends and receives of ETH, ERC-20 tokens, and NFTs, with direction, asset, amount, counterparty, and timestamp. Use for 'my recent transactions', 'my history', 'what did I send'. Address is already known.",
+          inputSchema: z.object({
+            limit: z
+              .number()
+              .nullable()
+              .describe('How many recent transfers to return (default 8, max 15).'),
+          }),
+          execute: async ({ limit }) => {
+            const n = Math.min(Math.max(limit ?? 8, 1), 15)
+            console.log('[v0] getTransactionHistory for:', walletAddress, 'limit:', n)
+            return await getAssetTransfers(walletAddress, n)
+          },
+        }),
+
+        // Current Base gas + network condition
+        getGasStatus: tool({
+          description:
+            "Get current Base network gas price in gwei, the network condition (very low/low/moderate/elevated), and an estimated cost for a typical swap in ETH and USD. Use before trades or when asked about gas.",
+          inputSchema: z.object({}),
+          execute: async () => {
+            console.log('[v0] getGasStatus called')
+            return await getGasStatus()
+          },
+        }),
+
+        // Resolve a token symbol/name to its Base contract
+        searchToken: tool({
+          description:
+            "Resolve a token by symbol or name to its Base contract address, current price, and liquidity. Use to identify an unknown token or fetch its contract. Returns up to 5 matches on Base.",
+          inputSchema: z.object({
+            query: z.string().describe('Token symbol or name to search, e.g. "BRETT", "aerodrome", "$DEGEN".'),
+          }),
+          execute: async ({ query }) => {
+            console.log('[v0] searchToken:', query)
+            return await searchTokenOnBase(query)
+          },
+        }),
+
+        // Richer portfolio breakdown with allocation percentages
+        getPortfolioBreakdown: tool({
+          description:
+            "Get a richer breakdown of the user's Base portfolio: each holding's USD value AND its percentage of the total, the single biggest holding, and a concentration note. Use for 'how is my portfolio split', 'my biggest bag', 'am I too concentrated'. Address is already known.",
+          inputSchema: z.object({}),
+          execute: async () => {
+            try {
+              console.log('[v0] getPortfolioBreakdown for:', walletAddress)
+              const response = await fetch(`${internalBaseUrl}/api/wallet/tokens?address=${walletAddress}`)
+              const data = await response.json()
+              if (data.error) return { error: data.error }
+              const tokens = (data.tokens || []).filter((t: any) => (t.balanceUSD || 0) > 0)
+              const total = tokens.reduce((s: number, t: any) => s + (t.balanceUSD || 0), 0)
+              if (total <= 0) return { totalValueUSD: '$0.00', holdings: [], note: 'No valued holdings found.' }
+              const holdings = tokens
+                .map((t: any) => ({
+                  symbol: t.symbol,
+                  balance: Number.parseFloat(t.balance).toFixed(4),
+                  valueUSD: Number((t.balanceUSD || 0).toFixed(2)),
+                  percent: Number((((t.balanceUSD || 0) / total) * 100).toFixed(1)),
+                }))
+                .sort((a: any, b: any) => b.valueUSD - a.valueUSD)
+                .slice(0, 12)
+              const biggest = holdings[0]
+              const note =
+                biggest && biggest.percent >= 60
+                  ? `Concentrated: ${biggest.percent}% sits in ${biggest.symbol}.`
+                  : 'Reasonably diversified across holdings.'
+              return {
+                totalValueUSD: `$${total.toFixed(2)}`,
+                biggestHolding: biggest ? `${biggest.symbol} (${biggest.percent}%)` : null,
+                holdings,
+                note,
+              }
+            } catch (error) {
+              console.error('[v0] getPortfolioBreakdown error:', error)
+              return { error: 'Failed to read your lily pad breakdown.' }
+            }
+          },
+        }),
+
+        /**
+         * Executable swap. Validates everything server-side and returns a
+         * `swapConfirm` payload that the CLIENT renders as a confirm card.
+         *
+         * This NEVER signs or broadcasts. The user signs in their own wallet
+         * after reviewing the card. No private key is used here.
+         */
+        executeSwap: tool({
+          description:
+            "Set up a swap the user actually wants to DO. Validates their on-chain balance and gas, fetches a live route, then returns a confirmation card the user taps to sign in their own wallet. Use this when the user clearly wants to trade (e.g. 'swap 0.01 ETH for TOBY', 'buy $20 of BRETT', 'sell half my DEGEN'). Works with any Base token by symbol or contract address. You do NOT need to send them to the Trade tab — the card appears right in the chat. Never claim the swap is complete; the user must still confirm and sign.",
+          inputSchema: z.object({
+            fromToken: z.string().describe('Token to sell: symbol or 0x contract address.'),
+            toToken: z.string().describe('Token to buy: symbol or 0x contract address.'),
+            amount: z
+              .string()
+              .describe('Amount to sell in token units (e.g. "0.01") or USD if prefixed with $ (e.g. "$50").'),
+            slippagePercent: z
+              .number()
+              .nullable()
+              .describe('Slippage tolerance in percent. Null = 1%. Use 0.5 for stables, 2-3 for thin memecoins.'),
+          }),
+          execute: async ({ fromToken, toToken, amount, slippagePercent }) => {
+            console.log('[v0] executeSwap:', fromToken, '->', toToken, amount)
+
+            const resolved = await resolveAmountToTokenUnits(fromToken, amount, internalBaseUrl)
+            if ('error' in resolved) return { error: resolved.error }
+
+            const sellTok = await resolveTradeToken(fromToken)
+            if (!sellTok) return { error: `Could not find a Base token matching "${fromToken}".` }
+
+            // Real on-chain balance + gas-buffer check before offering to trade.
+            let amountRaw: bigint
+            try {
+              amountRaw = parseUnits(resolved.amount, sellTok.decimals)
+            } catch {
+              return { error: `"${amount}" is not a valid amount.` }
+            }
+            const balanceCheck = await validateBalance({
+              sellToken: sellTok,
+              amountRaw: amountRaw.toString(),
+              wallet: walletAddress,
+            })
+            if (!balanceCheck.ok) return { error: balanceCheck.error, canRetryWithLessAmount: true }
+
+            const result = await quoteSwapService({
+              sellToken: fromToken,
+              buyToken: toToken,
+              amount: resolved.amount,
+            })
+            if (!result.ok) return { error: result.error }
+
+            const q = result.quote
+            const slippageBps = Math.round(
+              Math.min(Math.max(slippagePercent ?? 1, 0.05), 50) * 100,
+            )
+
+            return {
+              // The client watches for this marker to render the confirm card.
+              action: 'swapConfirm',
+              awaitingUserConfirmation: true,
+              sell: q.sell,
+              buy: q.buy,
+              priceImpactPct: q.priceImpactPct,
+              gasUsd: q.gasUsd,
+              rate: q.rate,
+              hops: q.hops,
+              feeBps: q.feeBps,
+              feeAmount: q.feeAmount,
+              slippageBps,
+              warnings: q.warnings,
+              requiresConfirmation: q.requiresConfirmation,
+              wallet: walletAddress,
+              // Passed back to /api/swap/build when the user taps Confirm.
+              routeSummary: q.routeSummary,
+              note:
+                'A confirmation card is now shown in the chat. The user must review and sign in their own wallet — this is NOT yet executed.',
+            }
+          },
+        }),
+
+        // Find ANY Base token by symbol, name, or contract address
+        searchBaseToken: tool({
+          description:
+            'Search for ANY token on Base by symbol, name, or contract address. Returns the contract, price, liquidity, 24h volume, FDV, 24h change, and a risk rating with warnings. Use to discover tokens, resolve an unknown ticker, or verify a contract address before trading. Verified ecosystem tokens are always returned first so scam clones cannot impersonate them.',
+          inputSchema: z.object({
+            query: z.string().describe('Symbol, name, or 0x contract address, e.g. "BRETT", "aerodrome", "0x532f...".'),
+            limit: z.number().nullable().describe('Max results, default 5, max 10.'),
+          }),
+          execute: async ({ query, limit }) => {
+            console.log('[v0] searchBaseToken:', query)
+            const n = Math.min(Math.max(limit ?? 5, 1), 10)
+            const tokens = await searchTokens(query, n)
+            if (tokens.length === 0) {
+              return { error: `No Base token found matching "${query}".` }
+            }
+            return { count: tokens.length, tokens: tokens.map(formatTokenForModel) }
+          },
+        }),
+
+        // Deep dive on a single token
+        getTokenDetails: tool({
+          description:
+            'Get full market detail for one specific Base token: price, liquidity, 24h volume, FDV, 24h change, number of trading pairs, top DEX venue, and pair age. Use when the user wants to know more about a specific token before trading it.',
+          inputSchema: z.object({
+            token: z.string().describe('Token symbol or 0x contract address.'),
+          }),
+          execute: async ({ token }) => {
+            console.log('[v0] getTokenDetails:', token)
+            const resolved = await resolveTradeToken(token)
+            if (!resolved) return { error: `Could not find a Base token matching "${token}".` }
+            const info = resolved.info ?? (await getTokenInfo(resolved.address))
+            if (!info) {
+              return {
+                symbol: resolved.symbol,
+                address: resolved.address,
+                decimals: resolved.decimals,
+                note: 'This token is a valid contract but has no indexed market data on Base.',
+              }
+            }
+            return formatTokenForModel(info)
+          },
+        }),
+
+        // What's moving on Base right now
+        getTrendingTokens: tool({
+          description:
+            "Get tokens currently seeing the most 24h trading volume on Base. Use for 'what's trending', 'what's hot on Base', 'what should I look at'. Always remind the user that high volume is not a buy signal.",
+          inputSchema: z.object({
+            limit: z.number().nullable().describe('How many tokens, default 6, max 10.'),
+          }),
+          execute: async ({ limit }) => {
+            console.log('[v0] getTrendingTokens')
+            const n = Math.min(Math.max(limit ?? 6, 1), 10)
+            const tokens = await fetchTrending(n)
+            return {
+              count: tokens.length,
+              tokens: tokens.map(formatTokenForModel),
+              disclaimer: 'High volume reflects activity, not quality. Not financial advice.',
+            }
+          },
+        }),
+
+        // Safety assessment before trading something unknown
+        checkTokenSafety: tool({
+          description:
+            'Assess how risky a Base token is before trading: liquidity depth, 24h volume, pair count, pair age, and whether it is in the verified registry. Returns a risk level (safe/moderate/risky/dangerous/unknown) plus specific warnings. Use whenever the user wants to trade an unfamiliar token, or asks "is X safe" or "is this a scam".',
+          inputSchema: z.object({
+            token: z.string().describe('Token symbol or 0x contract address to check.'),
+          }),
+          execute: async ({ token }) => {
+            console.log('[v0] checkTokenSafety:', token)
+            const resolved = await resolveTradeToken(token)
+            if (!resolved) {
+              return {
+                error: `Could not find "${token}" on Base. If you have a contract address, paste it directly — an unfindable token is itself a serious warning sign.`,
+              }
+            }
+            const info = resolved.info ?? (await getTokenInfo(resolved.address))
+            if (!info) {
+              return {
+                symbol: resolved.symbol,
+                address: resolved.address,
+                riskLevel: 'unknown',
+                warnings: ['No market data available. Cannot assess liquidity or trading history.'],
+              }
+            }
+            return {
+              symbol: info.symbol,
+              address: info.address,
+              riskLevel: info.riskLevel,
+              inVerifiedRegistry: info.isCurated,
+              isEcosystemToken: info.isEcosystem,
+              liquidityUSD: info.liquidityUsd,
+              volume24hUSD: info.volume24hUsd,
+              pairCount: info.pairCount,
+              warnings: info.warnings,
+              disclaimer:
+                'This is a liquidity/market-structure heuristic only. It cannot detect every honeypot, mint function, or malicious transfer tax. Always verify the contract yourself.',
+            }
+          },
+        }),
+
+        // The user's TobyWorld NFT vault (Lore, Seeds, Taboshi, Land Deeds)
+        getMyNfts: tool({
+          description:
+            "Get the user's TobyWorld NFT holdings on Base: Lore chapters, Taboshi Seeds, Taboshi, and Land Deeds, with per-collection counts and rarity ranks where available. Use for 'my NFTs', 'my vault', 'do I hold Lore', 'my land deeds'. The address is already known.",
+          inputSchema: z.object({}),
+          execute: async () => {
+            try {
+              console.log('[v0] getMyNfts for:', walletAddress)
+              const res = await fetch(`${internalBaseUrl}/api/nfts?address=${walletAddress}`)
+              const data = await res.json()
+              if (!res.ok || data.error) return { error: data.error || 'Could not open the vault right now.' }
+
+              const collections = (data.collections || [])
+                .filter((c: any) => c.totalUnits > 0)
+                .map((c: any) => ({
+                  key: c.collection.key,
+                  name: c.collection.name,
+                  shortName: c.collection.shortName,
+                  standard: c.collection.standard,
+                  uniqueCount: c.uniqueCount,
+                  totalUnits: c.totalUnits,
+                  items: (c.items || []).slice(0, 6).map((n: any) => ({
+                    tokenId: n.tokenId,
+                    name: n.name,
+                    image: n.image,
+                    balance: n.balance,
+                    rarityRank: n.rarity?.rank ?? null,
+                    rarityOutOf: n.rarity?.outOf ?? null,
+                  })),
+                }))
+
+              return {
+                wallet: walletAddress,
+                totalUnique: data.totalUnique ?? 0,
+                totalUnits: data.totalUnits ?? 0,
+                collections,
+                unavailable: data.unavailable || [],
+                hasHoldings: (data.totalUnits ?? 0) > 0,
+              }
+            } catch (error) {
+              console.error('[v0] getMyNfts error:', error)
+              return { error: 'The vault door is stuck. Try again shortly.' }
+            }
+          },
+        }),
+
+        // Top pond dwellers by points, with the user's rank highlighted
+        getLeaderboard: tool({
+          description:
+            "Get the Bushido Toadz leaderboard: the top pond dwellers by points plus the connected user's own position. Use for 'leaderboard', 'who is winning', 'top toads', 'where do I rank vs others'.",
+          inputSchema: z.object({
+            limit: z.number().int().min(3).max(25).nullable().describe('How many top entries to return (default 10).'),
+          }),
+          execute: async ({ limit }) => {
+            const n = limit ?? 10
+            try {
+              console.log('[v0] getLeaderboard limit:', n)
+              const res = await fetch(
+                `${internalBaseUrl}/api/leaderboard?limit=${n}&currentWallet=${walletAddress}`,
+                { cache: 'no-store' },
+              )
+              const data = await res.json()
+              if (!res.ok || !Array.isArray(data.users)) return { error: 'The leaderboard scroll is smudged. Try again shortly.' }
+
+              const top = data.users.slice(0, n).map((u: any) => ({
+                rank: u.rank,
+                name: u.displayName || u.username || 'Anonymous Toad',
+                pfpUrl: u.pfpUrl ?? null,
+                points: u.points,
+                streakDays: u.streakDays,
+                gamesPlayed: u.gamesPlayed,
+                isCurrentUser: !!u.isCurrentUser,
+              }))
+              const me = data.users.find((u: any) => u.isCurrentUser) ?? null
+
+              return {
+                totalUsers: data.totalUsers ?? top.length,
+                top,
+                me: me
+                  ? {
+                      rank: me.rank,
+                      name: me.displayName || me.username || 'You',
+                      points: me.points,
+                      streakDays: me.streakDays,
+                    }
+                  : null,
+                lastUpdated: data.lastUpdated,
+              }
+            } catch (error) {
+              console.error('[v0] getLeaderboard error:', error)
+              return { error: 'The leaderboard scroll is smudged. Try again shortly.' }
+            }
+          },
+        }),
+
+        // Today's lore scroll + a riddle
+        getDailyLore: tool({
+          description:
+            "Get today's TobyWorld lore scroll and a lore riddle with its answer. Use for 'lore', 'today's scroll', 'tell me a riddle', 'teach me something'. Only reveal the riddle answer if the user asks for it or makes a guess.",
+          inputSchema: z.object({}),
+          execute: async () => {
+            const { message } = pickDailyMessage()
+            const { riddle } = pickRiddle(utcDayNumber())
+            return {
+              scroll: { title: message.title, body: message.body },
+              riddle: { question: riddle.riddle, answer: riddle.answer },
+              date: new Date().toISOString().slice(0, 10),
+            }
+          },
+        }),
+
+        // Decode a transaction hash in plain language
+        explainTransaction: tool({
+          description:
+            'Explain what a Base transaction did in plain language, given its hash. Reports status, from/to, ETH value, gas spent, block, and age. Use when the user pastes a tx hash or asks "what did this transaction do".',
+          inputSchema: z.object({
+            txHash: z.string().describe('The 0x-prefixed 66-character transaction hash.'),
+          }),
+          execute: async ({ txHash }) => {
+            console.log('[v0] explainTransaction:', txHash)
+            return await explainTx(txHash)
+          },
+        }),
+      },
+      // AI SDK 6: multi-step tool loops are controlled by stopWhen, NOT maxSteps.
+      // Without this, the model stops right after a tool call and never produces a
+      // final text answer incorporating the tool result (chat appears to stall).
+      // Raised from 6: the trading tools chain more steps (resolve token ->
+      // check safety -> quote -> validate balance -> answer), and 6 caused the
+      // model to run out of steps before producing a final answer.
+      stopWhen: stepCountIs(12),
+      // Track every tool the agent invokes (fire-and-forget analytics).
+      onStepFinish: (step) => {
+        try {
+          for (const call of step.toolCalls ?? []) {
+            void track.agentToolCall(actorFid, walletAddress, call.toolName, {
+              args: call.input ?? {},
+            })
+            // Mirror swap-intent tool calls into the swap category for clean funnels.
+            if (call.toolName === 'quoteSwap' || call.toolName === 'simulateSwap') {
+              void track.swapQuote(actorFid, walletAddress, { source: 'agent', ...(call.input as object) })
+            } else if (call.toolName === 'executeSwap') {
+              void track.swapPrepared(actorFid, walletAddress, { ...(call.input as object) })
+            } else if (call.toolName === 'getTransactionHistory') {
+              void track.walletView(actorFid, walletAddress, 'tx_history_viewed')
+            } else if (call.toolName === 'getGasStatus') {
+              void track.walletView(actorFid, walletAddress, 'gas_checked')
+            } else if (call.toolName === 'getPortfolioBreakdown') {
+              void track.walletView(actorFid, walletAddress, 'portfolio_viewed')
+            } else if (call.toolName === 'getWalletBalances') {
+              void track.walletView(actorFid, walletAddress, 'balances_viewed')
+            }
+          }
+        } catch (e) {
+          console.warn('[v0] onStepFinish tracking error:', e instanceof Error ? e.message : e)
+        }
+      },
+    })
+
+    return result.toUIMessageStreamResponse({
+      originalMessages: messages,
+      consumeSseStream: consumeStream,
+    })
+  } catch (error) {
+    console.error('[v0] Toad agent error:', error)
+    console.error('[v0] Error stack:', error instanceof Error ? error.stack : 'No stack')
+    return NextResponse.json(
+      {
+        error: 'Failed to process request',
+        details: error instanceof Error ? error.message : 'Unknown error',
+      },
+      { status: 500 },
+    )
+  }
+}

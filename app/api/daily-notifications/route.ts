@@ -1,0 +1,192 @@
+import { type NextRequest, NextResponse } from "next/server"
+import { createHash } from "crypto"
+import { createClient } from "@supabase/supabase-js"
+import { sendBaseAppNotifications, sendBaseDashboardNotifications } from "@/lib/base-app-notifications"
+import { authorizeNotificationSender, isVercelCronRequest } from "@/lib/notification-auth"
+import { pickDailyMessage, DAILY_MESSAGES } from "@/lib/toby-lore"
+import { appendRun, hasRunToday, utcDayKey, type NotificationRun } from "@/lib/notification-run-log"
+
+export const dynamic = "force-dynamic"
+export const maxDuration = 60
+
+const NEYNAR_API_KEY = process.env.NEYNAR_API_KEY
+
+// Where a tap on the notification lands. `m` carries the message index so the
+// share modal can offer the matching riddle instead of a random one.
+function notificationTargetPath(messageIndex: number): string {
+  return `/?notif=daily&share=1&m=${messageIndex}`
+}
+
+// Farcaster / Warpcast users via Neynar. An empty target_fids array is Neynar's
+// documented "broadcast to every subscriber of this app" -- it only reaches
+// people who added the mini app and enabled notifications.
+async function sendViaNeynar(title: string, body: string, targetUrl: string, notificationUuid: string) {
+  if (!NEYNAR_API_KEY) return { ok: false, error: "NEYNAR_API_KEY not set" }
+
+  const response = await fetch("https://api.neynar.com/v2/farcaster/frame/notifications", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-api-key": NEYNAR_API_KEY },
+    body: JSON.stringify({
+      target_fids: [],
+      notification: {
+        title: title.slice(0, 32),
+        body: body.slice(0, 128),
+        target_url: targetUrl,
+        uuid: notificationUuid,
+      },
+    }),
+  })
+
+  const text = await response.text()
+  if (!response.ok) {
+    console.error("[notifications] Neynar error:", response.status, text.slice(0, 300))
+    return { ok: false, error: `Neynar ${response.status}: ${text.slice(0, 200)}` }
+  }
+
+  let json: any = {}
+  try {
+    json = JSON.parse(text)
+  } catch {
+    // 202 async campaigns can return a non-JSON body; treat as accepted.
+  }
+  const delivery = json?.notification_deliveries
+  const delivered = Array.isArray(delivery)
+    ? delivery.filter((d: any) => d.status === "success").length
+    : Number(json?.success_count ?? 0)
+  const failed = Array.isArray(delivery)
+    ? delivery.filter((d: any) => d.status !== "success").length
+    : Number(json?.failure_count ?? 0)
+  return { ok: true, delivered, failed, raw: json }
+}
+
+// Best-effort stats for the response body only. Never blocks sending.
+async function fetchAudienceStats() {
+  try {
+    const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
+    const [{ count: farcasterUsers }, { count: baseTokens }] = await Promise.all([
+      supabase.from("user_profiles").select("*", { count: "exact", head: true }).gt("fid", 0).lt("fid", 2_000_000),
+      supabase.from("notification_tokens").select("*", { count: "exact", head: true }).eq("enabled", true),
+    ])
+    return { farcasterUsers: farcasterUsers ?? 0, baseTokens: baseTokens ?? 0 }
+  } catch (err) {
+    console.error("[notifications] audience stats failed (non-fatal):", err)
+    return { farcasterUsers: null, baseTokens: null }
+  }
+}
+
+// Deterministic per-day UUID so a retried cron cannot double-deliver on Neynar.
+function dailyUuid(dayKey: string, messageIndex: number): string {
+  const h = createHash("sha1").update(`bushido-toadz-daily:${dayKey}:${messageIndex}`).digest("hex")
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`
+}
+
+export async function GET(request: NextRequest) {
+  const denied = authorizeNotificationSender(request)
+  if (denied) return denied
+
+  const url = new URL(request.url)
+  const isCron = isVercelCronRequest(request)
+  const force = url.searchParams.get("force") === "1"
+  const previewOnly = url.searchParams.get("preview") === "1"
+  const now = new Date()
+  const dayKey = utcDayKey(now)
+
+  // Optional override for manual sends: ?m=<index> picks a specific message.
+  const requestedIndex = Number(url.searchParams.get("m"))
+  const daily = pickDailyMessage(now)
+  const messageIndex =
+    Number.isInteger(requestedIndex) && requestedIndex >= 0 && requestedIndex < DAILY_MESSAGES.length
+      ? requestedIndex
+      : daily.index
+  const message = DAILY_MESSAGES[messageIndex]
+
+  const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || "https://toadtracker.vercel.app"
+  const targetPath = notificationTargetPath(messageIndex)
+  const targetUrl = `${baseUrl}${targetPath}`
+
+  if (previewOnly) {
+    return NextResponse.json({ preview: true, dayKey, messageIndex, message, targetUrl })
+  }
+
+  // Guard against the same-day double send (cron retry, or cron + manual).
+  if (!force && (await hasRunToday(dayKey))) {
+    return NextResponse.json({
+      success: true,
+      skipped: true,
+      reason: `Already sent for ${dayKey}. Add ?force=1 to send again.`,
+      dayKey,
+    })
+  }
+
+  console.log(`[notifications] ${isCron ? "cron" : "manual"} run for ${dayKey}: "${message.title}"`)
+
+  const run: NotificationRun = {
+    dayKey,
+    ranAt: now.toISOString(),
+    trigger: isCron ? "cron" : "manual",
+    messageIndex,
+    title: message.title,
+    neynar: { ok: false },
+    baseTokens: { attempted: 0, successful: 0 },
+    baseDashboard: { audience: 0, sent: 0, failed: 0 },
+  }
+
+  // Every channel is isolated: one failing never stops the others.
+  const [neynar, baseTokens, baseDashboard, stats] = await Promise.all([
+    sendViaNeynar(message.title, message.body, targetUrl, dailyUuid(dayKey, messageIndex)).catch((err) => ({
+      ok: false,
+      error: err?.message || "Neynar request threw",
+    })),
+    sendBaseAppNotifications({
+      title: message.title,
+      body: message.body,
+      targetUrl,
+      notificationId: `daily-${dayKey}-${messageIndex}`,
+    }).catch((err) => ({ attempted: 0, successful: 0, invalid: 0, rateLimited: 0, errors: [err?.message || "threw"] })),
+    sendBaseDashboardNotifications({ title: message.title, message: message.body, targetPath }).catch((err) => ({
+      configured: false,
+      audience: 0,
+      attempted: 0,
+      sent: 0,
+      failed: 0,
+      errors: [err?.message || "threw"],
+    })),
+    fetchAudienceStats(),
+  ])
+
+  run.neynar = { ok: neynar.ok, delivered: (neynar as any).delivered, failed: (neynar as any).failed, error: (neynar as any).error }
+  run.baseTokens = { attempted: baseTokens.attempted, successful: baseTokens.successful, error: baseTokens.errors[0] }
+  run.baseDashboard = {
+    audience: baseDashboard.audience,
+    sent: baseDashboard.sent,
+    failed: baseDashboard.failed,
+    error: baseDashboard.errors[0],
+  }
+
+  await appendRun(run)
+
+  const success = neynar.ok || baseTokens.successful > 0 || baseDashboard.sent > 0
+  console.log(`[notifications] result:`, JSON.stringify(run))
+
+  return NextResponse.json(
+    {
+      success,
+      dayKey,
+      trigger: run.trigger,
+      message: { index: messageIndex, ...message },
+      targetUrl,
+      channels: {
+        neynar: run.neynar,
+        baseAppTokens: run.baseTokens,
+        baseDashboard: run.baseDashboard,
+      },
+      audience: stats,
+    },
+    { status: success ? 200 : 502 },
+  )
+}
+
+// Manual trigger with the same logic (Authorization: Bearer <CRON_SECRET>).
+export async function POST(request: NextRequest) {
+  return GET(request)
+}

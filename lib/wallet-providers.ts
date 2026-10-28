@@ -1,0 +1,317 @@
+"use client"
+
+/**
+ * One place that knows how to reach every wallet the app supports:
+ *
+ *  - farcaster : the Farcaster mini-app SDK provider (Warpcast / Farcaster clients)
+ *  - coinbase  : Coinbase Wallet — the Base App injected provider when inside Base App,
+ *                otherwise the Coinbase Wallet SDK (Smart Wallet popup, no extension needed)
+ *  - injected  : any EIP-6963 browser wallet (MetaMask, Rabby, Coinbase extension, ...)
+ *
+ * The hook (`useWallet`) picks a method; signing code (`lib/wallet-tx.ts`) asks this
+ * module for the *active* provider so trades are always signed by the wallet the user
+ * actually connected — never by whichever extension happens to own `window.ethereum`.
+ */
+
+export type WalletMethod = "farcaster" | "coinbase" | "injected"
+
+export type Eip1193Provider = {
+  request: (args: { method: string; params?: unknown[] | object }) => Promise<any>
+  on?: (event: string, handler: (...args: any[]) => void) => void
+  removeListener?: (event: string, handler: (...args: any[]) => void) => void
+  disconnect?: () => Promise<void>
+  isCoinbaseWallet?: boolean
+  isMetaMask?: boolean
+}
+
+export type WalletOption = {
+  method: WalletMethod
+  /** EIP-6963 reverse-DNS id for injected wallets, e.g. "io.metamask". */
+  rdns?: string
+  name: string
+  icon?: string
+  /** True when the wallet is present right now (extension installed / inside its app). */
+  ready: boolean
+}
+
+type MiniAppSdk = { wallet?: { getEthereumProvider?: () => Promise<any> } } | null | undefined
+
+type Eip6963Detail = {
+  info: { uuid: string; name: string; icon: string; rdns: string }
+  provider: Eip1193Provider
+}
+
+export const ACTIVE_WALLET_KEY = "toby_wallet_active"
+const DISCONNECTED_KEY = "toby_wallet_disconnected"
+
+// ---------------------------------------------------------------------------
+// EIP-6963 discovery
+// ---------------------------------------------------------------------------
+
+const discovered = new Map<string, Eip6963Detail>()
+let discoveryStarted = false
+
+function startDiscovery() {
+  if (discoveryStarted || typeof window === "undefined") return
+  discoveryStarted = true
+  window.addEventListener("eip6963:announceProvider", (event: any) => {
+    const detail = event?.detail as Eip6963Detail | undefined
+    if (detail?.info?.rdns && detail.provider) discovered.set(detail.info.rdns, detail)
+  })
+  window.dispatchEvent(new Event("eip6963:requestProvider"))
+}
+
+/** Every injected wallet we can see, deduplicated by rdns. */
+export function listInjectedWallets(): WalletOption[] {
+  startDiscovery()
+  const out: WalletOption[] = []
+  for (const d of discovered.values()) {
+    out.push({ method: "injected", rdns: d.info.rdns, name: d.info.name, icon: d.info.icon, ready: true })
+  }
+  // Legacy single-provider wallets that never announce via 6963.
+  const legacy = (window as any).ethereum as Eip1193Provider | undefined
+  if (legacy && out.length === 0) {
+    out.push({
+      method: "injected",
+      rdns: legacy.isCoinbaseWallet ? "com.coinbase.wallet" : legacy.isMetaMask ? "io.metamask" : "legacy",
+      name: legacy.isCoinbaseWallet ? "Coinbase Wallet" : legacy.isMetaMask ? "MetaMask" : "Browser wallet",
+      ready: true,
+    })
+  }
+  return out
+}
+
+function getInjectedProvider(rdns?: string): Eip1193Provider | null {
+  startDiscovery()
+  if (rdns && discovered.has(rdns)) return discovered.get(rdns)!.provider
+  const first = discovered.values().next().value as Eip6963Detail | undefined
+  return first?.provider ?? ((window as any).ethereum as Eip1193Provider | undefined) ?? null
+}
+
+// ---------------------------------------------------------------------------
+// Environment detection
+// ---------------------------------------------------------------------------
+
+export function isInsideBaseApp(): boolean {
+  if (typeof window === "undefined") return false
+  const eth = (window as any).ethereum
+  const ua = navigator.userAgent
+  // `isCoinbaseWallet` alone is NOT enough: the Coinbase Wallet desktop extension sets it
+  // too. Only the in-app browser sets `isCoinbaseBrowser` / a Coinbase user agent.
+  return !!(eth?.isCoinbaseBrowser || /CoinbaseWallet|Base App/i.test(ua))
+}
+
+export function isMobileBrowser(): boolean {
+  if (typeof navigator === "undefined") return false
+  return /android|iphone|ipad|ipod/i.test(navigator.userAgent)
+}
+
+// ---------------------------------------------------------------------------
+// Coinbase Wallet SDK (Smart Wallet popup for plain web browsers)
+// ---------------------------------------------------------------------------
+
+let coinbaseSdkProvider: Eip1193Provider | null = null
+
+async function getCoinbaseSdkProvider(): Promise<Eip1193Provider> {
+  if (coinbaseSdkProvider) return coinbaseSdkProvider
+  const { createCoinbaseWalletSDK } = await import("@coinbase/wallet-sdk")
+  const sdk = createCoinbaseWalletSDK({
+    appName: "Bushido Toad Tracker",
+    appLogoUrl: `${window.location.origin}/icon.png`,
+    appChainIds: [8453],
+    // "all" lets the popup offer both Smart Wallet and the Coinbase Wallet extension/app.
+    preference: { options: "all" },
+  })
+  coinbaseSdkProvider = sdk.getProvider() as unknown as Eip1193Provider
+  return coinbaseSdkProvider
+}
+
+/** Coinbase Wallet: Base App injected provider when inside Base App, SDK popup otherwise. */
+async function getCoinbaseProvider(): Promise<Eip1193Provider | null> {
+  if (typeof window === "undefined") return null
+  const eth = (window as any).ethereum as Eip1193Provider | undefined
+  if (eth?.isCoinbaseWallet) return eth
+  const ext = discovered.get("com.coinbase.wallet")
+  if (ext) return ext.provider
+  return getCoinbaseSdkProvider()
+}
+
+// ---------------------------------------------------------------------------
+// Resolve + remember the active provider
+// ---------------------------------------------------------------------------
+
+export type ActiveWallet = { method: WalletMethod; rdns?: string }
+
+export function readActiveWallet(): ActiveWallet | null {
+  try {
+    const raw = localStorage.getItem(ACTIVE_WALLET_KEY)
+    return raw ? (JSON.parse(raw) as ActiveWallet) : null
+  } catch {
+    return null
+  }
+}
+
+export function writeActiveWallet(active: ActiveWallet | null) {
+  try {
+    if (active) localStorage.setItem(ACTIVE_WALLET_KEY, JSON.stringify(active))
+    else localStorage.removeItem(ACTIVE_WALLET_KEY)
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+/** The user tapped Disconnect; suppress silent auto-reconnect until they connect again. */
+export function markUserDisconnected(flag: boolean) {
+  try {
+    if (flag) localStorage.setItem(DISCONNECTED_KEY, "1")
+    else localStorage.removeItem(DISCONNECTED_KEY)
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+export function wasUserDisconnected(): boolean {
+  try {
+    return localStorage.getItem(DISCONNECTED_KEY) === "1"
+  } catch {
+    return false
+  }
+}
+
+export async function resolveProvider(
+  method: WalletMethod,
+  sdk: MiniAppSdk,
+  rdns?: string,
+): Promise<Eip1193Provider | null> {
+  if (typeof window === "undefined") return null
+  switch (method) {
+    case "farcaster": {
+      if (!sdk?.wallet?.getEthereumProvider) return null
+      try {
+        const p = await sdk.wallet.getEthereumProvider()
+        return p && typeof p.request === "function" ? p : null
+      } catch {
+        return null
+      }
+    }
+    case "coinbase":
+      return getCoinbaseProvider()
+    case "injected":
+      return getInjectedProvider(rdns)
+  }
+}
+
+/**
+ * Provider for whatever wallet the user last connected. Falls back to the Farcaster SDK
+ * provider inside Farcaster and to any injected wallet on the web, so legacy sessions keep
+ * working before the user reconnects through the new picker.
+ */
+export async function getActiveProvider(sdk: MiniAppSdk): Promise<Eip1193Provider | null> {
+  if (typeof window === "undefined") return null
+  const active = readActiveWallet()
+  if (active) {
+    const p = await resolveProvider(active.method, sdk, active.rdns)
+    if (p) return p
+  }
+  const fc = await resolveProvider("farcaster", sdk)
+  if (fc) return fc
+  return getInjectedProvider()
+}
+
+/** Which wallets can the user pick from right now, in the order we'd recommend them. */
+export function listWalletOptions(sdk: MiniAppSdk, isFarcasterEnv: boolean): WalletOption[] {
+  if (typeof window === "undefined") return []
+  const opts: WalletOption[] = []
+
+  if (isFarcasterEnv && sdk?.wallet?.getEthereumProvider) {
+    opts.push({ method: "farcaster", name: "Farcaster wallet", ready: true })
+  }
+
+  const insideBaseApp = isInsideBaseApp()
+  opts.push({
+    method: "coinbase",
+    name: insideBaseApp ? "Base App wallet" : "Coinbase Wallet",
+    ready: true, // SDK popup means Coinbase Wallet is always reachable on the web
+  })
+
+  for (const inj of listInjectedWallets()) {
+    // Coinbase's extension is already covered by the coinbase option.
+    if (inj.rdns === "com.coinbase.wallet") continue
+    opts.push(inj)
+  }
+
+  return opts
+}
+
+const uniqueAddresses = (lists: unknown[]): string[] => {
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const list of lists) {
+    if (!Array.isArray(list)) continue
+    for (const a of list) {
+      if (typeof a !== "string" || !/^0x[0-9a-fA-F]{40}$/.test(a)) continue
+      const key = a.toLowerCase()
+      if (seen.has(key)) continue
+      seen.add(key)
+      out.push(a)
+    }
+  }
+  return out
+}
+
+/**
+ * Every account the wallet is willing to expose to this site, with the wallet's own
+ * picker shown where the wallet supports one.
+ *
+ * Wallets always put *their* active account first in `eth_requestAccounts`, and several
+ * (Coinbase Wallet, Base App, Farcaster) treat `wallet_requestPermissions` as a no-op, so
+ * "ask the wallet to switch" cannot work reliably. Instead we collect all permitted
+ * accounts and let the app choose which one to use.
+ */
+export async function requestAccountsWithPicker(provider: Eip1193Provider): Promise<string[]> {
+  // The Coinbase SDK remembers its session and hands back the same account without any
+  // UI, so the only way to offer a different account is to drop the session first.
+  if (provider === coinbaseSdkProvider) {
+    if (typeof provider.disconnect === "function") await provider.disconnect().catch(() => {})
+    return uniqueAddresses([await provider.request({ method: "eth_requestAccounts" })])
+  }
+
+  let permitted: unknown = null
+  try {
+    const perms = await provider.request({ method: "wallet_requestPermissions", params: [{ eth_accounts: {} }] })
+    const ethAccounts = Array.isArray(perms) ? perms.find((p: any) => p?.parentCapability === "eth_accounts") : null
+    permitted = ethAccounts?.caveats?.find((c: any) => c?.type === "restrictReturnedAccounts")?.value ?? null
+  } catch (err: any) {
+    // 4001 = user closed the picker; anything else means the method isn't supported.
+    if (err?.code === 4001) throw err
+  }
+
+  const requested = await provider.request({ method: "eth_requestAccounts" })
+  const current = await provider.request({ method: "eth_accounts" }).catch(() => [])
+  return uniqueAddresses([requested, permitted, current])
+}
+
+/** Why this wallet can't offer another account from inside the app, if it can't. */
+export function switchLimitation(method: WalletMethod, walletName: string | null): string {
+  if (method === "farcaster") {
+    return "Your Farcaster client controls this wallet, so it only exposes one account. Switch accounts in Warpcast, then reopen the app."
+  }
+  if (isInsideBaseApp()) {
+    return "Base App controls this wallet, so it only exposes one account. Switch accounts in Base App, then reopen the mini app."
+  }
+  const name = walletName ?? "your wallet"
+  return `${name} only shared one account with this site. Switch accounts inside ${name} and the app will follow automatically, or pick a different wallet below.`
+}
+
+/** Best-effort: tell the wallet we're done so it won't auto-approve `eth_accounts` next time. */
+export async function revokeProvider(provider: Eip1193Provider | null) {
+  if (!provider) return
+  if (typeof provider.disconnect === "function") {
+    await provider.disconnect().catch(() => {})
+  }
+  try {
+    await provider.request({ method: "wallet_revokePermissions", params: [{ eth_accounts: {} }] })
+  } catch {
+    /* most wallets don't support revoke; local state is cleared regardless */
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "functions": {
+    "app/api/daily-notifications/route.ts": {
+      "maxDuration": 60
+    },
+    "app/api/weekly-reset/route.ts": {
+      "maxDuration": 60
+    }
+  },
+  "crons": [
+    {
+      "path": "/api/daily-notifications",
+      "schedule": "0 15 * * *"
+    },
+    {
+      "path": "/api/weekly-reset",
+      "schedule": "0 4 * * 0"
+    }
+  ]
+}
