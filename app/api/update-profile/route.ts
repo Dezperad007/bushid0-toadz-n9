@@ -1,6 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server"
 import { createClient } from "@supabase/supabase-js"
 import { walletToFid } from "@/lib/wallet-fid"
+import { getVerifiedIdentity } from "@/lib/verified-identity"
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -10,7 +11,14 @@ const supabase = createClient(
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json()
-    const { fid, walletAddress, displayName, pfpUrl } = body
+    const { displayName, pfpUrl } = body
+    const identity = await getVerifiedIdentity(request)
+    if (!identity) {
+      return NextResponse.json({ error: "Authentication required" }, { status: 401 })
+    }
+    // Never trust body.fid / body.walletAddress: act only on the verified caller.
+    const fid: number | undefined = identity.kind === "farcaster" ? identity.fid : undefined
+    const walletAddress: string | undefined = identity.kind === "wallet" ? identity.wallet : undefined
 
     if (!fid && !walletAddress) {
       return NextResponse.json({ error: "FID or wallet address required" }, { status: 400 })

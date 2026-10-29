@@ -6,6 +6,7 @@ import { Card, CardContent } from "@/components/ui/card"
 import { useFarcasterSdk } from "@/hooks/use-farcaster-sdk"
 import { useQuickAuth } from "@/hooks/use-quick-auth"
 import { useWallet } from "@/hooks/use-wallet"
+import { authFetch } from "@/lib/auth-fetch"
 import { Coins, Trophy, Clock, Star, Target, Zap, ArrowLeft } from 'lucide-react'
 import Link from "next/link"
 
@@ -69,7 +70,7 @@ export default function GamePage() {
     if (!userFid && !wallet.address) return
 
     try {
-      const response = await fetch("/api/game-stats", {
+      const response = await authFetch(sdk, "/api/game-stats", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -90,14 +91,14 @@ export default function GamePage() {
     } finally {
       setIsLoading(false)
     }
-  }, [userFid, wallet.address])
+  }, [userFid, wallet.address, sdk])
 
   const updateGameStats = useCallback(
     async (gameData: { score?: number; playTime?: number; playSeconds?: number; treasures?: number; newSession?: boolean }) => {
       if (!userFid && !wallet.address) return
 
       try {
-        const response = await fetch("/api/game-stats", {
+        const response = await authFetch(sdk, "/api/game-stats", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -115,7 +116,7 @@ export default function GamePage() {
         console.error("Failed to update game stats:", error)
       }
     },
-    [userFid, wallet.address, fetchGameStats],
+    [userFid, wallet.address, fetchGameStats, sdk],
   )
 
   // Auto-start session when game iframe loads. NOTE: we no longer count a game here
@@ -177,24 +178,19 @@ export default function GamePage() {
         if (delta <= 0) return
         savedPlaySecondsRef.current = elapsedSeconds
         // Use sendBeacon for reliability during page unload
-        navigator.sendBeacon(
-          "/api/game-stats",
-          new Blob(
-            [JSON.stringify({
-              fid: userFid || undefined,
-              walletAddress: wallet.address || undefined,
-              action: "update",
-              gameData: { playSeconds: delta },
-            })],
-            { type: "application/json" }
-          )
-        )
+        // sendBeacon can't carry auth headers; keepalive fetch can.
+        void authFetch(sdk, "/api/game-stats", {
+          method: "POST",
+          keepalive: true,
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "update", gameData: { playSeconds: delta } }),
+        }).catch(() => {})
       }
     }
 
     document.addEventListener("visibilitychange", handleVisibility)
     return () => document.removeEventListener("visibilitychange", handleVisibility)
-  }, [sessionStartTime, sessionSaved, userFid, wallet.address])
+  }, [sessionStartTime, sessionSaved, sdk])
 
   // Listen for postMessage from the SuperToby game (inside the Remix.gg iframe) for
   // automatic score syncing. The game itself must post a message when a run ends —

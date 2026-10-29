@@ -1,6 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server"
 import { pointsDatabase, supabase } from "@/lib/database"
 import { walletToFid } from "@/lib/wallet-fid"
+import { getVerifiedIdentity } from "@/lib/verified-identity"
 
 // Force dynamic rendering
 export const dynamic = "force-dynamic"
@@ -181,14 +182,21 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json()
-    const { fid, walletAddress, action, gameData } = body
+    const { action, gameData } = body
+    const identity = await getVerifiedIdentity(request)
+    if (!identity) {
+      return NextResponse.json({ error: "Authentication required" }, { status: 401 })
+    }
+    // Never trust body.fid / body.walletAddress: act only on the verified caller.
+    const fid: number | undefined = identity.kind === "farcaster" ? identity.fid : undefined
+    const walletAddress: string | undefined = identity.kind === "wallet" ? identity.wallet : undefined
 
     // Accept either FID or wallet address
     if (!fid && !walletAddress) {
       return NextResponse.json({ error: "FID or wallet address required" }, { status: 400 })
     }
 
-    const userFid = fid ? Number.parseInt(fid) : null
+    const userFid = fid ? fid : null
     const wallet = walletAddress?.toLowerCase()
 
     // Handle "get" action for fetching stats
