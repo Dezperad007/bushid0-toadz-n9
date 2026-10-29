@@ -2,7 +2,7 @@ import { type NextRequest, NextResponse } from "next/server"
 
 export async function GET(request: NextRequest) {
   // Handle GET requests to the frame endpoint
-  const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || "https://bushid0toadtracker.vercel.app"
+  const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || "https://toadtracker.vercel.app"
 
   // Use the same mystical toad scroll image for all frame components
   const sharedImageUrl = `${baseUrl}/toad-scroll-share.jpeg?v=2`
@@ -75,7 +75,7 @@ export async function POST(request: NextRequest) {
     const buttonIndex = untrustedData?.buttonIndex
 
     let responseHtml = ""
-    const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || "https://bushid0toadtracker.vercel.app"
+    const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || "https://toadtracker.vercel.app"
     const sharedImageUrl = `${baseUrl}/toad-scroll-share.jpeg?v=2`
 
     // Create response embed
@@ -161,7 +161,7 @@ export async function POST(request: NextRequest) {
     console.error("Frame API error:", error)
 
     // Return a valid frame response even on error
-    const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || "https://bushid0toadtracker.vercel.app"
+    const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || "https://toadtracker.vercel.app"
     const sharedImageUrl = `${baseUrl}/toad-scroll-share.jpeg?v=2`
     const errorEmbed = {
       version: "next",

@@ -100,7 +100,7 @@ export async function GET(request: NextRequest) {
       : daily.index
   const message = DAILY_MESSAGES[messageIndex]
 
-  const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || "https://bushid0toadtracker.vercel.app"
+  const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || "https://toadtracker.vercel.app"
   const targetPath = notificationTargetPath(messageIndex)
   const targetUrl = `${baseUrl}${targetPath}`
 

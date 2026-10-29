@@ -1216,7 +1216,7 @@ Seek toadgod's wisdom: ${shareUrl}`
     setSharingClaim(true)
 
     try {
-      const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || "https://bushid0toadtracker.vercel.app"
+      const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || "https://toadtracker.vercel.app"
 
       // Embed the animated per-token reveal page. It carries OG + fc:frame meta,
       // so the cast preview shows this token's artwork card with the amount and

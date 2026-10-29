@@ -39,7 +39,7 @@ export async function GET(request: NextRequest) {
     // Handle special actions
     if (action === "generate-referral") {
       const referralCode = `TOAD${userFid}${Date.now().toString(36).toUpperCase()}`
-      const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || "https://bushid0toadtracker.vercel.app"
+      const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || "https://toadtracker.vercel.app"
 
       return NextResponse.json({
         referralCode,

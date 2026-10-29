@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from "next/server"
 /**
  * Deep link redirect for opening the mini app in Farcaster/Base clients.
  * 
- * Usage: Share https://bushid0toadtracker.vercel.app/api/open  
+ * Usage: Share https://toadtracker.vercel.app/api/open  
  * Or link from bushidotoadtracker.world -> /api/open
  * 
  * - Android Base app: uses go.cb-w.com universal link to open dapp browser
@@ -12,7 +12,7 @@ import { NextResponse, type NextRequest } from "next/server"
  */
 export async function GET(request: NextRequest) {
   const userAgent = request.headers.get("user-agent")?.toLowerCase() || ""
-  const appUrl = "https://bushid0toadtracker.vercel.app"
+  const appUrl = "https://toadtracker.vercel.app"
   const encodedUrl = encodeURIComponent(appUrl)
 
   const isAndroid = /android/i.test(userAgent)
