@@ -103,7 +103,7 @@ export function VaultGallery({ addresses, focus, walletNames, onOpenExternal }: 
         <button
           type="button"
           onClick={() => mutate()}
-          className="mt-3 rounded bg-[#7B61FF] px-4 py-1.5 text-sm text-white hover:bg-[#1652F0]"
+          className="mt-3 rounded bg-[#1652F0] px-4 py-1.5 text-sm text-white hover:bg-[#2a66ff]"
         >
           Try again
         </button>
@@ -149,10 +149,10 @@ export function VaultGallery({ addresses, focus, walletNames, onOpenExternal }: 
               type="button"
               onClick={() => setFilter(active ? "ALL" : c.collection.key)}
               aria-pressed={active}
-              className={`vault-rise relative flex flex-col items-center gap-1 rounded-lg border p-3 transition-all duration-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7B61FF] ${
+              className={`vault-rise relative flex flex-col items-center gap-1 rounded-lg border p-3 transition-all duration-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e0b23a] ${
                 active
-                  ? "border-[#7B61FF] bg-[#7B61FF]/10 shadow-[0_0_24px_-8px_rgba(123,97,255,0.7)]"
-                  : "border-[#7B61FF]/25 bg-[#001F3F] hover:border-[#7B61FF]/60"
+                  ? "border-[#e0b23a] bg-[#e0b23a]/10 shadow-[0_0_24px_-8px_rgba(224,178,58,0.7)]"
+                  : "border-[#1652F0]/25 bg-[#001F3F] hover:border-[#e0b23a]/60"
               }`}
             >
               <Seal share={share} active={active} value={unavailable.has(c.collection.key) ? "?" : c.uniqueCount} />
@@ -200,7 +200,7 @@ export function VaultGallery({ addresses, focus, walletNames, onOpenExternal }: 
               <button
                 type="button"
                 onClick={() => setFilter("ALL")}
-                className="ml-2 text-[#7B61FF] underline-offset-2 hover:underline"
+                className="ml-2 text-[#e0b23a] underline-offset-2 hover:underline"
               >
                 show all
               </button>
@@ -214,7 +214,7 @@ export function VaultGallery({ addresses, focus, walletNames, onOpenExternal }: 
               onClick={() => setSort((s) => (s === "id" ? "rarity" : "id"))}
               aria-pressed={sort === "rarity"}
               className={`inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] transition-colors ${
-                sort === "rarity" ? "bg-[#7B61FF]/20 text-[#B7A9FF]" : "text-gray-400 hover:text-white"
+                sort === "rarity" ? "bg-[#e0b23a]/20 text-[#fff1b8]" : "text-gray-400 hover:text-white"
               }`}
             >
               <ArrowDownWideNarrow className="h-3.5 w-3.5" aria-hidden="true" />
@@ -244,7 +244,7 @@ export function VaultGallery({ addresses, focus, walletNames, onOpenExternal }: 
       {visible.length === 0 && sealed.length === 0 ? (
         <EmptyVault filter={filter} onOpenExternal={onOpenExternal} />
       ) : visible.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-[#7B61FF]/30 p-6 text-center">
+        <div className="rounded-lg border border-dashed border-[#1652F0]/30 p-6 text-center">
           <div className="font-serif text-base tracking-wide text-white">Nothing revealed yet</div>
           <p className="mx-auto mt-1 max-w-sm text-xs leading-relaxed text-gray-400 text-pretty">
             Every token here is still sealed. They are shelved below until the contract publishes their traits.
@@ -277,9 +277,9 @@ export function VaultGallery({ addresses, focus, walletNames, onOpenExternal }: 
             onClick={() => setShowSealed((v) => !v)}
             aria-expanded={showSealed}
             aria-controls="sealed-grid"
-            className="group flex items-center gap-3 rounded-lg border border-[#7B61FF]/20 bg-[#001F3F]/60 px-4 py-3 text-left transition-colors hover:border-[#7B61FF]/50"
+            className="group flex items-center gap-3 rounded-lg border border-[#1652F0]/20 bg-[#001F3F]/60 px-4 py-3 text-left transition-colors hover:border-[#e0b23a]/50"
           >
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#7B61FF]/40 text-[#B7A9FF]">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#e0b23a]/40 text-[#fff1b8]">
               <Lock className="h-3.5 w-3.5" aria-hidden="true" />
             </span>
             <span className="flex min-w-0 flex-1 flex-col">
@@ -336,13 +336,13 @@ function Seal({ share, active, value }: { share: number; active: boolean; value:
   return (
     <div className="relative h-16 w-16">
       <svg viewBox="0 0 64 64" className="h-16 w-16 -rotate-90" aria-hidden="true">
-        <circle cx="32" cy="32" r={r} fill="none" stroke="rgba(123,97,255,0.18)" strokeWidth="2" />
+        <circle cx="32" cy="32" r={r} fill="none" stroke="rgba(22,82,240,0.25)" strokeWidth="2" />
         <circle
           cx="32"
           cy="32"
           r={r}
           fill="none"
-          stroke={active ? "#B7A9FF" : "#7B61FF"}
+          stroke={active ? "#fff1b8" : "#e0b23a"}
           strokeWidth="2"
           strokeLinecap="round"
           strokeDasharray={`${dash} ${c - dash}`}
@@ -359,7 +359,7 @@ function Seal({ share, active, value }: { share: number; active: boolean; value:
 function EmptyVault({ filter, onOpenExternal }: { filter: Filter; onOpenExternal: (url: string) => void }) {
   const collection = filter === "ALL" ? null : TOBYWORLD_NFT_COLLECTIONS[filter]
   return (
-    <div className="rounded-lg border border-dashed border-[#7B61FF]/30 p-8 text-center">
+    <div className="rounded-lg border border-dashed border-[#1652F0]/30 p-8 text-center">
       <div className="font-serif text-lg tracking-wide text-white">
         {collection ? `No ${collection.shortName} yet` : "Your vault is empty"}
       </div>
@@ -374,7 +374,7 @@ function EmptyVault({ filter, onOpenExternal }: { filter: Filter; onOpenExternal
             key={c.key}
             type="button"
             onClick={() => onOpenExternal(`https://opensea.io/assets/base/${c.address}`)}
-            className="rounded border border-[#7B61FF]/40 px-3 py-1.5 text-xs text-white transition-colors hover:bg-[#7B61FF]/15"
+            className="rounded border border-[#e0b23a]/40 px-3 py-1.5 text-xs text-white transition-colors hover:bg-[#e0b23a]/15"
           >
             Browse {c.shortName}
           </button>
@@ -389,19 +389,19 @@ function VaultSkeleton() {
     <div className="flex flex-col gap-6" aria-busy="true" aria-label="Loading vault">
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
         {[0, 1, 2, 3].map((i) => (
-          <div key={i} className="flex flex-col items-center gap-2 rounded-lg border border-[#7B61FF]/15 bg-[#001F3F] p-3">
-            <div className="h-16 w-16 animate-pulse rounded-full bg-[#7B61FF]/10" />
-            <div className="h-3 w-14 animate-pulse rounded bg-[#7B61FF]/10" />
+          <div key={i} className="flex flex-col items-center gap-2 rounded-lg border border-[#1652F0]/15 bg-[#001F3F] p-3">
+            <div className="h-16 w-16 animate-pulse rounded-full bg-[#1652F0]/15" />
+            <div className="h-3 w-14 animate-pulse rounded bg-[#1652F0]/15" />
           </div>
         ))}
       </div>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
         {Array.from({ length: 6 }).map((_, i) => (
-          <div key={i} className="overflow-hidden rounded-lg border border-[#7B61FF]/15 bg-[#001F3F]">
-            <div className="aspect-square animate-pulse bg-[#7B61FF]/10" />
+          <div key={i} className="overflow-hidden rounded-lg border border-[#1652F0]/15 bg-[#001F3F]">
+            <div className="aspect-square animate-pulse bg-[#1652F0]/15" />
             <div className="flex flex-col gap-2 p-3">
-              <div className="h-3 w-3/4 animate-pulse rounded bg-[#7B61FF]/10" />
-              <div className="h-2.5 w-1/2 animate-pulse rounded bg-[#7B61FF]/10" />
+              <div className="h-3 w-3/4 animate-pulse rounded bg-[#1652F0]/15" />
+              <div className="h-2.5 w-1/2 animate-pulse rounded bg-[#1652F0]/15" />
             </div>
           </div>
         ))}

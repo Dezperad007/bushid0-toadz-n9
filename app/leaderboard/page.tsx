@@ -295,10 +295,25 @@ function LeaderboardContent() {
   if (isLoading && !leaderboard) {
     return (
       <SafeAreaWrapper>
-        <div className="min-h-screen bg-black flex justify-center items-center">
-          <div className="bg-[#001F3F] border-2 border-[#7B61FF] rounded-lg p-8 text-white text-center">
-            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-[#7B61FF] mx-auto mb-4"></div>
-            <div>Loading Bushid0 Toadz...</div>
+        <div className="min-h-screen bg-[#000d1a] p-3 sm:p-5" role="status" aria-live="polite">
+          <div className="mx-auto max-w-4xl">
+            <div className="mb-2 h-8 w-48 animate-pulse rounded bg-[#1652F0]/20" />
+            <div className="mb-6 h-4 w-64 animate-pulse rounded bg-[#1652F0]/10" />
+            <div className="mb-4 h-10 w-full animate-pulse rounded-lg bg-[#001F3F]" />
+            <div className="space-y-3">
+              {Array.from({ length: 6 }).map((_, i) => (
+                <div key={i} className="flex items-center gap-4 rounded-xl border border-[#1652F0]/20 bg-[#001F3F] p-4">
+                  <div className="h-8 w-8 animate-pulse rounded bg-[#e0b23a]/20" />
+                  <div className="h-10 w-10 animate-pulse rounded-full bg-[#1652F0]/20" />
+                  <div className="flex-1 space-y-2">
+                    <div className="h-3 w-1/3 animate-pulse rounded bg-[#1652F0]/20" />
+                    <div className="h-2.5 w-1/4 animate-pulse rounded bg-[#1652F0]/10" />
+                  </div>
+                  <div className="h-5 w-16 animate-pulse rounded bg-[#e0b23a]/20" />
+                </div>
+              ))}
+            </div>
+            <span className="sr-only">Loading the bushidØ toadz leaderboard…</span>
           </div>
         </div>
       </SafeAreaWrapper>
@@ -308,13 +323,14 @@ function LeaderboardContent() {
   if (error) {
     return (
       <SafeAreaWrapper>
-        <div className="min-h-screen bg-black flex justify-center items-center p-4">
-          <div className="bg-[#001F3F] border-2 border-red-500 rounded-lg p-8 text-white text-center max-w-md">
-            <div className="text-red-400 mb-4">Error Loading Leaderboard</div>
+        <div className="min-h-screen bg-[#000d1a] flex justify-center items-center p-4" role="alert">
+          <div className="bg-[#001F3F] border border-red-500/60 rounded-xl p-8 text-white text-center max-w-md">
+            <div className="text-red-300 font-semibold mb-2">🌫️ the mist rolled in</div>
+            <div className="text-white mb-3">The leaderboard could not load.</div>
             <div className="text-sm text-gray-400 mb-4">{error}</div>
             <Button
               onClick={() => fetchLeaderboard(currentPage, searchTerm)}
-              className="bg-[#7B61FF] hover:bg-[#1652F0]"
+              className="bg-[#1652F0] hover:bg-[#2a66ff]"
             >
               Try Again
             </Button>
@@ -326,14 +342,14 @@ function LeaderboardContent() {
 
   return (
     <SafeAreaWrapper>
-      <div className="min-h-screen bg-black text-white p-3 sm:p-5">
+      <div className="min-h-screen bg-[radial-gradient(ellipse_at_top,#0a2a52_0%,#001126_45%,#000d1a_100%)] text-white p-3 pb-24 sm:p-5">
         <div className="max-w-4xl mx-auto">
 
           {/* Pulse animation for current user */}
           <style>{`
             @keyframes glowPulse {
-              0%, 100% { box-shadow: 0 0 4px rgba(123, 97, 255, 0.3), inset 0 0 4px rgba(123, 97, 255, 0.05); border-color: rgba(123, 97, 255, 0.5); }
-              50% { box-shadow: 0 0 16px rgba(123, 97, 255, 0.6), inset 0 0 8px rgba(123, 97, 255, 0.1); border-color: rgba(123, 97, 255, 0.9); }
+              0%, 100% { box-shadow: 0 0 4px rgba(224, 178, 58, 0.3), inset 0 0 4px rgba(224, 178, 58, 0.05); border-color: rgba(224, 178, 58, 0.5); }
+              50% { box-shadow: 0 0 16px rgba(224, 178, 58, 0.6), inset 0 0 8px rgba(224, 178, 58, 0.1); border-color: rgba(224, 178, 58, 0.9); }
             }
             .glow-pulse {
               animation: glowPulse 3s ease-in-out infinite;
@@ -343,59 +359,63 @@ function LeaderboardContent() {
           {/* Header */}
           <div className="mb-6">
             <div className="flex items-center justify-between mb-4">
-              <h1 className="text-2xl sm:text-3xl font-bold text-balance">Bushid0 Toadz</h1>
+              <div>
+                <p className="text-[10px] uppercase tracking-[0.3em] text-[#e0b23a]">⛩️ leaderboard</p>
+                <h1 className="text-2xl sm:text-3xl font-bold text-balance">bushidØ toadz</h1>
+              </div>
               <div className="flex gap-2">
                 {isLoggedIn && (
                   <Button
                     onClick={() => setShowEditProfile(true)}
-                    className="bg-gray-700 hover:bg-gray-600 text-sm"
+                    className="border border-[#e0b23a]/50 bg-transparent text-[#fff1b8] hover:bg-[#e0b23a]/10 text-sm"
                   >
                     Edit Profile
                   </Button>
                 )}
-                <Button onClick={() => window.history.back()} className="bg-[#7B61FF] hover:bg-[#1652F0] text-sm">
+                <Button onClick={() => window.history.back()} className="bg-[#1652F0] hover:bg-[#2a66ff] text-sm">
                   Back
                 </Button>
               </div>
             </div>
 
-            <div className="text-sm text-gray-400 mb-4">
-              Top ToadGods warriors ranked by points, scores, and achievements
+            <div className="text-sm text-sky-100/60 mb-4 text-pretty">
+              the toadgang, ranked by points, scores and patience. 🔺
             </div>
 
             {/* Search */}
             <div className="mb-4">
               <input
-                type="text"
-                placeholder="Search by username or FID..."
+                type="search"
+                aria-label="Search the leaderboard by username or FID"
+                placeholder="Search by username or FID…"
                 value={searchTerm}
                 onChange={(e) => handleSearch(e.target.value)}
-                className="w-full bg-gray-900 border border-gray-700 rounded-lg px-4 py-2 text-white placeholder-gray-400 focus:outline-none focus:border-blue-500"
+                className="w-full rounded-lg border border-[#1652F0]/40 bg-[#001F3F] px-4 py-2.5 text-white placeholder:text-sky-100/40 focus:border-[#e0b23a] focus:outline-none focus:ring-2 focus:ring-[#e0b23a]/30"
               />
             </div>
 
             {/* Stats */}
             {leaderboard && (
-              <div className="bg-gray-900 border border-gray-700 rounded-lg p-4 mb-4">
+              <div className="rounded-xl border border-[#1652F0]/30 bg-[#001F3F]/80 p-4 mb-4">
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-center">
                   <div>
-                    <div className="text-2xl font-bold text-blue-400">{leaderboard.totalUsers}</div>
+                    <div className="text-2xl font-bold text-sky-300 tabular-nums">{leaderboard.totalUsers.toLocaleString()}</div>
                     <div className="text-xs text-gray-400">Active Warriors</div>
                   </div>
                   <div>
-                    <div className="text-2xl font-bold text-green-400">
-                      {leaderboard.users.reduce((sum, user) => sum + user.gamesPlayed, 0)}
+                    <div className="text-2xl font-bold text-sky-300 tabular-nums">
+                      {leaderboard.users.reduce((sum, user) => sum + user.gamesPlayed, 0).toLocaleString()}
                     </div>
                     <div className="text-xs text-gray-400">Games Played</div>
                   </div>
                   <div>
-                    <div className="text-2xl font-bold text-yellow-400">
+                    <div className="text-2xl font-bold text-[#fff1b8] tabular-nums">
                       {leaderboard.users.reduce((sum, user) => sum + user.totalScore, 0).toLocaleString()}
                     </div>
                     <div className="text-xs text-gray-400">Total Score</div>
                   </div>
                   <div>
-                    <div className="text-2xl font-bold text-purple-400">
+                    <div className="text-2xl font-bold text-[#e0b23a] tabular-nums">
                       {leaderboard.users.reduce((sum, user) => sum + user.points, 0).toLocaleString()}
                     </div>
                     <div className="text-xs text-gray-400">Total Points</div>
@@ -407,9 +427,9 @@ function LeaderboardContent() {
 
           {/* Edit Profile Modal */}
           {showEditProfile && (
-            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-              <div className="bg-gray-900 border border-gray-600 rounded-xl p-6 w-full max-w-sm">
-                <h2 className="text-lg font-bold text-white mb-4">Edit Your Profile</h2>
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="edit-profile-title">
+              <div className="bg-[#001126] border border-[#e0b23a]/40 rounded-xl p-6 w-full max-w-sm">
+                <h2 id="edit-profile-title" className="text-lg font-bold text-white mb-4">Edit Your Profile</h2>
 
                 <label className="block text-xs text-gray-400 mb-1">Display Name</label>
                 <input
@@ -418,7 +438,7 @@ function LeaderboardContent() {
                   onChange={(e) => setEditName(e.target.value)}
                   placeholder="Your display name"
                   maxLength={50}
-                  className="w-full bg-gray-800 border border-gray-600 rounded-lg px-3 py-2 text-white placeholder-gray-500 focus:outline-none focus:border-[#7B61FF] mb-4"
+                  className="w-full bg-gray-800 border border-gray-600 rounded-lg px-3 py-2 text-white placeholder-gray-500 focus:outline-none focus:border-[#e0b23a] mb-4"
                 />
 
                 <label className="block text-xs text-gray-400 mb-1">Profile Picture</label>
@@ -428,11 +448,11 @@ function LeaderboardContent() {
                     value={editPfpUrl}
                     onChange={(e) => setEditPfpUrl(e.target.value)}
                     placeholder="Paste image URL or upload below"
-                    className="flex-1 bg-gray-800 border border-gray-600 rounded-lg px-3 py-2 text-white placeholder-gray-500 focus:outline-none focus:border-[#7B61FF] text-sm"
+                    className="flex-1 bg-gray-800 border border-gray-600 rounded-lg px-3 py-2 text-white placeholder-gray-500 focus:outline-none focus:border-[#e0b23a] text-sm"
                   />
                 </div>
                 <label className="block w-full cursor-pointer mb-2">
-                  <div className={`flex items-center justify-center gap-2 bg-gray-800 border border-dashed border-gray-500 rounded-lg px-3 py-2.5 text-sm hover:border-[#7B61FF] hover:bg-gray-750 transition-colors ${isUploadingPfp ? "opacity-50 pointer-events-none" : ""}`}>
+                  <div className={`flex items-center justify-center gap-2 bg-gray-800 border border-dashed border-gray-500 rounded-lg px-3 py-2.5 text-sm hover:border-[#e0b23a] hover:bg-gray-750 transition-colors ${isUploadingPfp ? "opacity-50 pointer-events-none" : ""}`}>
                     <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg>
                     <span className="text-gray-400">{isUploadingPfp ? "Uploading..." : "Upload from photos"}</span>
                   </div>
@@ -470,7 +490,7 @@ function LeaderboardContent() {
                   <Button
                     onClick={handleSaveProfile}
                     disabled={isSavingProfile || !editName.trim()}
-                    className="flex-1 bg-[#7B61FF] hover:bg-[#1652F0] disabled:opacity-50"
+                    className="flex-1 bg-[#1652F0] hover:bg-[#2a66ff] disabled:opacity-50"
                   >
                     {isSavingProfile ? "Saving..." : "Save"}
                   </Button>
@@ -491,29 +511,29 @@ function LeaderboardContent() {
             <div className="mb-6">
               <h3 className="text-sm font-semibold text-gray-400 mb-2 flex items-center gap-2">
                 <span>Your Position</span>
-                <span className="text-xs text-gray-500">(scroll down to see full leaderboard)</span>
+                
               </h3>
-              <div className="glow-pulse bg-[#7B61FF]/10 border-2 border-[#7B61FF] rounded-lg p-4">
+              <div className="glow-pulse bg-[#e0b23a]/10 border-2 border-[#e0b23a] rounded-xl p-3 sm:p-4">
                 <div className="flex items-center justify-between">
-                  <div className="flex items-center space-x-4">
-                    <div className="text-center min-w-[50px]">
-                      <div className="text-2xl font-bold text-[#7B61FF]">#{currentUserPosition.rank}</div>
+                  <div className="flex min-w-0 items-center gap-3 sm:gap-4">
+                    <div className="text-center min-w-[44px]">
+                      <div className="text-2xl font-bold text-[#e0b23a]">#{currentUserPosition.rank}</div>
                     </div>
                     <img
                       src={currentUserPosition.pfpUrl || `https://api.dicebear.com/7.x/identicon/svg?seed=${currentUserPosition.fid || currentUserPosition.walletAddress}`}
                       alt={currentUserPosition.displayName}
-                      className="w-12 h-12 rounded-full border-2 border-[#7B61FF]"
+                      className="w-12 h-12 rounded-full border-2 border-[#e0b23a]"
                       onError={(e) => {
                         (e.target as HTMLImageElement).src = `https://api.dicebear.com/7.x/identicon/svg?seed=${currentUserPosition.fid || currentUserPosition.walletAddress}`
                       }}
                     />
                     <div>
-                      <p className="font-semibold text-white">{currentUserPosition.displayName}</p>
-                      <p className="text-sm text-gray-400">{currentUserPosition.username}</p>
+                      <p className="truncate font-semibold text-white">{currentUserPosition.displayName}</p>
+                      <p className="truncate text-sm text-sky-100/60">{currentUserPosition.username}</p>
                     </div>
                   </div>
                   <div className="text-right">
-                    <div className="text-xl font-bold text-[#7B61FF]">{currentUserPosition.points?.toLocaleString() || 0}</div>
+                    <div className="text-xl font-bold text-[#e0b23a]">{currentUserPosition.points?.toLocaleString() || 0}</div>
                     <div className="text-xs text-gray-400">points</div>
                   </div>
                 </div>
@@ -523,39 +543,40 @@ function LeaderboardContent() {
 
           {/* Leaderboard */}
           {leaderboard && leaderboard.users.length > 0 ? (
-            <div className="space-y-3">
+            <ol className="space-y-3" aria-label="Leaderboard rankings">
               {leaderboard.users.map((user) => {
                 const isSelf = isCurrentUser(user)
                 return (
-                  <div
+                  <li
                     key={user.fid || user.walletAddress}
-                    className={`bg-gray-900 border rounded-lg p-4 transition-all duration-200 hover:bg-gray-800 ${
+                    aria-current={isSelf ? "true" : undefined}
+                    className={`rounded-xl border bg-[#001F3F]/90 p-3 sm:p-4 transition-colors duration-200 hover:bg-[#0a2a52] ${
                       isSelf
-                        ? "glow-pulse border-[#7B61FF] bg-[#7B61FF]/5"
+                        ? "glow-pulse border-[#e0b23a] bg-[#e0b23a]/5"
                         : user.rank <= 3
                           ? user.rank === 1
-                            ? "border-yellow-500 bg-gradient-to-r from-yellow-900/20 to-gray-900"
+                            ? "border-[#e0b23a] bg-gradient-to-r from-[#e0b23a]/15 to-[#001F3F]"
                             : user.rank === 2
-                              ? "border-gray-400 bg-gradient-to-r from-gray-700/20 to-gray-900"
-                              : "border-orange-600 bg-gradient-to-r from-orange-900/20 to-gray-900"
-                          : "border-gray-700"
+                              ? "border-slate-300/70 bg-gradient-to-r from-slate-300/10 to-[#001F3F]"
+                              : "border-amber-700 bg-gradient-to-r from-amber-700/15 to-[#001F3F]"
+                          : "border-[#1652F0]/25"
                     }`}
                   >
                     <div className="flex items-center justify-between">
-                      <div className="flex items-center space-x-4">
+                      <div className="flex min-w-0 flex-1 items-center gap-3 sm:gap-4">
                         {/* Rank */}
                         <div className="text-center min-w-[40px]">
                           <div
-                            className={`text-2xl font-bold ${
+                            className={`text-xl sm:text-2xl font-bold tabular-nums ${
                               isSelf
-                                ? "text-[#7B61FF]"
+                                ? "text-[#e0b23a]"
                                 : user.rank === 1
-                                  ? "text-yellow-400"
+                                  ? "text-[#e0b23a]"
                                   : user.rank === 2
-                                    ? "text-gray-400"
+                                    ? "text-slate-200"
                                     : user.rank === 3
-                                      ? "text-orange-400"
-                                      : "text-blue-400"
+                                      ? "text-amber-500"
+                                      : "text-sky-300"
                             }`}
                           >
                             #{user.rank}
@@ -564,7 +585,7 @@ function LeaderboardContent() {
                             <div className="text-lg">{user.rank === 1 ? "🥇" : user.rank === 2 ? "🥈" : "🥉"}</div>
                           )}
                           {isSelf && (
-                            <div className="text-[10px] text-[#7B61FF] font-semibold mt-0.5">YOU</div>
+                            <div className="text-[10px] text-[#e0b23a] font-semibold mt-0.5">YOU</div>
                           )}
                         </div>
 
@@ -579,12 +600,12 @@ function LeaderboardContent() {
                         />
 
                         {/* Last Active */}
-                        <div className="text-xs text-gray-500 ml-auto">{formatLastActive(user.lastActive)}</div>
+                        <div className="ml-auto hidden text-xs text-sky-100/50 sm:block">{formatLastActive(user.lastActive)}</div>
                       </div>
 
                       {/* Points */}
-                      <div className="text-right">
-                        <div className={`text-lg font-bold ${isSelf ? "text-[#7B61FF]" : "text-green-400"}`}>
+                      <div className="shrink-0 pl-2 text-right">
+                        <div className={`text-lg font-bold tabular-nums ${isSelf ? "text-[#fff1b8]" : "text-[#e0b23a]"}`}>
                           {user.points.toLocaleString()}
                         </div>
                         <div className="text-xs text-gray-400">points</div>
@@ -592,54 +613,55 @@ function LeaderboardContent() {
                     </div>
 
                     {/* Detailed Stats */}
-                    <div className="mt-4 grid grid-cols-3 gap-4 text-sm">
+                    <div className="mt-3 grid grid-cols-3 gap-x-2 gap-y-3 border-t border-[#1652F0]/20 pt-3 text-sm">
                       <div className="text-center">
-                        <div className="font-semibold text-blue-400">{user.highScore.toLocaleString()}</div>
+                        <div className="font-semibold text-sky-300">{user.highScore.toLocaleString()}</div>
                         <div className="text-xs text-gray-400">High Score</div>
                       </div>
                       <div className="text-center">
-                        <div className="font-semibold text-cyan-400">
+                        <div className="font-semibold text-sky-300">
                           {(user.gamesPlayed > 0 ? Math.round(user.totalScore / user.gamesPlayed) : 0).toLocaleString()}
                         </div>
                         <div className="text-xs text-gray-400">Avg Score</div>
                       </div>
                       <div className="text-center">
-                        <div className="font-semibold text-green-400">{user.treasuresFound.toLocaleString()}</div>
+                        <div className="font-semibold text-[#e0b23a]">{user.treasuresFound.toLocaleString()}</div>
                         <div className="text-xs text-gray-400">Treasures</div>
                       </div>
                       <div className="text-center">
-                        <div className="font-semibold text-purple-400">{user.gamesPlayed}</div>
+                        <div className="font-semibold text-sky-300">{user.gamesPlayed.toLocaleString()}</div>
                         <div className="text-xs text-gray-400">Games</div>
                       </div>
                       <div className="text-center">
-                        <div className="font-semibold text-orange-400">{formatTime(user.timePlayedMinutes)}</div>
+                        <div className="font-semibold text-sky-300">{formatTime(user.timePlayedMinutes)}</div>
                         <div className="text-xs text-gray-400">Play Time</div>
                       </div>
                       <div className="text-center">
-                        <div className="font-semibold text-yellow-400">{user.totalScore.toLocaleString()}</div>
+                        <div className="font-semibold text-[#e0b23a]">{user.totalScore.toLocaleString()}</div>
                         <div className="text-xs text-gray-400">Total Score</div>
                       </div>
                     </div>
 
                     {/* Additional Stats */}
-                    <div className="mt-3 flex justify-between text-xs text-gray-500">
+                    <div className="mt-3 flex justify-between gap-2 text-xs text-sky-100/50">
                       <span>{"🔥"} {user.streakDays} day streak</span>
+                      <span className="sm:hidden">{formatLastActive(user.lastActive)}</span>
                       <span>{"🏆"} {user.claimedTokens} claimed</span>
                     </div>
-                  </div>
+                  </li>
                 )
               })}
-            </div>
+            </ol>
           ) : (
-            <div className="text-center py-12">
-              <div className="text-6xl mb-4">{"🐸"}</div>
-              <div className="text-xl font-semibold mb-2">No Warriors Found</div>
-              <div className="text-gray-400">
-                {searchTerm ? "Try a different search term" : "Be the first to join the leaderboard!"}
+            <div className="rounded-xl border border-dashed border-[#1652F0]/40 py-12 text-center">
+              <div className="text-5xl mb-3" aria-hidden="true">{"🐸"}</div>
+              <div className="text-xl font-semibold mb-2">{searchTerm ? "no toad by that name" : "the pond is quiet"}</div>
+              <div className="text-sky-100/60">
+                {searchTerm ? "Try a different username or FID." : "Be the first toad on the leaderboard. 🔺"}
               </div>
               {leaderboard && (
-                <div className="mt-4 text-sm text-gray-500">
-                  Database has {leaderboard.totalUsers} users but none match your search
+                <div className="mt-4 text-sm text-sky-100/40">
+                  {leaderboard.totalUsers.toLocaleString()} toads ranked, none match your search
                 </div>
               )}
             </div>
@@ -647,25 +669,25 @@ function LeaderboardContent() {
 
           {/* Pagination */}
           {leaderboard && leaderboard.totalUsers > 50 && (
-            <div className="mt-8 flex justify-center space-x-2">
+            <nav className="mt-8 flex items-center justify-center gap-2" aria-label="Leaderboard pages">
               <Button
                 onClick={() => setCurrentPage(Math.max(1, currentPage - 1))}
                 disabled={currentPage === 1}
-                className="bg-gray-700 hover:bg-gray-600 disabled:bg-gray-800"
+                className="bg-[#1652F0] hover:bg-[#2a66ff] disabled:bg-[#001F3F] disabled:text-sky-100/40"
               >
                 Previous
               </Button>
-              <span className="px-4 py-2 text-gray-400">
+              <span className="px-3 py-2 text-sm text-sky-100/60 tabular-nums" aria-live="polite">
                 Page {currentPage} of {Math.ceil(leaderboard.totalUsers / 50)}
               </span>
               <Button
                 onClick={() => setCurrentPage(currentPage + 1)}
                 disabled={currentPage >= Math.ceil(leaderboard.totalUsers / 50)}
-                className="bg-gray-700 hover:bg-gray-600 disabled:bg-gray-800"
+                className="bg-[#1652F0] hover:bg-[#2a66ff] disabled:bg-[#001F3F] disabled:text-sky-100/40"
               >
                 Next
               </Button>
-            </div>
+            </nav>
           )}
         </div>
       </div>

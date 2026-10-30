@@ -31,18 +31,18 @@ export function NftDetailSheet({ nft, walletNames, onClose, onOpenExternal }: Nf
     <Sheet open={!!nft} onOpenChange={(open: boolean) => !open && onClose()}>
       <SheetContent
         side="bottom"
-        className="max-h-[92dvh] overflow-y-auto border-t border-[#7B61FF]/40 bg-[#001427] p-0 text-white"
+        className="max-h-[92dvh] overflow-y-auto border-t border-[#e0b23a]/40 bg-[#001427] p-0 text-white"
       >
         {nft && collection && (
           <div className="mx-auto flex w-full max-w-2xl flex-col gap-5 p-5 pb-8">
             <SheetHeader className="p-0 text-left">
-              <div className="text-[10px] uppercase tracking-[0.25em] text-[#7B61FF]">{collection.name}</div>
+              <div className="text-[10px] uppercase tracking-[0.25em] text-[#e0b23a]">{collection.name}</div>
               <SheetTitle className="font-sans text-2xl font-bold tracking-wide text-white text-balance">{nft.name}</SheetTitle>
               <SheetDescription className="text-gray-400">
                 {collection.standard} · Token #{nft.tokenId}
                 {nft.balance > 1 && (
                   <span className="ml-2 inline-flex items-center gap-1 text-white">
-                    <Layers className="h-3 w-3 text-[#7B61FF]" aria-hidden="true" />
+                    <Layers className="h-3 w-3 text-[#e0b23a]" aria-hidden="true" />
                     x{nft.balance.toLocaleString()} held
                   </span>
                 )}
@@ -51,7 +51,7 @@ export function NftDetailSheet({ nft, walletNames, onClose, onOpenExternal }: Nf
 
             <div className="flex flex-col gap-5 sm:flex-row">
               <div className="flex w-full shrink-0 flex-col gap-3 sm:w-64">
-                <div className="relative aspect-square w-full overflow-hidden rounded-lg border border-[#7B61FF]/30 bg-[#00152b]">
+                <div className="relative aspect-square w-full overflow-hidden rounded-lg border border-[#1652F0]/30 bg-[#00152b]">
                   {nft.animationUrl ? (
                     <video
                       src={nft.animationUrl}
@@ -72,14 +72,14 @@ export function NftDetailSheet({ nft, walletNames, onClose, onOpenExternal }: Nf
                       className="h-full w-full object-cover"
                     />
                   ) : (
-                    <div className="flex h-full w-full items-center justify-center font-serif text-4xl text-[#7B61FF]/60">
+                    <div className="flex h-full w-full items-center justify-center font-serif text-4xl text-[#e0b23a]/60">
                       #{nft.tokenId.slice(0, 6)}
                     </div>
                   )}
                 </div>
 
                 {nft.rarity && (
-                  <div className="flex items-center justify-between rounded-lg border border-[#7B61FF]/60 bg-[#001F3F]/95 px-3 py-2">
+                  <div className="flex items-center justify-between rounded-lg border border-[#e0b23a]/60 bg-[#001F3F]/95 px-3 py-2">
                     <div>
                       <div className="text-[10px] uppercase tracking-[0.2em] text-gray-400">Rarity rank</div>
                       <div className="font-serif text-xl tracking-wide text-white">
@@ -89,7 +89,7 @@ export function NftDetailSheet({ nft, walletNames, onClose, onOpenExternal }: Nf
                     </div>
                     <div className="text-right text-[10px] leading-relaxed text-gray-400">
                       <div>OpenRarity score</div>
-                      <div className="font-mono text-xs text-[#D9D2FF]">{nft.rarity.score.toFixed(4)}</div>
+                      <div className="font-mono text-xs text-[#fff1b8]">{nft.rarity.score.toFixed(4)}</div>
                     </div>
                   </div>
                 )}
@@ -104,7 +104,7 @@ export function NftDetailSheet({ nft, walletNames, onClose, onOpenExternal }: Nf
 
                 <div>
                   <div className="mb-2 flex items-baseline justify-between">
-                    <h4 className="font-serif text-sm tracking-[0.2em] text-[#7B61FF]">TRAITS</h4>
+                    <h4 className="font-serif text-sm tracking-[0.2em] text-[#e0b23a]">TRAITS</h4>
                     <span className="text-[11px] text-gray-500">
                       {traits.length}
                       {traits.some((t) => t.pct !== undefined) && " · % of revealed"}
@@ -127,7 +127,7 @@ export function NftDetailSheet({ nft, walletNames, onClose, onOpenExternal }: Nf
 
                 {nft.holders.length > 0 && (
                   <div>
-                    <h4 className="mb-2 flex items-center gap-1.5 font-serif text-sm tracking-[0.2em] text-[#7B61FF]">
+                    <h4 className="mb-2 flex items-center gap-1.5 font-serif text-sm tracking-[0.2em] text-[#e0b23a]">
                       <Wallet className="h-3.5 w-3.5" aria-hidden="true" />
                       HELD IN
                     </h4>
@@ -135,13 +135,13 @@ export function NftDetailSheet({ nft, walletNames, onClose, onOpenExternal }: Nf
                       {nft.holders.map((h) => (
                         <li
                           key={h.address}
-                          className="inline-flex items-center gap-2 rounded-full border border-[#7B61FF]/30 bg-[#001F3F] py-1 pl-3 pr-2 text-xs"
+                          className="inline-flex items-center gap-2 rounded-full border border-[#1652F0]/30 bg-[#001F3F] py-1 pl-3 pr-2 text-xs"
                         >
                           <span className={walletNames[h.address] ? "" : "font-mono"}>
                             {walletNames[h.address] ?? shortAddress(h.address)}
                           </span>
                           {nft.standard === "ERC-1155" && (
-                            <span className="rounded-full bg-[#7B61FF]/15 px-1.5 text-[10px] leading-4 text-[#B7A9FF]">
+                            <span className="rounded-full bg-[#e0b23a]/15 px-1.5 text-[10px] leading-4 text-[#fff1b8]">
                               x{h.balance.toLocaleString()}
                             </span>
                           )}
@@ -153,7 +153,7 @@ export function NftDetailSheet({ nft, walletNames, onClose, onOpenExternal }: Nf
               </div>
             </div>
 
-            <div className="flex flex-wrap gap-2 border-t border-[#7B61FF]/20 pt-4">
+            <div className="flex flex-wrap gap-2 border-t border-[#1652F0]/20 pt-4">
               {basescanUrl && <ExternalButton label="BaseScan" onClick={() => onOpenExternal(basescanUrl)} />}
               {openseaUrl && <ExternalButton label="OpenSea" onClick={() => onOpenExternal(openseaUrl)} />}
               {zoraUrl && nft.standard === "ERC-1155" && (
@@ -173,13 +173,13 @@ function TraitTile({ trait, index }: { trait: NftTrait; index: number }) {
   return (
     <div
       className={`vault-rise relative overflow-hidden rounded border bg-[#001F3F] px-3 py-2 ${
-        rare ? "border-[#B7A9FF]/60" : "border-[#7B61FF]/20"
+        rare ? "border-[#fff1b8]/60" : "border-[#1652F0]/20"
       }`}
       style={{ animationDelay: `${Math.min(index, 12) * 35}ms` }}
     >
       {hasStats && (
         <div
-          className="pointer-events-none absolute inset-y-0 left-0 bg-[#7B61FF]/10"
+          className="pointer-events-none absolute inset-y-0 left-0 bg-[#e0b23a]/10"
           style={{ width: `${Math.min(100, trait.pct!)}%` }}
           aria-hidden="true"
         />
@@ -191,7 +191,7 @@ function TraitTile({ trait, index }: { trait: NftTrait; index: number }) {
         </span>
         {hasStats && (
           <span
-            className={`shrink-0 font-mono text-[10px] ${rare ? "text-[#D9D2FF]" : "text-gray-400"}`}
+            className={`shrink-0 font-mono text-[10px] ${rare ? "text-[#fff1b8]" : "text-gray-400"}`}
             title={`${trait.count} of the revealed tokens share this`}
           >
             {trait.pct! < 1 ? "<1" : trait.pct!.toFixed(trait.pct! < 10 ? 1 : 0)}%
@@ -207,7 +207,7 @@ function ExternalButton({ label, onClick }: { label: string; onClick: () => void
     <button
       type="button"
       onClick={onClick}
-      className="inline-flex items-center gap-1.5 rounded border border-[#7B61FF]/40 px-3 py-1.5 text-xs text-white transition-colors hover:bg-[#7B61FF]/15"
+      className="inline-flex items-center gap-1.5 rounded border border-[#e0b23a]/40 px-3 py-1.5 text-xs text-white transition-colors hover:bg-[#e0b23a]/15"
     >
       {label} <ExternalLink className="h-3 w-3" aria-hidden="true" />
     </button>

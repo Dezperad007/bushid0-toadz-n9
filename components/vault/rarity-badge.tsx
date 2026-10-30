@@ -7,7 +7,7 @@ import type { NftRarity } from "@/lib/tobyworld-nfts"
 export function RarityBadge({ rarity, compact = false }: { rarity: NftRarity; compact?: boolean }) {
   return (
     <span
-      className="inline-flex items-center gap-1 rounded-full border border-[#7B61FF] bg-[#001F3F]/95 px-2 py-0.5 text-[10px] font-semibold tracking-wider text-[#D9D2FF] backdrop-blur"
+      className="inline-flex items-center gap-1 rounded-full border border-[#e0b23a] bg-[#001F3F]/95 px-2 py-0.5 text-[10px] font-semibold tracking-wider text-[#fff1b8] backdrop-blur"
       title={`Rarity rank ${rarity.rank.toLocaleString()} of ${rarity.outOf.toLocaleString()}`}
     >
       <span className="uppercase">Rank</span>

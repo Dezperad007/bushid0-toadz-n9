@@ -87,12 +87,12 @@ function VaultContent() {
             <div className="flex items-center justify-between">
               <a
                 href={backHref}
-                className="inline-flex items-center gap-1.5 rounded px-2 py-1 text-sm text-gray-400 transition-colors hover:text-white"
+                className="inline-flex items-center gap-1.5 rounded px-2 py-1 text-sm text-sky-100/60 transition-colors hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e0b23a]"
               >
                 <ArrowLeft className="h-4 w-4" aria-hidden="true" />
                 Home
               </a>
-              <span className="text-[10px] uppercase tracking-[0.25em] text-[#7B61FF]">
+              <span className="text-[10px] uppercase tracking-[0.25em] text-[#e0b23a]">
                 Base ·{" "}
                 <span lang="ja" className="text-xs tracking-[0.15em] [font-family:var(--font-kanji),serif]">
                   金庫
@@ -101,7 +101,7 @@ function VaultContent() {
               </span>
             </div>
 
-            <div className="relative isolate overflow-hidden rounded-xl border border-[#7B61FF]/40 bg-[#001F3F]">
+            <div className="relative isolate overflow-hidden rounded-xl border border-[#e0b23a]/40 bg-[#001F3F]">
               <Image
                 src="/images/tobyworld-floating-shrines.jpg"
                 alt=""
@@ -151,8 +151,8 @@ function VaultContent() {
               ) : (
                 <section className="grid gap-3 sm:grid-cols-2">
                   {COLLECTION_DISPLAY_ORDER.map((k) => TOBYWORLD_NFT_COLLECTIONS[k]).map((c) => (
-                    <div key={c.key} className="rounded-lg border border-[#7B61FF]/25 bg-[#001F3F] p-4">
-                      <div className="text-[10px] uppercase tracking-[0.2em] text-[#7B61FF]">{c.standard}</div>
+                    <div key={c.key} className="rounded-xl border border-[#1652F0]/25 bg-[#001F3F] p-4 transition-colors hover:border-[#e0b23a]/50">
+                      <div className="text-[10px] uppercase tracking-[0.2em] text-[#e0b23a]">{c.standard}</div>
                       <div className="mt-1 font-serif text-base tracking-wide">{c.shortName}</div>
                       <p className="mt-2 text-xs leading-relaxed text-gray-400 text-pretty">{c.tagline}</p>
                     </div>

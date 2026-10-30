@@ -181,10 +181,10 @@
 
 @keyframes glow-pulse {
   0%, 100% {
-    box-shadow: 0 0 8px 2px rgba(123, 97, 255, 0.4), 0 0 16px 4px rgba(123, 97, 255, 0.2);
+    box-shadow: 0 0 8px 2px rgba(224, 178, 58, 0.4), 0 0 16px 4px rgba(224, 178, 58, 0.2);
   }
   50% {
-    box-shadow: 0 0 16px 4px rgba(123, 97, 255, 0.6), 0 0 32px 8px rgba(123, 97, 255, 0.3);
+    box-shadow: 0 0 16px 4px rgba(224, 178, 58, 0.6), 0 0 32px 8px rgba(224, 178, 58, 0.3);
   }
 }
 

@@ -13,7 +13,7 @@ export async function GET(request: NextRequest) {
     version: "next",
     imageUrl: sharedImageUrl, // Updated to use shared mystical scroll image
     button: {
-      title: "🐸 Track Toads",
+      title: "⛩️ enter the pond",
       action: {
         type: "launch_frame",
         name: "Toad Tracker",
@@ -36,23 +36,23 @@ export async function GET(request: NextRequest) {
         <meta name="fc:frame" content='${JSON.stringify(miniAppEmbed)}' />
         
         <!-- Open Graph Meta Tags with Mystical Scroll -->
-        <meta property="og:title" content="Toad Tracker - Ancient Toad Wisdom" />
-        <meta property="og:description" content="Track TOBY and Taboshi token holders, earn points, and claim rewards. Discover the ancient toad lore!" />
+        <meta property="og:title" content="BushidØ Toadz · be bushido, study the lore" />
+        <meta property="og:description" content="🟦 toby · 🍃 taboshi · 🔺 patience — live markets, daily riddles and elemental rewards for the toadgang." />
         <meta property="og:image" content="${sharedImageUrl}" />
         <meta property="og:url" content="${baseUrl}" />
         <meta property="og:type" content="website" />
         
         <!-- Twitter Card Meta Tags with Mystical Scroll -->
         <meta name="twitter:card" content="summary_large_image" />
-        <meta name="twitter:title" content="Toad Tracker - Ancient Toad Wisdom" />
-        <meta name="twitter:description" content="Track TOBY and Taboshi token holders with real-time data and earn rewards" />
+        <meta name="twitter:title" content="BushidØ Toadz · be bushido, study the lore" />
+        <meta name="twitter:description" content="🟦 toby · 🍃 taboshi · 🔺 patience — daily riddles and elemental rewards." />
         <meta name="twitter:image" content="${sharedImageUrl}" />
       </head>
       <body style="font-family: Arial, sans-serif; padding: 20px; background: #001F3F; color: white; text-align: center;">
         <h1>🐸 Toad Tracker</h1>
         <p>Ancient Toad Wisdom Awaits</p>
         <p>Track your TOBY & TABOSHI token holdings</p>
-        <a href="${baseUrl}" style="color: #7B61FF; text-decoration: none;">
+        <a href="${baseUrl}" style="color: #e0b23a; text-decoration: none;">
           → Open Mini App
         </a>
       </body>
@@ -86,7 +86,7 @@ export async function POST(request: NextRequest) {
       version: "next",
       imageUrl: sharedImageUrl, // Use mystical scroll for response too
       button: {
-        title: "🚀 Launch App",
+        title: "⛩️ enter the pond",
         action: {
           type: "launch_frame",
           name: "Toad Tracker",
@@ -123,7 +123,7 @@ export async function POST(request: NextRequest) {
         version: "next",
         imageUrl: sharedImageUrl, // Use mystical scroll
         button: {
-          title: "🐸 Track Toads",
+          title: "⛩️ enter the pond",
           action: {
             type: "launch_frame",
             name: "Toad Tracker",
@@ -170,7 +170,7 @@ export async function POST(request: NextRequest) {
       version: "next",
       imageUrl: sharedImageUrl, // Use mystical scroll even for errors
       button: {
-        title: "🔄 Try Again",
+        title: "🌀 try again",
         action: {
           type: "launch_frame",
           name: "Toad Tracker",

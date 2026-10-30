@@ -58,7 +58,7 @@ export const metadata: Metadata = {
   openGraph: {
     title: "BushidØ Toadz - be bushido • study toad lore",
     description:
-      "be bushido • study toad lore - Track TOBY, TABOSHI, and PATIENCE tokens with real-time market data. Earn points and discover ancient toad lore!",
+      "🐸 be bushido. study the lore. 🟦 toby · 🍃 taboshi · 🔺 patience — live markets, daily riddles, elemental dice and points for the toadgang. ⛩️",
     url: baseUrl,
     siteName: "BushidØ Toadz",
     images: [
@@ -76,7 +76,7 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     title: "BushidØ Toadz - be bushido • study toad lore",
     description:
-      "be bushido • study toad lore - Track TOBY, TABOSHI, and PATIENCE tokens with real-time market data. Earn points and discover ancient toad lore!",
+      "🐸 be bushido. study the lore. 🟦 toby · 🍃 taboshi · 🔺 patience — live markets, daily riddles, elemental dice and points for the toadgang. ⛩️",
     images: [`${baseUrl}/bushido-toad-tracker-og.jpg?v=2`],
     creator: "@toadgod1017",
     site: "@toadgod1017",
@@ -101,7 +101,7 @@ export const metadata: Metadata = {
       version: "1",
       imageUrl: `${baseUrl}/bushido-toad-tracker-og.jpg?v=2`,
       button: {
-        title: "bushidØ toadz may enter",
+        title: "⛩️ bushidØ toadz may enter",
         action: {
           type: "launch_miniapp",
           name: "BushidØ Toadz",
@@ -116,7 +116,7 @@ export const metadata: Metadata = {
       version: "1",
       imageUrl: `${baseUrl}/bushido-toad-tracker-og.jpg?v=2`,
       button: {
-        title: "bushidØ toadz may enter",
+        title: "⛩️ bushidØ toadz may enter",
         action: {
           type: "launch_frame",
           name: "BushidØ Toadz",
@@ -139,7 +139,7 @@ export const metadata: Metadata = {
     }),
 
     "og:title": "BushidØ Toadz - be bushido • study toad lore",
-    "og:description": "Track TOBY, TABOSHI, and PATIENCE tokens with real-time market data. Earn points, claim rewards!",
+    "og:description": "🐸 be bushido. study the lore. 🟦 toby · 🍃 taboshi · 🔺 patience — live markets, daily riddles and elemental rewards. ⛩️",
     "og:image": `${baseUrl}/bushido-toad-tracker-og.jpg?v=2`,
   },
     generator: 'v0.app'

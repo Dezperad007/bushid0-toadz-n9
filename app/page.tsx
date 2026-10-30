@@ -294,11 +294,13 @@ export default function ToadTracker() {
     const urlParams = new URLSearchParams(window.location.search)
     const notifParam = urlParams.get("notif")
     const shareParam = urlParams.get("share")
-    const messageParam = Number(urlParams.get("m"))
+    const dayParam = urlParams.get("d")
     
     if (notifParam === "daily" && shareParam === "1") {
       // Show the notification share modal, seeded with the message they tapped
-      setNotificationShareSeed(Number.isInteger(messageParam) ? messageParam : null)
+      // `d` = UTC day number the notification was sent; the modal derives that day's riddle.
+      const day = Number(dayParam)
+      setNotificationShareSeed(dayParam && Number.isInteger(day) ? day : null)
       setShowNotificationShare(true)
       
       // Clean up URL params without triggering navigation
@@ -306,6 +308,7 @@ export default function ToadTracker() {
       url.searchParams.delete("notif")
       url.searchParams.delete("share")
       url.searchParams.delete("m")
+      url.searchParams.delete("d")
       window.history.replaceState({}, "", url.toString())
     }
   }, [])
@@ -1095,15 +1098,16 @@ export default function ToadTracker() {
       const shareUrl = `${baseUrl}/?lore=keeper2`
 
       // Mystical Toad Lore Share Text
-      const shareText = `🌀 Ancient Toad Wisdom Flows Through The Elements 🟧
+      const shareText = `🌀 three elements. one pond. 🐸
 
-🔵 TOBY: The Blue Current of Prosperity - ${holderCounts.tobyMarketCap} MC
-🍃 TABOSHI: The Green Essence of Growth - ${holderCounts.taboshiMarketCap} MC
-🔺 PATIENCE: The Red Fire of Endurance - ${holderCounts.patienceMarketCap} MC
+🟦 toby · the blue current · ${holderCounts.tobyMarketCap} mc
+🍃 taboshi · the leaf of growth · ${holderCounts.taboshiMarketCap} mc
+🔺 patience · the fire that endures · ${holderCounts.patienceMarketCap} mc
 
-Through meditation and patience, the ancient toads reveal their secrets. The elements align when one possesses the wisdom to wait and the courage to act.
+the impatient reward the patient.
+study the lore. be bushido. ⛩️
 
-Seek toadgod's wisdom: ${shareUrl}`
+${shareUrl}`
 
       // For Farcaster environment with composeCast capability
       if (
@@ -1154,7 +1158,7 @@ Seek toadgod's wisdom: ${shareUrl}`
           /mobile|android|iphone|ipad|ipod/i.test(navigator.userAgent)
         ) {
           await navigator.share({
-            title: "Ancient Toad Wisdom - Mystical Market Elements",
+            title: "🌀 bushidØ toadz · three elements, one pond",
             text: shareText,
             url: shareUrl,
           })
@@ -1224,7 +1228,7 @@ Seek toadgod's wisdom: ${shareUrl}`
       const usd = Number(claimedLoot.estimatedValueUSD) || 0
       const shareUrl = `${baseUrl}/share/claim?symbol=${encodeURIComponent(visual.symbol)}&amount=${amount}&usd=${usd}`
 
-      const shareText = `The elemental dice have spoken. I claimed ${formatTokenAmount(amount)} ${visual.displayName} (${formatUsd(usd)}) from the sacred BushidØ Toadz. The elements await you.`
+      const shareText = `🎲 the elemental dice have spoken.\n\n${visual.symbol === "TOBY" ? "🟦" : visual.symbol === "PATIENCE" ? "🔺" : "🍃"} ${formatTokenAmount(amount)} ${visual.displayName} (${formatUsd(usd)}) gathered from the sacred pond 🐸\n\neasy to claim. difficult to own. ⛩️ roll yours, toadgang.`
 
       // Share chain: in-app cast composer (Warpcast + Base App) -> native share
       // sheet -> clipboard -> open a web composer. Coinbase Wallet / Base webviews
@@ -1242,7 +1246,7 @@ Seek toadgod's wisdom: ${shareUrl}`
 
       if (!shared && typeof navigator !== "undefined" && typeof navigator.share === "function") {
         try {
-          await navigator.share({ title: "Elemental Claim", text: shareText, url: shareUrl })
+          await navigator.share({ title: "🎲 elemental claim · bushidØ toadz", text: shareText, url: shareUrl })
           shared = true
         } catch (err) {
           if ((err as DOMException)?.name === "AbortError") {
@@ -2868,6 +2872,11 @@ Seek toadgod's wisdom: ${shareUrl}`
   isOpen={showNotificationShare}
   onClose={() => setShowNotificationShare(false)}
   seed={notificationShareSeed}
+  onCast={async (text, embeds) => {
+    if (!sdk?.actions?.composeCast) return false
+    await sdk.actions.composeCast({ text, embeds: embeds as [string] })
+    return true
+  }}
   />
       </SafeAreaWrapper>
     </MobileOptimizedWrapper>

@@ -23,10 +23,10 @@ export function NftCard({ nft, index, onSelect, holderLabel, sealed = false }: N
     <button
       type="button"
       onClick={() => onSelect(nft)}
-      className={`vault-rise group relative flex flex-col overflow-hidden rounded-lg border text-left transition-all duration-300 hover:-translate-y-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7B61FF] ${
+      className={`vault-rise group relative flex flex-col overflow-hidden rounded-lg border text-left transition-all duration-300 hover:-translate-y-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e0b23a] ${
         sealed
-          ? "border-[#7B61FF]/15 bg-[#001a33] hover:border-[#7B61FF]/50"
-          : "border-[#7B61FF]/25 bg-[#001F3F] hover:border-[#7B61FF] hover:shadow-[0_0_28px_-6px_rgba(123,97,255,0.55)]"
+          ? "border-[#1652F0]/15 bg-[#001a33] hover:border-[#e0b23a]/50"
+          : "border-[#1652F0]/25 bg-[#001F3F] hover:border-[#e0b23a] hover:shadow-[0_0_28px_-6px_rgba(224,178,58,0.55)]"
       }`}
       style={{ animationDelay: `${Math.min(index, 18) * 45}ms` }}
       aria-label={`${nft.name}${sealed ? ", sealed" : ""}, ${nft.traits.length} traits${nft.rarity ? `, rarity rank ${nft.rarity.rank} of ${nft.rarity.outOf}` : ""}`}
@@ -43,12 +43,12 @@ export function NftCard({ nft, index, onSelect, holderLabel, sealed = false }: N
             }`}
           />
         ) : sealed ? (
-          <div className="flex h-full w-full flex-col items-center justify-center gap-2 text-[#7B61FF]/60">
+          <div className="flex h-full w-full flex-col items-center justify-center gap-2 text-[#e0b23a]/60">
             <Lock className="h-7 w-7" aria-hidden="true" />
             <span className="text-[10px] uppercase tracking-[0.2em] text-gray-500">Sealed</span>
           </div>
         ) : (
-          <div className="flex h-full w-full flex-col items-center justify-center gap-2 text-[#7B61FF]/70">
+          <div className="flex h-full w-full flex-col items-center justify-center gap-2 text-[#e0b23a]/70">
             <span className="font-serif text-3xl tracking-wider">
               #{nft.tokenId.length > 6 ? nft.tokenId.slice(0, 6) : nft.tokenId}
             </span>
@@ -63,22 +63,22 @@ export function NftCard({ nft, index, onSelect, holderLabel, sealed = false }: N
         )}
 
         {sealed && (
-          <div className="absolute left-2 top-2 flex items-center gap-1 rounded-full border border-[#7B61FF]/40 bg-[#001F3F]/90 px-2 py-0.5 text-[10px] uppercase tracking-wider text-[#B7A9FF] backdrop-blur">
+          <div className="absolute left-2 top-2 flex items-center gap-1 rounded-full border border-[#e0b23a]/40 bg-[#001F3F]/90 px-2 py-0.5 text-[10px] uppercase tracking-wider text-[#fff1b8] backdrop-blur">
             <Lock className="h-2.5 w-2.5" aria-hidden="true" />
             Sealed
           </div>
         )}
 
         {nft.balance > 1 && (
-          <div className="absolute right-2 top-2 flex items-center gap-1 rounded-full border border-[#7B61FF]/50 bg-[#001F3F]/90 px-2 py-0.5 text-[11px] font-semibold text-white backdrop-blur">
-            <Layers className="h-3 w-3 text-[#7B61FF]" aria-hidden="true" />
+          <div className="absolute right-2 top-2 flex items-center gap-1 rounded-full border border-[#e0b23a]/50 bg-[#001F3F]/90 px-2 py-0.5 text-[11px] font-semibold text-white backdrop-blur">
+            <Layers className="h-3 w-3 text-[#e0b23a]" aria-hidden="true" />
             <span>x{nft.balance.toLocaleString()}</span>
           </div>
         )}
 
         {nft.animationUrl && (
           <div
-            className="absolute bottom-2 right-2 flex h-6 w-6 items-center justify-center rounded-full border border-[#7B61FF]/50 bg-[#001F3F]/90 text-white backdrop-blur"
+            className="absolute bottom-2 right-2 flex h-6 w-6 items-center justify-center rounded-full border border-[#e0b23a]/50 bg-[#001F3F]/90 text-white backdrop-blur"
             title="Has animation"
           >
             <Play className="h-3 w-3 fill-current" aria-hidden="true" />
@@ -93,7 +93,7 @@ export function NftCard({ nft, index, onSelect, holderLabel, sealed = false }: N
         <div className="truncate font-sans text-sm font-semibold tracking-wide text-white">{nft.name}</div>
         <div className="flex items-center justify-between gap-2 text-[11px] text-gray-400">
           <span className="shrink-0">#{nft.tokenId.length > 10 ? `${nft.tokenId.slice(0, 8)}…` : nft.tokenId}</span>
-          <span className="shrink-0 text-[#7B61FF]">
+          <span className="shrink-0 text-[#e0b23a]">
             {nft.rarity
               ? `#${nft.rarity.rank}/${nft.rarity.outOf}`
               : `${nft.traits.length} ${nft.traits.length === 1 ? "trait" : "traits"}`}

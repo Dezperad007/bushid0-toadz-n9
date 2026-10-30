@@ -67,11 +67,11 @@ export function RarityIndexPanel({ collection, onComplete }: RarityIndexPanelPro
   const stale = complete && Date.now() - new Date(run!.updatedAt).getTime() > 6 * 60 * 60 * 1000
 
   return (
-    <div className="flex flex-col gap-2 rounded-lg border border-[#7B61FF]/25 bg-[#001F3F] px-4 py-3 text-xs">
+    <div className="flex flex-col gap-2 rounded-lg border border-[#1652F0]/25 bg-[#001F3F] px-4 py-3 text-xs">
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-2 text-gray-300">
-          <Sparkles className="h-3.5 w-3.5 text-[#7B61FF]" aria-hidden="true" />
-          <span className="font-serif tracking-[0.15em] text-[#B7A9FF]">RARITY INDEX</span>
+          <Sparkles className="h-3.5 w-3.5 text-[#e0b23a]" aria-hidden="true" />
+          <span className="font-serif tracking-[0.15em] text-[#fff1b8]">RARITY INDEX</span>
           <span className="text-gray-500">{meta.shortName}</span>
         </div>
         {complete ? (
@@ -90,13 +90,13 @@ export function RarityIndexPanel({ collection, onComplete }: RarityIndexPanelPro
 
       {(building || run?.status === "running") && (
         <div
-          className="h-1 w-full overflow-hidden rounded-full bg-[#7B61FF]/15"
+          className="h-1 w-full overflow-hidden rounded-full bg-[#e0b23a]/15"
           role="progressbar"
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={Math.round(progress * 100)}
         >
-          <div className="h-full bg-[#7B61FF] transition-all duration-500" style={{ width: `${progress * 100}%` }} />
+          <div className="h-full bg-[#1652F0] transition-all duration-500" style={{ width: `${progress * 100}%` }} />
         </div>
       )}
 
@@ -111,7 +111,7 @@ export function RarityIndexPanel({ collection, onComplete }: RarityIndexPanelPro
             type="button"
             onClick={build}
             disabled={building}
-            className="rounded bg-[#7B61FF] px-3 py-1 text-white transition-colors hover:bg-[#1652F0] disabled:opacity-60"
+            className="rounded bg-[#1652F0] px-3 py-1 text-white transition-colors hover:bg-[#2a66ff] disabled:opacity-60"
           >
             {building ? "Indexing…" : complete ? "Refresh index" : "Build index"}
           </button>

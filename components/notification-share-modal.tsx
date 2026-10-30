@@ -3,24 +3,37 @@
 import { useState, useEffect } from "react"
 import { X, Copy, Check, MessageSquare, Share2, Shuffle, Eye, EyeOff } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { DAILY_MESSAGES, LORE_RIDDLES, pickDailyMessage, pickRiddle, riddleShareText } from "@/lib/toby-lore"
+import {
+  DAILY_MESSAGES,
+  LORE_RIDDLES,
+  pickDailyRiddle,
+  riddleImageUrl,
+  riddleShareText,
+  riddleShareUrl,
+  utcDayNumber,
+} from "@/lib/toby-lore"
 
 interface NotificationShareModalProps {
   isOpen: boolean
   onClose: () => void
-  /** Message index carried from the notification tap (`?m=`), used to pick the day's riddle. */
+  /** UTC day number carried from the notification tap (`?d=`); defaults to today. */
   seed?: number | null
+  /** In-app cast composer (Farcaster / Base App). Return true if it handled the cast. */
+  onCast?: (text: string, embeds: string[]) => Promise<boolean>
 }
 
-export function NotificationShareModal({ isOpen, onClose, seed }: NotificationShareModalProps) {
+export function NotificationShareModal({ isOpen, onClose, seed, onCast }: NotificationShareModalProps) {
+  const [day, setDay] = useState(0)
   const [riddleIndex, setRiddleIndex] = useState(0)
   const [revealed, setRevealed] = useState(false)
   const [copied, setCopied] = useState(false)
 
   useEffect(() => {
     if (!isOpen) return
-    const base = typeof seed === "number" && Number.isFinite(seed) ? seed : pickDailyMessage().index
-    setRiddleIndex(pickRiddle(base).index)
+    // Evaluated at open time on the client, never at build time, so it always tracks the current UTC day.
+    const d = typeof seed === "number" && Number.isFinite(seed) ? seed : utcDayNumber()
+    setDay(d)
+    setRiddleIndex(pickDailyRiddle(d).index)
     setRevealed(false)
     setCopied(false)
   }, [isOpen, seed])
@@ -28,9 +41,12 @@ export function NotificationShareModal({ isOpen, onClose, seed }: NotificationSh
   if (!isOpen) return null
 
   const riddle = LORE_RIDDLES[riddleIndex]
-  const daily = typeof seed === "number" && DAILY_MESSAGES[seed] ? DAILY_MESSAGES[seed] : pickDailyMessage().message
+  const daily = DAILY_MESSAGES[((day % DAILY_MESSAGES.length) + DAILY_MESSAGES.length) % DAILY_MESSAGES.length]
   const appUrl = typeof window !== "undefined" ? window.location.origin : "https://bushidotoadz.world"
-  const shareText = riddleShareText(riddle, appUrl)
+  const shareUrl = riddleShareUrl(riddle, appUrl)
+  const shareText = riddleShareText(riddle)
+  const fullText = riddleShareText(riddle, shareUrl)
+  const imageUrl = riddleImageUrl(riddle)
 
   const nextRiddle = () => {
     setRiddleIndex((i) => (i + 1) % LORE_RIDDLES.length)
@@ -40,7 +56,7 @@ export function NotificationShareModal({ isOpen, onClose, seed }: NotificationSh
 
   const handleCopy = async () => {
     try {
-      await navigator.clipboard.writeText(shareText)
+      await navigator.clipboard.writeText(fullText)
       setCopied(true)
       setTimeout(() => setCopied(false), 2000)
     } catch (err) {
@@ -48,15 +64,21 @@ export function NotificationShareModal({ isOpen, onClose, seed }: NotificationSh
     }
   }
 
-  const handleCast = () => {
-    const castUrl = `https://warpcast.com/~/compose?text=${encodeURIComponent(shareText)}`
+  const handleCast = async () => {
+    if (onCast && (await onCast(shareText, [shareUrl]).catch(() => false))) return
+    const castUrl = `https://farcaster.xyz/~/compose?text=${encodeURIComponent(shareText)}&embeds[]=${encodeURIComponent(shareUrl)}`
     window.open(castUrl, "_blank", "noopener,noreferrer")
+  }
+
+  const handlePost = () => {
+    const url = `https://x.com/intent/post?text=${encodeURIComponent(shareText)}&url=${encodeURIComponent(shareUrl)}`
+    window.open(url, "_blank", "noopener,noreferrer")
   }
 
   const handleNativeShare = async () => {
     if (!navigator.share) return handleCopy()
     try {
-      await navigator.share({ title: "A riddle from the pond", text: shareText })
+      await navigator.share({ title: `${riddle.emoji} a riddle from the sacred pond`, text: shareText, url: shareUrl })
     } catch {
       // user dismissed the share sheet
     }
@@ -64,87 +86,103 @@ export function NotificationShareModal({ isOpen, onClose, seed }: NotificationSh
 
   return (
     <div
-      className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-labelledby="lore-share-title"
     >
-      <div className="bg-zinc-900 border border-zinc-800 rounded-2xl max-w-md w-full p-6 relative">
+      <div className="relative max-h-[92vh] w-full max-w-md overflow-y-auto rounded-2xl border border-[#e0b23a]/40 bg-[#001126] p-5 shadow-[0_0_40px_rgba(224,178,58,0.12)] sm:p-6">
         <button
           onClick={onClose}
           aria-label="Close"
-          className="absolute top-4 right-4 text-zinc-500 hover:text-white transition-colors"
+          className="absolute right-3 top-3 rounded-full p-1.5 text-sky-200/70 transition-colors hover:bg-white/5 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e0b23a]"
         >
-          <X className="w-5 h-5" />
+          <X className="h-5 w-5" />
         </button>
 
-        <div className="text-center mb-5">
-          <p className="text-xs uppercase tracking-[0.2em] text-emerald-400">{daily.title}</p>
-          <h3 id="lore-share-title" className="text-xl font-bold text-white mt-1">
-            A Riddle from the Pond
+        <div className="mb-4 text-center">
+          <p className="text-xs uppercase tracking-[0.2em] text-[#e0b23a]">{daily.title}</p>
+          <h3 id="lore-share-title" className="mt-1 text-xl font-bold text-white">
+            {riddle.emoji} {riddle.title}
           </h3>
-          <p className="text-sm text-zinc-400 mt-2 leading-relaxed">{daily.body}</p>
+          <p className="mt-2 text-sm leading-relaxed text-sky-100/70">{daily.body}</p>
         </div>
 
-        <div className="bg-zinc-800/50 border border-zinc-700 rounded-xl p-4 mb-4">
-          <p className="text-sm text-zinc-200 leading-relaxed italic">{riddle.riddle}</p>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={imageUrl}
+          alt={`Artwork for the riddle "${riddle.title}"`}
+          className="mb-4 aspect-[3/2] w-full rounded-xl border border-sky-400/20 object-cover"
+        />
+
+        <div className="mb-4 rounded-xl border border-sky-400/25 bg-[#0a2a52]/50 p-4">
+          <p className="text-sm italic leading-relaxed text-sky-50">{riddle.riddle}</p>
 
           <div className="mt-4 flex items-center justify-between gap-3">
             <button
               type="button"
               onClick={() => setRevealed((r) => !r)}
-              className="inline-flex items-center gap-1.5 text-xs text-emerald-400 hover:text-emerald-300 transition-colors"
+              aria-expanded={revealed}
+              className="inline-flex items-center gap-1.5 text-xs text-[#e0b23a] transition-colors hover:text-[#fff1b8]"
             >
-              {revealed ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+              {revealed ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
               {revealed ? "Hide answer" : "Reveal answer"}
             </button>
             <button
               type="button"
               onClick={nextRiddle}
-              className="inline-flex items-center gap-1.5 text-xs text-zinc-400 hover:text-white transition-colors"
+              className="inline-flex items-center gap-1.5 text-xs text-sky-200/70 transition-colors hover:text-white"
             >
-              <Shuffle className="w-3.5 h-3.5" />
+              <Shuffle className="h-3.5 w-3.5" />
               Another riddle
             </button>
           </div>
 
           {revealed && (
-            <p className="mt-3 text-sm text-emerald-300 border-t border-zinc-700 pt-3">
-              Beneath the torii: <span className="font-semibold">{riddle.answer}</span>
+            <p className="mt-3 border-t border-sky-400/20 pt-3 text-sm text-[#fff1b8]" aria-live="polite">
+              ⛩️ beneath the torii: <span className="font-semibold">{riddle.answer}</span>
             </p>
           )}
         </div>
 
-        <p className="text-xs text-zinc-500 mb-4 text-center">
-          Share the riddle, keep the answer. Let the pond decide who is bushido.
+        <p className="mb-4 text-center text-xs text-sky-100/50">
+          share the riddle. keep the answer. 🤫 let the pond decide who is bushido.
         </p>
 
-        <div className="flex flex-col gap-3">
-          <Button onClick={handleCast} className="w-full bg-purple-600 hover:bg-purple-500 text-white font-medium py-3 rounded-xl">
-            <MessageSquare className="w-4 h-4 mr-2" />
+        <div className="flex flex-col gap-2.5">
+          <Button onClick={handleCast} className="metal-gold w-full rounded-xl py-3 font-semibold">
+            <MessageSquare className="mr-2 h-4 w-4" />
             Cast the Riddle
           </Button>
-
-          {typeof navigator !== "undefined" && "share" in navigator && (
-            <Button onClick={handleNativeShare} className="w-full bg-blue-600 hover:bg-blue-500 text-white font-medium py-3 rounded-xl">
-              <Share2 className="w-4 h-4 mr-2" />
-              Share
+          <div className="grid grid-cols-2 gap-2.5">
+            <Button onClick={handlePost} className="metal-blue w-full rounded-xl py-3 font-medium">
+              Post on X
             </Button>
-          )}
-
+            {typeof navigator !== "undefined" && "share" in navigator ? (
+              <Button onClick={handleNativeShare} className="metal-blue w-full rounded-xl py-3 font-medium">
+                <Share2 className="mr-2 h-4 w-4" />
+                Share
+              </Button>
+            ) : (
+              <Button onClick={handleCopy} className="metal-blue w-full rounded-xl py-3 font-medium">
+                <Copy className="mr-2 h-4 w-4" />
+                Copy
+              </Button>
+            )}
+          </div>
           <Button
             onClick={handleCopy}
             variant="outline"
-            className="w-full border-zinc-700 hover:bg-zinc-800 text-white font-medium py-3 rounded-xl"
+            className="w-full rounded-xl border-sky-400/30 bg-transparent py-3 font-medium text-white hover:bg-white/5"
           >
             {copied ? (
               <>
-                <Check className="w-4 h-4 mr-2 text-emerald-400" />
-                Copied
+                <Check className="mr-2 h-4 w-4 text-[#e0b23a]" />
+                Copied 📜
               </>
             ) : (
               <>
-                <Copy className="w-4 h-4 mr-2" />
+                <Copy className="mr-2 h-4 w-4" />
                 Copy to Clipboard
               </>
             )}

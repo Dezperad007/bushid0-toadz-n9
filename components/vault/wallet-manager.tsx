@@ -142,9 +142,9 @@ export function WalletManager({
   const total = wallets.reduce((s, w) => s + (counts?.[w.address] ?? 0), 0)
 
   return (
-    <section className="rounded-lg border border-[#7B61FF]/40 bg-[#001F3F] p-4 sm:p-5" aria-labelledby="wallets-heading">
+    <section className="rounded-lg border border-[#e0b23a]/40 bg-[#001F3F] p-4 sm:p-5" aria-labelledby="wallets-heading">
       <div className="flex items-center justify-between gap-3">
-        <h2 id="wallets-heading" className="flex items-center gap-2 font-serif text-sm tracking-[0.2em] text-[#7B61FF]">
+        <h2 id="wallets-heading" className="flex items-center gap-2 font-serif text-sm tracking-[0.2em] text-[#e0b23a]">
           <Wallet className="h-4 w-4" aria-hidden="true" />
           WALLETS
           <span className="text-gray-500">
@@ -166,7 +166,7 @@ export function WalletManager({
       {isLoading ? (
         <div className="mt-3 flex gap-2" aria-busy="true">
           {[0, 1, 2].map((i) => (
-            <div key={i} className="h-8 w-28 animate-pulse rounded-full bg-[#7B61FF]/10" />
+            <div key={i} className="h-8 w-28 animate-pulse rounded-full bg-[#1652F0]/15" />
           ))}
         </div>
       ) : wallets.length === 0 ? (
@@ -225,13 +225,13 @@ export function WalletManager({
           spellCheck={false}
           autoComplete="off"
           aria-invalid={trimmed.length > 0 && !isValid}
-          className="min-w-0 flex-1 rounded border border-[#7B61FF]/30 bg-[#000d1a] px-3 py-2 font-mono text-xs text-white placeholder:text-gray-600 focus:border-[#7B61FF] focus:outline-none"
+          className="min-w-0 flex-1 rounded border border-[#1652F0]/30 bg-[#000d1a] px-3 py-2 font-mono text-xs text-white placeholder:text-gray-600 focus:border-[#e0b23a] focus:outline-none"
         />
         <div className="flex gap-2">
           <button
             type="submit"
             disabled={!isValid || busy || atCap}
-            className="inline-flex flex-1 items-center justify-center gap-1.5 rounded bg-[#7B61FF] px-4 py-2 text-sm text-white transition-colors hover:bg-[#1652F0] disabled:cursor-not-allowed disabled:bg-gray-700 disabled:text-gray-400 sm:flex-none"
+            className="inline-flex flex-1 items-center justify-center gap-1.5 rounded bg-[#1652F0] px-4 py-2 text-sm text-white transition-colors hover:bg-[#2a66ff] disabled:cursor-not-allowed disabled:bg-gray-700 disabled:text-gray-400 sm:flex-none"
           >
             <Plus className="h-4 w-4" aria-hidden="true" />
             Add wallet
@@ -245,7 +245,7 @@ export function WalletManager({
               setInput("")
             }}
             title="Look without adding"
-            className="flex-1 rounded border border-[#7B61FF]/40 px-4 py-2 text-sm text-white transition-colors hover:bg-[#7B61FF]/15 disabled:cursor-not-allowed disabled:opacity-40 sm:flex-none"
+            className="flex-1 rounded border border-[#e0b23a]/40 px-4 py-2 text-sm text-white transition-colors hover:bg-[#e0b23a]/15 disabled:cursor-not-allowed disabled:opacity-40 sm:flex-none"
           >
             Peek
           </button>
@@ -296,7 +296,7 @@ function WalletChip({
   if (editing && onRename) {
     return (
       <form
-        className="flex items-center gap-1 rounded-full border border-[#7B61FF] bg-[#000d1a] py-1 pl-3 pr-1"
+        className="flex items-center gap-1 rounded-full border border-[#e0b23a] bg-[#000d1a] py-1 pl-3 pr-1"
         onSubmit={(e) => {
           e.preventDefault()
           onRename(draft)
@@ -315,14 +315,14 @@ function WalletChip({
           placeholder="Label"
           className="w-24 bg-transparent text-xs text-white placeholder:text-gray-600 focus:outline-none"
         />
-        <button type="submit" aria-label="Save label" className="rounded-full p-1 text-[#7B61FF] hover:bg-[#7B61FF]/15">
+        <button type="submit" aria-label="Save label" className="rounded-full p-1 text-[#e0b23a] hover:bg-[#e0b23a]/15">
           <Check className="h-3.5 w-3.5" aria-hidden="true" />
         </button>
         <button
           type="button"
           aria-label="Cancel"
           onClick={() => setEditing(false)}
-          className="rounded-full p-1 text-gray-400 hover:bg-[#7B61FF]/15"
+          className="rounded-full p-1 text-gray-400 hover:bg-[#e0b23a]/15"
         >
           <X className="h-3.5 w-3.5" aria-hidden="true" />
         </button>
@@ -334,15 +334,15 @@ function WalletChip({
     <div
       className={`inline-flex items-center gap-1 rounded-full border py-1 pl-1 pr-1 text-xs transition-colors ${
         active
-          ? "border-[#7B61FF] bg-[#7B61FF]/15 text-white"
-          : "border-[#7B61FF]/30 bg-[#000d1a] text-gray-300 hover:border-[#7B61FF]/60"
+          ? "border-[#e0b23a] bg-[#e0b23a]/15 text-white"
+          : "border-[#1652F0]/30 bg-[#000d1a] text-gray-300 hover:border-[#e0b23a]/60"
       }`}
     >
       <button
         type="button"
         onClick={onClick}
         aria-pressed={active}
-        className="flex items-center gap-2 rounded-full py-0.5 pl-2 pr-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7B61FF]"
+        className="flex items-center gap-2 rounded-full py-0.5 pl-2 pr-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e0b23a]"
       >
         <span className={`${emphasis ? "font-serif tracking-wide" : subtitle ? "" : "font-mono"} leading-none`}>
           {title}
@@ -352,7 +352,7 @@ function WalletChip({
         {count !== undefined && (
           <span
             className={`rounded-full px-1.5 text-[10px] leading-4 ${
-              active ? "bg-[#7B61FF] text-white" : "bg-[#7B61FF]/15 text-[#B7A9FF]"
+              active ? "bg-[#1652F0] text-white" : "bg-[#e0b23a]/15 text-[#fff1b8]"
             }`}
           >
             {count}
@@ -367,7 +367,7 @@ function WalletChip({
           disabled={busy}
           aria-label={`Add ${title}`}
           title="Add to your vault"
-          className="rounded-full p-1 text-[#B7A9FF] hover:bg-[#7B61FF]/20 disabled:opacity-40"
+          className="rounded-full p-1 text-[#fff1b8] hover:bg-[#e0b23a]/20 disabled:opacity-40"
         >
           <Plus className="h-3.5 w-3.5" aria-hidden="true" />
         </button>
@@ -380,7 +380,7 @@ function WalletChip({
             setEditing(true)
           }}
           aria-label={`Rename ${title}`}
-          className="rounded-full p-1 text-gray-400 hover:bg-[#7B61FF]/20 hover:text-white"
+          className="rounded-full p-1 text-gray-400 hover:bg-[#e0b23a]/20 hover:text-white"
         >
           <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
         </button>

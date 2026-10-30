@@ -3,7 +3,7 @@ import { createHash } from "crypto"
 import { createClient } from "@supabase/supabase-js"
 import { sendBaseAppNotifications, sendBaseDashboardNotifications } from "@/lib/base-app-notifications"
 import { authorizeNotificationSender, isVercelCronRequest } from "@/lib/notification-auth"
-import { pickDailyMessage, DAILY_MESSAGES } from "@/lib/toby-lore"
+import { pickDailyMessage, pickDailyRiddle, utcDayNumber, DAILY_MESSAGES } from "@/lib/toby-lore"
 import { appendRun, hasRunToday, utcDayKey, type NotificationRun } from "@/lib/notification-run-log"
 
 export const dynamic = "force-dynamic"
@@ -13,8 +13,10 @@ const NEYNAR_API_KEY = process.env.NEYNAR_API_KEY
 
 // Where a tap on the notification lands. `m` carries the message index so the
 // share modal can offer the matching riddle instead of a random one.
-function notificationTargetPath(messageIndex: number): string {
-  return `/?notif=daily&share=1&m=${messageIndex}`
+function notificationTargetPath(messageIndex: number, dayNumber: number): string {
+  // `d` (UTC day number) pins the riddle to the day the notification was sent,
+  // independent of the message index, so the riddle rotates even on manual ?m= sends.
+  return `/?notif=daily&share=1&m=${messageIndex}&d=${dayNumber}`
 }
 
 // Farcaster / Warpcast users via Neynar. An empty target_fids array is Neynar's
@@ -101,11 +103,12 @@ export async function GET(request: NextRequest) {
   const message = DAILY_MESSAGES[messageIndex]
 
   const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || "https://bushidotoadz.world"
-  const targetPath = notificationTargetPath(messageIndex)
+  const dayNumber = utcDayNumber(now)
+  const targetPath = notificationTargetPath(messageIndex, dayNumber)
   const targetUrl = `${baseUrl}${targetPath}`
 
   if (previewOnly) {
-    return NextResponse.json({ preview: true, dayKey, messageIndex, message, targetUrl })
+    return NextResponse.json({ preview: true, dayKey, messageIndex, message, riddleId: pickDailyRiddle(dayNumber).riddle.id, targetUrl })
   }
 
   // Guard against the same-day double send (cron retry, or cron + manual).

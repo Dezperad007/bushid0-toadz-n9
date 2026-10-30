@@ -16,7 +16,7 @@ import { internalOrigin } from '@/lib/internal-url'
 import { quoteSwap as quoteSwapService, resolveTradeToken, validateBalance } from '@/lib/swap-service'
 import { getTokenInfo, searchTokens, getTrendingTokens as fetchTrending } from '@/lib/token-data'
 import { parseUnits } from '@/lib/base-tokens'
-import { pickDailyMessage, pickRiddle, utcDayNumber } from '@/lib/toby-lore'
+import { pickDailyMessage, pickDailyRiddle } from '@/lib/toby-lore'
 
 export const maxDuration = 30
 
@@ -1148,7 +1148,7 @@ This is the connected user's wallet. For getWalletBalances and getMyStats, use t
           inputSchema: z.object({}),
           execute: async () => {
             const { message } = pickDailyMessage()
-            const { riddle } = pickRiddle(utcDayNumber())
+            const { riddle } = pickDailyRiddle()
             return {
               scroll: { title: message.title, body: message.body },
               riddle: { question: riddle.riddle, answer: riddle.answer },
