@@ -1,4 +1,4 @@
--- NOT APPLIED. Written 2026-10-30. Resolves the 25 shared-wallet groups (>=2 real fids on one lower(wallet_address)).
+-- APPLIED 2026-10-30 18:46 UTC via Supabase MCP (4 merged, 25 links, view 5,749 rows; index applied as a separate non-concurrent migration).
 -- Dry run 2026-10-30 (read-only): 25 groups, 4 placeholder merges (14,700 pts), 25 links (55,300 pts stay on the linked fid),
 -- 0 other duplicate wallets, 59 existing linked_fid rows (all from 20261030_merge, wallet already cleared).
 -- Primary = the group's OLDEST real fid (smallest fid > 0). Undo: 20261030b_link_shared_wallets_undo.sql

@@ -35,15 +35,15 @@ update public.user_profiles s set
   time_played_seconds = s.time_played_seconds - coalesce((a.loser_snapshot->>'time_played_seconds')::int,0)
   -- high_score is a max(); left as-is (cannot be split)
 from public.profile_merge_audit a where a.survivor_fid=s.fid and a.loser_fid<=0
-  and a.merged_at::date >= date '2026-10-30';
+  and a.merged_at >= timestamptz '2026-10-30 18:46:00+00';
 update public.user_profiles u set
   wallet_address=a.loser_snapshot->>'wallet_address',
   total_points=(a.loser_snapshot->>'total_points')::int,
   available_points=(a.loser_snapshot->>'available_points')::int,
   claimed_tokens=(a.loser_snapshot->>'claimed_tokens')::int,
   linked_fid=null, is_primary=true, link_kind=null
-from public.profile_merge_audit a where a.loser_fid=u.fid and a.loser_fid<=0 and a.merged_at::date >= date '2026-10-30';
-delete from public.profile_merge_audit where loser_fid<=0 and merged_at::date >= date '2026-10-30';
+from public.profile_merge_audit a where a.loser_fid=u.fid and a.loser_fid<=0 and a.merged_at >= timestamptz '2026-10-30 18:46:00+00';
+delete from public.profile_merge_audit where loser_fid<=0 and merged_at >= timestamptz '2026-10-30 18:46:00+00';
 
 -- (d) drop added objects (earlier 20261030 merge losers keep their linked_fid)
 drop function if exists public.combine_linked_profile(int);
