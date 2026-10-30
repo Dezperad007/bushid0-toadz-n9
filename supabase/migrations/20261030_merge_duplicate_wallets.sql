@@ -1,4 +1,4 @@
--- NOT APPLIED. Merge duplicate-wallet profiles (dry run 2026-10-29: 59 mergeable groups, 59 profiles merged away, 109,975 pts).
+-- APPLIED 2026-10-29 via Supabase MCP (59 merged, 109,975 pts; audit in public.profile_merge_audit). Merge duplicate-wallet profiles (dry run 2026-10-29: 59 mergeable groups, 59 profiles merged away, 109,975 pts).
 -- Rule: within a lower(wallet_address) group, merge only when at most ONE profile has a real Farcaster fid (fid > 0).
 -- Groups with >=2 real fids (25 groups / 54 profiles) are two real people sharing a wallet and are SKIPPED.
 -- Survivor = real fid first, then latest activity, then most points. Losers are NOT deleted: stats are added to the
