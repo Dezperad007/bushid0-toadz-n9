@@ -6,7 +6,7 @@ import { useSearchParams } from "next/navigation"
 import { ArrowLeft } from "lucide-react"
 import { SafeAreaWrapper } from "@/components/safe-area-wrapper"
 import { TobyWorldWordmark } from "@/components/tobyworld-wordmark"
-import { VaultGallery, useVaultHoldings } from "@/components/vault/vault-gallery"
+import { VaultGallery, revealedCollections, useVaultHoldings, walletArtifactCounts } from "@/components/vault/vault-gallery"
 import {
   WalletManager,
   buildWalletList,
@@ -67,7 +67,8 @@ function VaultContent() {
 
   const holdings = useVaultHoldings(addresses)
   const counts = useMemo(
-    () => (holdings.data ? Object.fromEntries(holdings.data.wallets.map((w) => [w.address, w.uniqueCount])) : undefined),
+    // Revealed artifacts only; "ALL" is de-duplicated across wallets.
+    () => (holdings.data ? walletArtifactCounts(revealedCollections(holdings.data.collections)) : undefined),
     [holdings.data],
   )
 
@@ -119,8 +120,7 @@ function VaultContent() {
                   <TobyWorldWordmark subtitle="Shinsei Fukashin" />
                 </h1>
                 <p className="max-w-xl text-sm leading-relaxed text-gray-200 text-pretty [text-shadow:0_1px_6px_rgba(0,0,0,0.9)] sm:text-base">
-                  Your Land Deeds, TABOSHI, and Seeds across every wallet, catalogued with traits and rarity. Sealed
-                  deeds wait on their own shelf until they reveal.
+                  Your Land Deeds, Taboshi, Seeds and Lore across every wallet, catalogued with traits and rarity. 🐸
                 </p>
               </div>
             </div>

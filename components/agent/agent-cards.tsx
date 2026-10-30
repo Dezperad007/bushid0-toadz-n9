@@ -36,8 +36,8 @@ function Card({
   const [borderCls, bgCls, textCls] = ring.split(" ")
 
   return (
-    <div className={`mt-2 overflow-hidden rounded-xl border ${borderCls} bg-zinc-900/80`}>
-      <div className={`border-b border-zinc-800 ${bgCls} px-3 py-1.5`}>
+    <div className={`mt-2 overflow-hidden rounded-xl border ${borderCls} bg-[#001126]/80`}>
+      <div className={`border-b border-[#1652F0]/20 ${bgCls} px-3 py-1.5`}>
         <span className={`font-serif text-[10px] uppercase tracking-[0.18em] ${textCls}`}>
           {title}
         </span>
@@ -58,7 +58,7 @@ const compact = (n: number | null | undefined) =>
 function RiskBadge({ level }: { level?: string }) {
   if (!level) return null
   const map: Record<string, string> = {
-    safe: "border-emerald-500/30 bg-emerald-500/10 text-emerald-400",
+    safe: "border-emerald-500/30 bg-[#1652F0]/10 text-emerald-400",
     moderate: "border-blue-500/30 bg-blue-500/10 text-blue-400",
     risky: "border-amber-500/30 bg-amber-500/10 text-amber-400",
     dangerous: "border-red-500/30 bg-red-500/10 text-red-400",
@@ -105,7 +105,7 @@ export function QuoteCard({ data }: { data: any }) {
             {data.buy?.amount} <span className="text-zinc-400">{data.buy?.symbol}</span>
           </span>
         </div>
-        <dl className="mt-2 space-y-1 border-t border-zinc-800 pt-2 text-[11px]">
+        <dl className="mt-2 space-y-1 border-t border-[#1652F0]/20 pt-2 text-[11px]">
           <div className="flex justify-between">
             <dt className="text-zinc-500">Rate</dt>
             <dd className="font-mono text-zinc-300">
@@ -124,7 +124,7 @@ export function QuoteCard({ data }: { data: any }) {
           </div>
         </dl>
         {Array.isArray(data.warnings) && data.warnings.length > 0 && (
-          <ul className="mt-2 space-y-1 border-t border-zinc-800 pt-2">
+          <ul className="mt-2 space-y-1 border-t border-[#1652F0]/20 pt-2">
             {data.warnings.map((w: string) => (
               <li key={w} className="flex gap-1.5 text-[10px] leading-relaxed text-amber-300/90">
                 <TriangleAlert className="mt-0.5 h-2.5 w-2.5 shrink-0" />
@@ -146,7 +146,7 @@ function TokenRow({ t }: { t: any }) {
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1.5">
           <span className="truncate text-xs font-semibold text-zinc-200">{t.symbol}</span>
-          {t.isCurated && <ShieldCheck className="h-3 w-3 shrink-0 text-emerald-500" />}
+          {t.isCurated && <ShieldCheck className="h-3 w-3 shrink-0 text-[#e0b23a]" />}
           <RiskBadge level={t.riskLevel} />
         </div>
         <div className="mt-0.5 flex items-center gap-2 text-[10px] text-zinc-500">
@@ -216,7 +216,7 @@ export function TokenDetailCard({ data }: { data: any }) {
           </div>
         </div>
 
-        <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 border-t border-zinc-800 pt-2 text-[11px]">
+        <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 border-t border-[#1652F0]/20 pt-2 text-[11px]">
           <Stat label="Liquidity" value={compact(t.liquidityUsd)} />
           <Stat label="24h volume" value={compact(t.volume24hUsd)} />
           <Stat label="FDV" value={compact(t.fdvUsd)} />
@@ -224,7 +224,7 @@ export function TokenDetailCard({ data }: { data: any }) {
         </dl>
 
         {Array.isArray(t.warnings) && t.warnings.length > 0 && (
-          <ul className="mt-2 space-y-1 border-t border-zinc-800 pt-2">
+          <ul className="mt-2 space-y-1 border-t border-[#1652F0]/20 pt-2">
             {t.warnings.map((w: string) => (
               <li key={w} className="flex gap-1.5 text-[10px] leading-relaxed text-amber-300/90">
                 <TriangleAlert className="mt-0.5 h-2.5 w-2.5 shrink-0" />
@@ -266,7 +266,7 @@ export function PortfolioCard({ data }: { data: any }) {
       </div>
 
       {holdings.length > 0 && (
-        <ul className="divide-y divide-zinc-800 border-t border-zinc-800">
+        <ul className="divide-y divide-zinc-800 border-t border-[#1652F0]/20">
           {holdings.slice(0, 10).map((h) => (
             <li key={h.symbol} className="px-3 py-1.5">
               <div className="flex items-center justify-between gap-2">
@@ -277,9 +277,9 @@ export function PortfolioCard({ data }: { data: any }) {
                 </span>
               </div>
               {typeof h.percent === "number" && (
-                <div className="mt-1 h-0.5 overflow-hidden rounded-full bg-zinc-800">
+                <div className="mt-1 h-0.5 overflow-hidden rounded-full bg-[#001F3F]">
                   <div
-                    className="h-full rounded-full bg-emerald-500/70"
+                    className="h-full rounded-full bg-[#1652F0]/70"
                     style={{ width: `${Math.min(100, h.percent)}%` }}
                   />
                 </div>
@@ -290,7 +290,7 @@ export function PortfolioCard({ data }: { data: any }) {
       )}
 
       {data.note && (
-        <p className="border-t border-zinc-800 px-3 py-2 text-[10px] leading-relaxed text-zinc-500">
+        <p className="border-t border-[#1652F0]/20 px-3 py-2 text-[10px] leading-relaxed text-zinc-500">
           {data.note}
         </p>
       )}
@@ -318,7 +318,7 @@ export function GasCard({ data }: { data: any }) {
         </span>
       </div>
       {data.estimatedSwapCostUsd != null && (
-        <div className="flex justify-between border-t border-zinc-800 px-3 py-1.5 text-[11px]">
+        <div className="flex justify-between border-t border-[#1652F0]/20 px-3 py-1.5 text-[11px]">
           <span className="text-zinc-500">Typical swap</span>
           <span className="font-mono text-zinc-300">~{fmtUsd(data.estimatedSwapCostUsd, 4)}</span>
         </div>
@@ -347,11 +347,11 @@ export function NftVaultCard({ data }: { data: any }) {
       </div>
 
       {collections.length === 0 ? (
-        <p className="border-t border-zinc-800 px-3 py-2 text-[11px] leading-relaxed text-zinc-400">
+        <p className="border-t border-[#1652F0]/20 px-3 py-2 text-[11px] leading-relaxed text-zinc-400">
           No TobyWorld artifacts in this pond yet.
         </p>
       ) : (
-        <ul className="divide-y divide-zinc-800 border-t border-zinc-800">
+        <ul className="divide-y divide-zinc-800 border-t border-[#1652F0]/20">
           {collections.map((c) => (
             <li key={c.key} className="px-3 py-2">
               <div className="flex items-center justify-between gap-2">
@@ -367,7 +367,7 @@ export function NftVaultCard({ data }: { data: any }) {
                   {c.items.map((n: any) => (
                     <div
                       key={`${c.key}-${n.tokenId}`}
-                      className="relative h-11 w-11 shrink-0 overflow-hidden rounded-md border border-zinc-800 bg-zinc-900"
+                      className="relative h-11 w-11 shrink-0 overflow-hidden rounded-md border border-[#1652F0]/20 bg-[#001126]"
                       title={n.name}
                     >
                       {n.image ? (
@@ -377,7 +377,7 @@ export function NftVaultCard({ data }: { data: any }) {
                         <Gem className="m-auto h-full w-4 text-zinc-600" />
                       )}
                       {n.rarityRank && (
-                        <span className="absolute bottom-0 right-0 rounded-tl bg-zinc-950/90 px-1 font-mono text-[8px] text-blue-300">
+                        <span className="absolute bottom-0 right-0 rounded-tl bg-[#000d1a]/90 px-1 font-mono text-[8px] text-blue-300">
                           #{n.rarityRank}
                         </span>
                       )}
@@ -391,7 +391,7 @@ export function NftVaultCard({ data }: { data: any }) {
       )}
 
       {unavailable.length > 0 && (
-        <p className="border-t border-zinc-800 px-3 py-1.5 text-[10px] text-zinc-500">
+        <p className="border-t border-[#1652F0]/20 px-3 py-1.5 text-[10px] text-zinc-500">
           Unreachable right now: {unavailable.join(", ")}
         </p>
       )}
@@ -421,7 +421,7 @@ export function LeaderboardCard({ data }: { data: any }) {
           </span>
         </div>
       )}
-      <ol className={`divide-y divide-zinc-800 ${me ? "border-t border-zinc-800" : ""}`}>
+      <ol className={`divide-y divide-zinc-800 ${me ? "border-t border-[#1652F0]/20" : ""}`}>
         {top.map((u) => (
           <li
             key={`${u.rank}-${u.name}`}
@@ -434,7 +434,7 @@ export function LeaderboardCard({ data }: { data: any }) {
               // eslint-disable-next-line @next/next/no-img-element
               <img src={u.pfpUrl} alt="" className="h-5 w-5 shrink-0 rounded-full object-cover" loading="lazy" />
             ) : (
-              <span className="h-5 w-5 shrink-0 rounded-full bg-zinc-800" />
+              <span className="h-5 w-5 shrink-0 rounded-full bg-[#001F3F]" />
             )}
             <span className={`flex-1 truncate text-[11px] ${u.isCurrentUser ? "font-semibold text-amber-200" : "text-zinc-300"}`}>
               {u.name}
@@ -444,7 +444,7 @@ export function LeaderboardCard({ data }: { data: any }) {
         ))}
       </ol>
       {typeof data.totalUsers === "number" && (
-        <p className="border-t border-zinc-800 px-3 py-1.5 text-[10px] text-zinc-500">
+        <p className="border-t border-[#1652F0]/20 px-3 py-1.5 text-[10px] text-zinc-500">
           {data.totalUsers.toLocaleString()} toads on the board
         </p>
       )}
@@ -469,7 +469,7 @@ export function LoreCard({ data }: { data: any }) {
         <p className="mt-1 text-[12px] leading-relaxed text-zinc-300 text-pretty">{scroll.body}</p>
       </div>
       {riddle?.question && (
-        <div className="border-t border-zinc-800 px-3 py-2">
+        <div className="border-t border-[#1652F0]/20 px-3 py-2">
           <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-zinc-500">Riddle</p>
           <p className="mt-1 text-[12px] italic leading-relaxed text-zinc-300 text-pretty">{riddle.question}</p>
         </div>

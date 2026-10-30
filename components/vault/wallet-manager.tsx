@@ -139,7 +139,7 @@ export function WalletManager({
     await request("PATCH", "/api/vault/wallets", { id: w.id, label })
   }
 
-  const total = wallets.reduce((s, w) => s + (counts?.[w.address] ?? 0), 0)
+  const total = counts?.ALL ?? wallets.reduce((s, w) => s + (counts?.[w.address.toLowerCase()] ?? 0), 0)
 
   return (
     <section className="rounded-lg border border-[#e0b23a]/40 bg-[#001F3F] p-4 sm:p-5" aria-labelledby="wallets-heading">
@@ -194,7 +194,7 @@ export function WalletManager({
                 onClick={() => onFocusChange(focus === w.address ? null : w.address)}
                 title={walletDisplayName(w, w.address)}
                 subtitle={w.label ? shortAddress(w.address) : undefined}
-                count={counts?.[w.address]}
+                count={counts?.[w.address.toLowerCase()]}
                 kind={w.kind}
                 managing={managing}
                 busy={busy}

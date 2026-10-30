@@ -99,7 +99,7 @@ export function SwapConfirmCard({ data }: { data: SwapConfirmData }) {
   return (
     <div className="mt-2 overflow-hidden rounded-xl border border-emerald-500/25 bg-gradient-to-b from-zinc-900 to-zinc-950 shadow-lg shadow-emerald-950/40">
       {/* Header */}
-      <div className="flex items-center justify-between border-b border-zinc-800 bg-emerald-950/30 px-3 py-2">
+      <div className="flex items-center justify-between border-b border-[#1652F0]/20 bg-emerald-950/30 px-3 py-2">
         <span className="font-serif text-[11px] uppercase tracking-[0.18em] text-emerald-400">
           Seal the Trade
         </span>
@@ -122,9 +122,9 @@ export function SwapConfirmCard({ data }: { data: SwapConfirmData }) {
         )}
 
         <div className="my-2 flex items-center gap-2">
-          <div className="h-px flex-1 bg-zinc-800" />
+          <div className="h-px flex-1 bg-[#001F3F]" />
           <ArrowDown className="h-3.5 w-3.5 text-emerald-500" />
-          <div className="h-px flex-1 bg-zinc-800" />
+          <div className="h-px flex-1 bg-[#001F3F]" />
         </div>
 
         <div className="flex items-baseline justify-between gap-2">
@@ -139,7 +139,7 @@ export function SwapConfirmCard({ data }: { data: SwapConfirmData }) {
       </div>
 
       {/* Details */}
-      <dl className="space-y-1.5 border-t border-zinc-800/70 px-3 py-2.5 text-[11px]">
+      <dl className="space-y-1.5 border-t border-[#1652F0]/20/70 px-3 py-2.5 text-[11px]">
         <Row label="Rate" value={`1 ${data.sell.symbol} = ${data.rate} ${data.buy.symbol}`} />
         <Row
           label="Price impact"
@@ -169,7 +169,7 @@ export function SwapConfirmCard({ data }: { data: SwapConfirmData }) {
       )}
 
       {/* Action / status */}
-      <div className="border-t border-zinc-800 px-3 py-2.5">
+      <div className="border-t border-[#1652F0]/20 px-3 py-2.5">
         {phase === "done" ? (
           <div className="flex items-center justify-between gap-2">
             <span className="flex items-center gap-1.5 text-xs font-medium text-emerald-400">
@@ -206,7 +206,7 @@ export function SwapConfirmCard({ data }: { data: SwapConfirmData }) {
               className={`flex w-full items-center justify-center gap-2 rounded-lg px-3 py-2.5 text-sm font-semibold transition-colors disabled:cursor-not-allowed ${
                 impactSevere
                   ? "bg-amber-600 text-white hover:bg-amber-500 disabled:bg-amber-900"
-                  : "bg-emerald-600 text-white hover:bg-emerald-500 disabled:bg-emerald-900/60"
+                  : "bg-[#1652F0] text-white hover:bg-[#2a66ff] disabled:bg-[#1652F0]/40"
               }`}
             >
               {busy && <Loader2 className="h-4 w-4 animate-spin" />}

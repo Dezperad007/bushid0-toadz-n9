@@ -467,3 +467,8 @@ button[style*="position: absolute"][style*="bottom"] {
   filter: saturate(0.25) brightness(0.7);
   cursor: not-allowed;
 }
+
+@keyframes vault-shimmer {
+  0%, 60% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}

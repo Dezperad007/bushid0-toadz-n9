@@ -1,5 +1,6 @@
 "use client"
 
+import { TokenLogo } from "@/components/token-logo"
 import { useEffect, useMemo, useState } from "react"
 import useSWR from "swr"
 import {
@@ -46,14 +47,14 @@ export type TradeToken = {
 const CURATED: TradeToken[] = [
   { symbol: "ETH", name: "Ethereum", address: NATIVE_ETH, decimals: 18, logo: "https://assets.coingecko.com/coins/images/279/small/ethereum.png", verified: true, source: "curated" },
   { symbol: "USDC", name: "USD Coin", address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", decimals: 6, logo: "https://assets.coingecko.com/coins/images/6319/small/usdc.png", verified: true, source: "curated" },
-  { symbol: "TOBY", name: "Toby", address: "0xb8d98a102b0079b69ffbc760c8d857a31653e56e", decimals: 18, logo: "/toby-logo.png", verified: true, source: "curated" },
-  { symbol: "TABOSHI", name: "Taboshi", address: "0x3a1a33cf4553db61f0db2c1e1721cd480b02789f", decimals: 18, logo: "/taboshi-logo.png", verified: true, source: "curated" },
-  { symbol: "PATIENCE", name: "Patience", address: "0x6D96f18F00B815B2109A3766E79F6A7aD7785624", decimals: 18, logo: "/patience-logo.png", verified: true, source: "curated" },
+  { symbol: "TOBY", name: "Toby", address: "0xb8d98a102b0079b69ffbc760c8d857a31653e56e", decimals: 18, logo: "/tokens/toby.png", verified: true, source: "curated" },
+  { symbol: "TABOSHI", name: "Taboshi", address: "0x3a1a33cf4553db61f0db2c1e1721cd480b02789f", decimals: 18, logo: "/tokens/taboshi-leaf.png", verified: true, source: "curated" },
+  { symbol: "PATIENCE", name: "Patience", address: "0x6D96f18F00B815B2109A3766E79F6A7aD7785624", decimals: 18, logo: "/tokens/patience-triangle.png", verified: true, source: "curated" },
   { symbol: "WETH", name: "Wrapped ETH", address: "0x4200000000000000000000000000000000000006", decimals: 18, logo: "https://assets.coingecko.com/coins/images/2518/small/weth.png", verified: true, source: "curated" },
-  { symbol: "DEGEN", name: "Degen", address: "0x4ed4E862860beD51a9570b96d89aF5E1B0Efefed", decimals: 18, logo: "https://assets.coingecko.com/coins/images/34515/small/degen.png", verified: true, source: "curated" },
-  { symbol: "BRETT", name: "Brett", address: "0x532f27101965dd16442E59d40670FaF5eBB142E4", decimals: 18, logo: "https://assets.coingecko.com/coins/images/35529/small/brett.png", verified: true, source: "curated" },
-  { symbol: "TOSHI", name: "Toshi", address: "0xAC1Bd2486aAf3B5C0fc3Fd868558b082a531B2B4", decimals: 18, logo: "https://assets.coingecko.com/coins/images/31126/small/toshi.png", verified: true, source: "curated" },
-  { symbol: "AERO", name: "Aerodrome", address: "0x940181a94A35A4569E4529A3CDfB74e38FD98631", decimals: 18, logo: "https://assets.coingecko.com/coins/images/31745/small/aero.png", verified: true, source: "curated" },
+  { symbol: "DEGEN", name: "Degen", address: "0x4ed4E862860beD51a9570b96d89aF5E1B0Efefed", decimals: 18, logo: null, verified: true, source: "curated" },
+  { symbol: "BRETT", name: "Brett", address: "0x532f27101965dd16442E59d40670FaF5eBB142E4", decimals: 18, logo: null, verified: true, source: "curated" },
+  { symbol: "TOSHI", name: "Toshi", address: "0xAC1Bd2486aAf3B5C0fc3Fd868558b082a531B2B4", decimals: 18, logo: null, verified: true, source: "curated" },
+  { symbol: "AERO", name: "Aerodrome", address: "0x940181a94A35A4569E4529A3CDfB74e38FD98631", decimals: 18, logo: null, verified: true, source: "curated" },
   { symbol: "cbETH", name: "Coinbase ETH", address: "0x2Ae3F1Ec7F1F5012CFEab0185bfc7aa3cf0DEc22", decimals: 18, logo: "https://assets.coingecko.com/coins/images/27008/small/cbeth.png", verified: true, source: "curated" },
 ]
 
@@ -276,7 +277,7 @@ export function ToadAgentTrade({ walletAddress }: ToadAgentTradeProps) {
       )}
     <div className="h-full space-y-2.5 overflow-y-auto p-3">
       {priceData?.prices?.ETH && (
-        <div className="flex items-center justify-between rounded-lg bg-zinc-800/50 px-2.5 py-1.5">
+        <div className="flex items-center justify-between rounded-lg bg-[#001F3F]/50 px-2.5 py-1.5">
           <div className="flex items-center gap-1.5">
             <img src={CURATED[0].logo!} alt="" className="h-4 w-4" />
             <span className="text-xs font-medium text-white">ETH</span>
@@ -309,7 +310,7 @@ export function ToadAgentTrade({ walletAddress }: ToadAgentTradeProps) {
       )}
 
       {/* You pay */}
-      <div className="rounded-xl bg-zinc-800 p-3">
+      <div className="rounded-xl bg-[#001F3F] p-3">
         <div className="flex items-center justify-between">
           <span className="text-[10px] uppercase tracking-wide text-zinc-500">You pay</span>
           {fromBal?.balance && (
@@ -345,14 +346,14 @@ export function ToadAgentTrade({ walletAddress }: ToadAgentTradeProps) {
         <button
           onClick={flip}
           aria-label="Flip pair"
-          className="flex h-8 w-8 items-center justify-center rounded-lg border-2 border-zinc-900 bg-zinc-700 transition-colors hover:bg-zinc-600"
+          className="flex h-8 w-8 items-center justify-center rounded-lg border-2 border-[#1652F0]/20 bg-[#0b2d57] transition-colors hover:bg-[#123d70]"
         >
           <ArrowDownUp className="h-3.5 w-3.5 text-white" />
         </button>
       </div>
 
       {/* You receive */}
-      <div className="rounded-xl bg-zinc-800 p-3">
+      <div className="rounded-xl bg-[#001F3F] p-3">
         <div className="flex items-center justify-between">
           <span className="text-[10px] uppercase tracking-wide text-zinc-500">You receive</span>
           {isQuoting && <Loader2 className="h-2.5 w-2.5 animate-spin text-zinc-500" />}
@@ -372,7 +373,7 @@ export function ToadAgentTrade({ walletAddress }: ToadAgentTradeProps) {
 
       {/* Quote details */}
       {quote && (
-        <div className="rounded-lg bg-zinc-800/50 px-2.5 py-2">
+        <div className="rounded-lg bg-[#001F3F]/50 px-2.5 py-2">
           <dl className="space-y-1 text-[11px]">
             <Row label="Rate" value={`1 ${quote.sell.symbol} = ${formatRate(quote.rate)} ${quote.buy.symbol}`} />
             <Row
@@ -394,13 +395,13 @@ export function ToadAgentTrade({ walletAddress }: ToadAgentTradeProps) {
             )}
             <div className="flex items-center justify-between gap-2">
               <dt className="text-zinc-500">Max slippage</dt>
-              <dd className="flex rounded bg-zinc-900 p-0.5">
+              <dd className="flex rounded bg-[#001126] p-0.5">
                 {SLIPPAGE_OPTIONS.map((bps) => (
                   <button
                     key={bps}
                     onClick={() => setSlippageBps(bps)}
                     className={`rounded px-1.5 py-px font-mono text-[10px] ${
-                      slippageBps === bps ? "bg-zinc-600 text-white" : "text-zinc-400 hover:text-white"
+                      slippageBps === bps ? "bg-[#123d70] text-white" : "text-zinc-400 hover:text-white"
                     }`}
                   >
                     {bps / 100}%
@@ -449,7 +450,7 @@ export function ToadAgentTrade({ walletAddress }: ToadAgentTradeProps) {
           onClick={handleTrade}
           disabled={!walletAddress || !quote || busy || !fromAmount || insufficient || canSign === false}
           className={`w-full rounded-xl py-3 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-50 ${
-            impactSevere ? "bg-amber-600 hover:bg-amber-500" : "bg-emerald-600 hover:bg-emerald-500"
+            impactSevere ? "bg-amber-600 hover:bg-amber-500" : "bg-[#1652F0] hover:bg-[#1652F0]"
           }`}
         >
           {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
@@ -489,15 +490,9 @@ function TokenTrigger({ token, onOpen }: { token: TradeToken; onOpen: () => void
   return (
     <button
       onClick={onOpen}
-      className="flex flex-shrink-0 items-center gap-1.5 rounded-lg bg-zinc-700 px-2 py-1.5 transition-colors hover:bg-zinc-600"
+      className="flex flex-shrink-0 items-center gap-1.5 rounded-lg bg-[#0b2d57] px-2 py-1.5 transition-colors hover:bg-[#123d70]"
     >
-      {token.logo ? (
-        <img src={token.logo} alt="" className="h-4 w-4 rounded-full" />
-      ) : (
-        <span className="flex h-4 w-4 items-center justify-center rounded-full bg-zinc-600 text-[8px] text-zinc-300">
-          {token.symbol.slice(0, 2)}
-        </span>
-      )}
+      <TokenLogo address={token.address} logo={token.logo} symbol={token.symbol} size={16} />
       <span className="max-w-[72px] truncate text-xs font-medium text-white">{token.symbol}</span>
       <ChevronDown className="h-3 w-3 text-zinc-400" />
     </button>
@@ -548,14 +543,14 @@ function TokenSheet({
   const others = local.filter((t) => t.source !== "wallet")
 
   return (
-    <div className="absolute inset-0 z-20 flex flex-col bg-zinc-900">
-      <div className="flex items-center justify-between border-b border-zinc-800 px-3 py-2">
+    <div className="absolute inset-0 z-20 flex flex-col bg-[#001126]">
+      <div className="flex items-center justify-between border-b border-[#1652F0]/20 px-3 py-2">
         <span className="text-xs font-medium text-white">{side === "from" ? "You pay" : "You receive"}</span>
         <button onClick={onClose} aria-label="Close token list" className="rounded p-1 text-zinc-400 hover:text-white">
           <X className="h-3.5 w-3.5" />
         </button>
       </div>
-      <div className="flex items-center gap-1.5 border-b border-zinc-800 px-3 py-2">
+      <div className="flex items-center gap-1.5 border-b border-[#1652F0]/20 px-3 py-2">
         <Search className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
         <input
           type="text"
@@ -598,21 +593,15 @@ function SheetRow({ t, onSelect }: { t: TradeToken; onSelect: (t: TradeToken) =>
   return (
     <button
       onClick={() => onSelect(t)}
-      className="flex w-full items-center gap-2 px-3 py-1.5 transition-colors hover:bg-zinc-800"
+      className="flex w-full items-center gap-2 px-3 py-1.5 transition-colors hover:bg-[#001F3F]"
     >
-      {t.logo ? (
-        <img src={t.logo} alt="" className="h-6 w-6 rounded-full" />
-      ) : (
-        <span className="flex h-6 w-6 items-center justify-center rounded-full bg-zinc-700 text-[9px] text-zinc-300">
-          {t.symbol.slice(0, 2)}
-        </span>
-      )}
+      <TokenLogo address={t.address} logo={t.logo} symbol={t.symbol} size={24} />
       <div className="min-w-0 flex-1 text-left">
         <span className="flex items-center gap-1 text-xs text-white">
           <span className="truncate">{t.symbol}</span>
-          {t.verified && <ShieldCheck className="h-3 w-3 shrink-0 text-emerald-500" />}
+          {t.verified && <ShieldCheck className="h-3 w-3 shrink-0 text-[#e0b23a]" />}
           {t.source === "search" && !t.verified && (
-            <span className="rounded bg-zinc-700 px-1 text-[8px] uppercase text-zinc-400">unverified</span>
+            <span className="rounded bg-[#0b2d57] px-1 text-[8px] uppercase text-zinc-400">unverified</span>
           )}
         </span>
         <span className="block truncate text-[10px] text-zinc-500">{t.name}</span>

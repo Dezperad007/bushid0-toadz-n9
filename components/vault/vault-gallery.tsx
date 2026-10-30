@@ -1,8 +1,8 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import useSWR from "swr"
-import { ArrowDownWideNarrow, ChevronDown, Lock, RefreshCw } from "lucide-react"
+import { ArrowDownWideNarrow, RefreshCw } from "lucide-react"
 import { NftCard } from "@/components/vault/nft-card"
 import { NftDetailSheet } from "@/components/vault/nft-detail-sheet"
 import { RarityIndexPanel, useRarityStatus } from "@/components/vault/rarity-index-panel"
@@ -29,6 +29,31 @@ export function useVaultHoldings(addresses: string[]) {
   return useSWR(key, fetcher, { revalidateOnFocus: false, dedupingInterval: 60_000 })
 }
 
+/**
+ * Sealed / unrevealed Land Deeds and Lore are the keys that revealed each lore land; they carry no art or traits,
+ * so this page leaves them out entirely, including every count and summary line.
+ */
+export function revealedCollections(collections: CollectionHoldings[]): CollectionHoldings[] {
+  return collections.map((c) => {
+    const items = c.items.filter((n) => !isSealedNft(n))
+    return { ...c, items, uniqueCount: items.length, totalUnits: items.reduce((s, i) => s + i.balance, 0) }
+  })
+}
+
+/**
+ * Artifact counts per wallet plus a de-duplicated combined total ("ALL"). The server's per-wallet counts include
+ * sealed tokens, and summing them double-counts an ERC-1155 id held in several wallets.
+ */
+export function walletArtifactCounts(collections: CollectionHoldings[]): Record<string, number> {
+  const out: Record<string, number> = { ALL: 0 }
+  for (const c of collections)
+    for (const item of c.items) {
+      out.ALL += 1
+      for (const h of item.holders) if (h.balance > 0) out[h.address.toLowerCase()] = (out[h.address.toLowerCase()] ?? 0) + 1
+    }
+  return out
+}
+
 type Filter = NftCollectionKey | "ALL"
 type Sort = "id" | "rarity"
 
@@ -47,7 +72,7 @@ function applyFocus(collections: CollectionHoldings[], focus: string | null): Co
   return collections.map((c) => {
     const items = c.items
       .map((item) => {
-        const mine = item.holders.filter((h) => h.address === focus)
+        const mine = item.holders.filter((h) => h.address.toLowerCase() === focus.toLowerCase())
         if (mine.length === 0) return null
         return { ...item, holders: mine, balance: mine.reduce((s, h) => s + h.balance, 0) }
       })
@@ -62,17 +87,15 @@ export function VaultGallery({ addresses, focus, walletNames, onOpenExternal }: 
   const [filter, setFilter] = useState<Filter>("ALL")
   const [sort, setSort] = useState<Sort>("id")
   const [selected, setSelected] = useState<OwnedNft | null>(null)
-  const [showSealed, setShowSealed] = useState(false)
 
   const collections = useMemo(() => {
-    const scoped = data ? applyFocus(data.collections, focus) : []
+    const scoped = data ? applyFocus(revealedCollections(data.collections), focus) : []
     const rank = (k: NftCollectionKey) => COLLECTION_DISPLAY_ORDER.indexOf(k)
     return [...scoped].sort((a, b) => rank(a.collection.key) - rank(b.collection.key))
   }, [data, focus])
-  const totalUnique = collections.reduce((s, c) => s + c.uniqueCount, 0)
+  const totalUnits = collections.reduce((s, c) => s + c.totalUnits, 0)
 
-  // Revealed artifacts lead; sealed deeds are shelved below, still browsable.
-  const { revealed, sealed } = useMemo(() => {
+  const { revealed } = useMemo(() => {
     const buckets = filter === "ALL" ? collections : collections.filter((c) => c.collection.key === filter)
     const items = buckets.flatMap((c) => c.items)
     const byRarity = (a: OwnedNft, b: OwnedNft) => {
@@ -83,13 +106,12 @@ export function VaultGallery({ addresses, focus, walletNames, onOpenExternal }: 
     }
     const byCollection = (a: OwnedNft, b: OwnedNft) =>
       COLLECTION_DISPLAY_ORDER.indexOf(a.collection) - COLLECTION_DISPLAY_ORDER.indexOf(b.collection)
-    const revealedItems = items.filter((n) => !isSealedNft(n))
-    const sealedItems = items.filter(isSealedNft)
+    const revealedItems = items
     const ordered =
       sort === "rarity"
         ? [...revealedItems].sort(byRarity)
         : [...revealedItems].sort((a, b) => byCollection(a, b) || byRarity(a, b))
-    return { revealed: ordered, sealed: sealedItems }
+    return { revealed: ordered }
   }, [collections, filter, sort])
   const visible = revealed
 
@@ -138,55 +160,29 @@ export function VaultGallery({ addresses, focus, walletNames, onOpenExternal }: 
         </div>
       )}
 
-      {/* Collection seals: the signature element. Big numerals, thin rings. */}
+      {/* Element tiles: what you hold in each collection, in plain numbers. */}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
-        {collections.map((c) => {
-          const active = filter === c.collection.key
-          const share = totalUnique > 0 ? c.uniqueCount / totalUnique : 0
-          return (
-            <button
-              key={c.collection.key}
-              type="button"
-              onClick={() => setFilter(active ? "ALL" : c.collection.key)}
-              aria-pressed={active}
-              className={`vault-rise relative flex flex-col items-center gap-1 rounded-lg border p-3 transition-all duration-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e0b23a] ${
-                active
-                  ? "border-[#e0b23a] bg-[#e0b23a]/10 shadow-[0_0_24px_-8px_rgba(224,178,58,0.7)]"
-                  : "border-[#1652F0]/25 bg-[#001F3F] hover:border-[#e0b23a]/60"
-              }`}
-            >
-              <Seal share={share} active={active} value={unavailable.has(c.collection.key) ? "?" : c.uniqueCount} />
-              <div className="font-serif text-[11px] tracking-[0.18em] text-white sm:text-xs">
-                {c.collection.shortName.toUpperCase()}
-              </div>
-              <div className="text-[10px] text-gray-500">
-                {unavailable.has(c.collection.key)
-                  ? "unavailable"
-                  : c.collection.standard === "ERC-1155"
-                    ? `${c.totalUnits.toLocaleString()} units`
-                    : c.uniqueCount === 1
-                      ? "1 token"
-                      : `${c.uniqueCount} tokens`}
-              </div>
-            </button>
-          )
-        })}
+        {collections.map((c, i) => (
+          <HoldingTile
+            key={c.collection.key}
+            holdings={c}
+            index={i}
+            active={filter === c.collection.key}
+            unavailable={unavailable.has(c.collection.key)}
+            unitShare={totalUnits > 0 ? c.totalUnits / totalUnits : 0}
+            onToggle={() => setFilter(filter === c.collection.key ? "ALL" : c.collection.key)}
+          />
+        ))}
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="text-xs text-gray-400">
           {filter === "ALL" ? (
             <>
-              <span className="font-semibold text-white">{visible.length}</span> revealed
-              {sealed.length > 0 && (
-                <>
-                  {" "}
-                  · <span className="font-semibold text-white">{sealed.length}</span> sealed
-                </>
-              )}{" "}
-              across{" "}
+              <span className="font-semibold text-white">{visible.length}</span>{" "}
+              {visible.length === 1 ? "artifact" : "artifacts"} across{" "}
               <span className="font-semibold text-white">{collections.filter((c) => c.uniqueCount > 0).length}</span>{" "}
-              collections
+              {collections.filter((c) => c.uniqueCount > 0).length === 1 ? "collection" : "collections"}
               {addresses.length > 1 && !focus && (
                 <>
                   {" "}
@@ -241,15 +237,8 @@ export function VaultGallery({ addresses, focus, walletNames, onOpenExternal }: 
 
       {showRarityPanel && <RarityIndexPanel collection={rarityCollection} onComplete={() => mutate()} />}
 
-      {visible.length === 0 && sealed.length === 0 ? (
+      {visible.length === 0 ? (
         <EmptyVault filter={filter} onOpenExternal={onOpenExternal} />
-      ) : visible.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-[#1652F0]/30 p-6 text-center">
-          <div className="font-serif text-base tracking-wide text-white">Nothing revealed yet</div>
-          <p className="mx-auto mt-1 max-w-sm text-xs leading-relaxed text-gray-400 text-pretty">
-            Every token here is still sealed. They are shelved below until the contract publishes their traits.
-          </p>
-        </div>
       ) : (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5">
           {visible.map((nft, i) => (
@@ -270,54 +259,6 @@ export function VaultGallery({ addresses, focus, walletNames, onOpenExternal }: 
         </div>
       )}
 
-      {sealed.length > 0 && (
-        <section aria-labelledby="sealed-heading" className="flex flex-col gap-3">
-          <button
-            type="button"
-            onClick={() => setShowSealed((v) => !v)}
-            aria-expanded={showSealed}
-            aria-controls="sealed-grid"
-            className="group flex items-center gap-3 rounded-lg border border-[#1652F0]/20 bg-[#001F3F]/60 px-4 py-3 text-left transition-colors hover:border-[#e0b23a]/50"
-          >
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#e0b23a]/40 text-[#fff1b8]">
-              <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-            </span>
-            <span className="flex min-w-0 flex-1 flex-col">
-              <span id="sealed-heading" className="font-serif text-xs tracking-[0.18em] text-white">
-                SEALED · {sealed.length}
-              </span>
-              <span className="truncate text-[11px] text-gray-500">
-                Unrevealed Land Deeds and Lore. Still yours; art and traits unlock on reveal.
-              </span>
-            </span>
-            <ChevronDown
-              className={`h-4 w-4 shrink-0 text-gray-400 transition-transform ${showSealed ? "rotate-180" : ""}`}
-              aria-hidden="true"
-            />
-          </button>
-          {showSealed && (
-            <div id="sealed-grid" className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5">
-              {sealed.map((nft, i) => (
-                <NftCard
-                  key={`${nft.collection}-${nft.tokenId}`}
-                  nft={nft}
-                  index={i}
-                  sealed
-                  onSelect={setSelected}
-                  holderLabel={
-                    !focus && addresses.length > 1 && nft.holders.length === 1
-                      ? walletNames[nft.holders[0].address]
-                      : !focus && nft.holders.length > 1
-                        ? `${nft.holders.length} wallets`
-                        : undefined
-                  }
-                />
-              ))}
-            </div>
-          )}
-        </section>
-      )}
-
       <NftDetailSheet
         nft={selected}
         walletNames={walletNames}
@@ -328,31 +269,110 @@ export function VaultGallery({ addresses, focus, walletNames, onOpenExternal }: 
   )
 }
 
-/** A thin ring gauge around a large numeral. Share = fraction of total unique holdings. */
-function Seal({ share, active, value }: { share: number; active: boolean; value: number | string }) {
-  const r = 26
-  const c = 2 * Math.PI * r
-  const dash = Math.max(0, Math.min(1, share)) * c
+const ELEMENT: Record<NftCollectionKey, { emblem: string; label: string }> = {
+  DEEDS: { emblem: "⛩️", label: "land" },
+  TABOSHI1: { emblem: "🍃", label: "leaf" },
+  SEED: { emblem: "🌱", label: "seed" },
+  LORE: { emblem: "📜", label: "lore" },
+}
+
+/** Counts up from 0 to `value` once (respects reduced motion). */
+function useCountUp(value: number, ms = 900) {
+  const [n, setN] = useState(value)
+  useEffect(() => {
+    if (typeof window === "undefined" || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+      setN(value)
+      return
+    }
+    let raf = 0
+    const start = performance.now()
+    const tick = (t: number) => {
+      const p = Math.min(1, (t - start) / ms)
+      setN(Math.round(value * (1 - Math.pow(1 - p, 3))))
+      if (p < 1) raf = requestAnimationFrame(tick)
+    }
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
+  }, [value, ms])
+  return n
+}
+
+/**
+ * One collection: emblem, the headline number (units for ERC-1155, tokens for ERC-721), a plain sub-line
+ * (distinct ids, or best rarity rank), and a bar showing this collection's share of all units you hold.
+ */
+function HoldingTile({
+  holdings: c,
+  index,
+  active,
+  unavailable,
+  unitShare,
+  onToggle,
+}: {
+  holdings: CollectionHoldings
+  index: number
+  active: boolean
+  unavailable: boolean
+  unitShare: number
+  onToggle: () => void
+}) {
+  const is1155 = c.collection.standard === "ERC-1155"
+  const headline = is1155 ? c.totalUnits : c.uniqueCount
+  const shown = useCountUp(unavailable ? 0 : headline)
+  const best = c.items.reduce<OwnedNft["rarity"]>((b, n) => (n.rarity && (!b || n.rarity.rank < b.rank) ? n.rarity : b), null)
+  const el = ELEMENT[c.collection.key]
+  const empty = !unavailable && headline === 0
+  const sub = unavailable
+    ? "could not read"
+    : empty
+      ? "none held yet"
+      : is1155
+        ? `units · ${c.uniqueCount} ${c.uniqueCount === 1 ? "kind" : "kinds"}`
+        : best
+          ? `best rank #${best.rank.toLocaleString()} / ${best.outOf.toLocaleString()}`
+          : headline === 1
+            ? "token"
+            : "tokens"
   return (
-    <div className="relative h-16 w-16">
-      <svg viewBox="0 0 64 64" className="h-16 w-16 -rotate-90" aria-hidden="true">
-        <circle cx="32" cy="32" r={r} fill="none" stroke="rgba(22,82,240,0.25)" strokeWidth="2" />
-        <circle
-          cx="32"
-          cy="32"
-          r={r}
-          fill="none"
-          stroke={active ? "#fff1b8" : "#e0b23a"}
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeDasharray={`${dash} ${c - dash}`}
-          className="transition-all duration-700"
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-pressed={active}
+      aria-label={`${c.collection.shortName}: ${unavailable ? "unavailable" : `${headline.toLocaleString()} ${is1155 ? "units" : "tokens"}`}. ${active ? "Showing only this collection." : "Filter to this collection."}`}
+      style={{ animationDelay: `${index * 70}ms` }}
+      className={`vault-rise group relative overflow-hidden rounded-xl border p-3 text-left transition-all duration-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e0b23a] ${
+        active
+          ? "border-[#e0b23a] bg-[linear-gradient(160deg,rgba(224,178,58,0.18),rgba(0,31,63,0.9))] shadow-[0_0_24px_-8px_rgba(224,178,58,0.7)]"
+          : "border-[#1652F0]/30 bg-[linear-gradient(160deg,rgba(22,82,240,0.14),#001F3F)] hover:border-[#e0b23a]/60"
+      } ${empty ? "opacity-60" : ""}`}
+    >
+      {!empty && (
+        <span
+          aria-hidden
+          className="pointer-events-none absolute inset-0 -translate-x-full bg-[linear-gradient(110deg,transparent_30%,rgba(255,241,184,0.14)_50%,transparent_70%)] motion-safe:animate-[vault-shimmer_4.5s_ease-in-out_infinite]"
+          style={{ animationDelay: `${index * 600}ms` }}
         />
-      </svg>
-      <div className="absolute inset-0 flex items-center justify-center font-serif text-2xl tracking-wide text-white">
-        {typeof value === "number" && value > 999 ? `${Math.floor(value / 1000)}k` : value}
+      )}
+      <div className="flex items-center justify-between">
+        <span className="font-serif text-[10px] tracking-[0.2em] text-[#e0b23a] sm:text-[11px]">
+          {c.collection.shortName.toUpperCase()}
+        </span>
+        <span aria-hidden className="text-lg leading-none">
+          {el.emblem}
+        </span>
       </div>
-    </div>
+      <div className="mt-2 font-serif text-3xl leading-none tracking-wide text-white tabular-nums">
+        {unavailable ? "?" : shown.toLocaleString()}
+      </div>
+      <div className="mt-1 truncate text-[10px] text-sky-100/60">{sub}</div>
+      <div className="mt-2 h-1 overflow-hidden rounded-full bg-[#1652F0]/20" aria-hidden>
+        <div
+          className="h-full rounded-full bg-[linear-gradient(90deg,#1652F0,#e0b23a)] transition-[width] duration-700"
+          style={{ width: `${Math.round(unitShare * 100)}%` }}
+        />
+      </div>
+      <div className="mt-1 text-[9px] text-gray-500">{Math.round(unitShare * 100)}% of your units</div>
+    </button>
   )
 }
 
@@ -390,7 +410,7 @@ function VaultSkeleton() {
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
         {[0, 1, 2, 3].map((i) => (
           <div key={i} className="flex flex-col items-center gap-2 rounded-lg border border-[#1652F0]/15 bg-[#001F3F] p-3">
-            <div className="h-16 w-16 animate-pulse rounded-full bg-[#1652F0]/15" />
+            <div className="h-8 w-16 animate-pulse rounded bg-[#1652F0]/15" />
             <div className="h-3 w-14 animate-pulse rounded bg-[#1652F0]/15" />
           </div>
         ))}
