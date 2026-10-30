@@ -12,7 +12,7 @@ import { ToadAgentChat } from "@/components/toad-agent-chat"
 const raleway = Raleway({ subsets: ["latin"], variable: "--font-raleway" })
 const cinzel = Cinzel({ subsets: ["latin"], variable: "--font-cinzel" })
 
-const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || "https://toadtracker.vercel.app"
+const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || "https://bushidotoadz.world"
 const logoUrl = `${baseUrl}/bushido-toad-tracker-logo.png?v=3`
 
 export const metadata: Metadata = {

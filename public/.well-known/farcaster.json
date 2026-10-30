@@ -1,35 +1,42 @@
 {
   "accountAssociation": {
     "header": "eyJmaWQiOjkwMTgyMywidHlwZSI6ImN1c3RvZHkiLCJrZXkiOiIweEE3YTUyMzg5MzYxQzU5MTUwOTQ1NUU5NzQ3NDdFODFhMDlhQ2Y3NzcifQ",
-    "payload": "eyJkb21haW4iOiJ0b2FkdHJhY2tlci52ZXJjZWwuYXBwIn0",
-    "signature": "3SEe5D4gA+gjJCZJSVv8BiKqRsBdJDOTKgs791u1ZxNGmpkuf3jriCxpu1rX85qNcsxsnXCRy4lMSIpj6SlndRs="
+    "payload": "eyJkb21haW4iOiJidXNoaWRvdG9hZHoud29ybGQifQ",
+    "signature": "3x2erYwpEVY2cCOTdqWAChzygwKZrdL3ZwrtaStJJEFEk0JLVo+c1f7NeWJTppp4VC0uSb4ORSF+8GjLew6Hdhw="
   },
   "miniapp": {
     "version": "1",
     "name": "BushidØ Toadz",
-    "homeUrl": "https://toadtracker.vercel.app",
-    "webUrl": "https://toadtracker.vercel.app",
-    "iconUrl": "https://toadtracker.vercel.app/api/app-icon?v=3",
-    "splashImageUrl": "https://toadtracker.vercel.app/api/app-icon?v=3",
+    "homeUrl": "https://bushidotoadz.world",
+    "webUrl": "https://bushidotoadz.world",
+    "iconUrl": "https://bushidotoadz.world/api/app-icon?v=3",
+    "splashImageUrl": "https://bushidotoadz.world/api/app-icon?v=3",
     "splashBackgroundColor": "#001F3F",
-    "imageUrl": "https://toadtracker.vercel.app/bushido-toad-tracker-og.jpg?v=2",
+    "imageUrl": "https://bushidotoadz.world/bushido-toad-tracker-og.jpg?v=2",
     "buttonTitle": "bushidØ toadz may enter",
-    "castShareUrl": "https://toadtracker.vercel.app",
+    "castShareUrl": "https://bushidotoadz.world",
     "subtitle": "be bushido • study toad lore",
     "description": "Track TOBY, TABOSHI, and PATIENCE tokens with real-time market data. Earn points, claim rewards, and discover ancient toad lore!",
     "primaryCategory": "finance",
-    "tags": ["defi", "tokens", "base", "tracking", "rewards"],
-    "heroImageUrl": "https://toadtracker.vercel.app/bushido-toad-tracker-og.jpg?v=2",
+    "tags": [
+      "defi",
+      "tokens",
+      "base",
+      "tracking",
+      "rewards"
+    ],
+    "heroImageUrl": "https://bushidotoadz.world/bushido-toad-tracker-og.jpg?v=2",
     "tagline": "be bushido • study toad lore",
     "ogTitle": "BushidØ Toadz",
     "ogDescription": "Track TOBY, TABOSHI, and PATIENCE tokens. Earn points, claim rewards!",
-    "ogImageUrl": "https://toadtracker.vercel.app/bushido-toad-tracker-og.jpg?v=2",
+    "ogImageUrl": "https://bushidotoadz.world/bushido-toad-tracker-og.jpg?v=2",
     "screenshotUrls": [
-      "https://toadtracker.vercel.app/screenshot-1.jpg",
-      "https://toadtracker.vercel.app/screenshot-2.jpg",
-      "https://toadtracker.vercel.app/screenshot-3.jpg"
+      "https://bushidotoadz.world/screenshot-1.jpg",
+      "https://bushidotoadz.world/screenshot-2.jpg",
+      "https://bushidotoadz.world/screenshot-3.jpg"
     ],
     "webhookUrl": "https://api.neynar.com/f/app/261f25c8-b9e8-4cb0-87e6-79d3db8f40ac/event",
-    "noindex": false
+    "noindex": false,
+    "canonicalDomain": "bushidotoadz.world"
   }
 }

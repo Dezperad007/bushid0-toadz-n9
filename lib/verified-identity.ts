@@ -1,18 +1,11 @@
+import { authDomainFor } from "@/lib/app-domains"
 import { createClient, Errors } from "@farcaster/quick-auth"
 
 const quickAuthClient = createClient()
 
-/** Domain the Quick Auth JWT must have been issued for. */
+/** Domain the Quick Auth JWT must have been issued for: request host if it is one of ours, else env default. */
 function expectedDomain(request: Request): string {
-  const configured = process.env.QUICK_AUTH_DOMAIN || process.env.NEXT_PUBLIC_BASE_URL
-  if (configured) {
-    try {
-      return new URL(configured.startsWith("http") ? configured : `https://${configured}`).hostname
-    } catch {
-      /* fall through */
-    }
-  }
-  return new URL(request.url).hostname
+  return authDomainFor(request)
 }
 
 /**

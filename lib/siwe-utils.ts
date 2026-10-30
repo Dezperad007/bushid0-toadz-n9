@@ -8,6 +8,7 @@ import { supabaseServiceRole } from "@/lib/supabase-server"
  */
 
 export { createSIWEMessage, formatSIWEMessage, generateNonce, type SIWEMessage } from "@/lib/siwe-message"
+import { isAllowedSiweDomain } from "@/lib/app-domains"
 import { formatSIWEMessage, type SIWEMessage } from "@/lib/siwe-message"
 
 /**
@@ -27,8 +28,7 @@ export async function verifySIWESignature(
     }
 
     // Domain binding: the message must have been created for THIS app.
-    const expectedDomain = new URL(process.env.NEXT_PUBLIC_BASE_URL || "http://localhost:3000").hostname
-    if (!message.domain || message.domain.toLowerCase() !== expectedDomain.toLowerCase()) {
+    if (!message.domain || !isAllowedSiweDomain(message.domain)) {
       return { valid: false, error: "SIWE domain mismatch" }
     }
 

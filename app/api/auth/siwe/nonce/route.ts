@@ -1,3 +1,4 @@
+import { authDomainFor } from "@/lib/app-domains"
 import { type NextRequest, NextResponse } from "next/server"
 import { createSIWEMessage, formatSIWEMessage, generateNonce } from "@/lib/siwe-utils"
 
@@ -13,9 +14,9 @@ export async function GET(request: NextRequest) {
       success: true,
       nonce,
       message: {
-        domain: new URL(process.env.NEXT_PUBLIC_BASE_URL || "http://localhost:3000").hostname,
+        domain: authDomainFor(request),
         statement: "Sign in to Bushido Toad Tracker and claim elemental tokens.",
-        uri: process.env.NEXT_PUBLIC_BASE_URL || "http://localhost:3000",
+        uri: `https://${authDomainFor(request)}`,
         version: "1",
         chainId: 8453, // Base
       },

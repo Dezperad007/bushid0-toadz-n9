@@ -1,3 +1,4 @@
+import { clientAuthOrigin } from "@/lib/app-domains"
 import { clearWalletSessionToken, storeWalletSessionToken, walletFetch } from "@/lib/auth-fetch"
 // Client-safe SIWE helpers (no server imports). Server verification lives in lib/siwe-utils.ts.
 
@@ -25,10 +26,10 @@ export function createSIWEMessage(
   const expiresIn5Minutes = new Date(now.getTime() + 5 * 60 * 1000)
 
   return {
-    domain: new URL(process.env.NEXT_PUBLIC_BASE_URL || "http://localhost:3000").hostname,
+    domain: new URL(clientAuthOrigin()).hostname,
     address,
     statement: "Sign in to Bushido Toad Tracker and claim elemental tokens.",
-    uri: process.env.NEXT_PUBLIC_BASE_URL || "http://localhost:3000",
+    uri: clientAuthOrigin(),
     version: "1",
     chainId,
     nonce: nonce || generateNonce(),

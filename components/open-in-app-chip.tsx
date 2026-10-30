@@ -3,7 +3,7 @@
 import { useState } from "react"
 import { ChevronDown, ExternalLink } from "lucide-react"
 
-const APP_DOMAIN = "toadtracker.vercel.app"
+const APP_DOMAIN = "bushidotoadz.world"
 
 // go.cb-w.com is a universal link: opens Base App's in-app browser when installed,
 // otherwise its store listing. The raw cbwallet:// scheme fails silently on iOS.

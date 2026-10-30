@@ -2,11 +2,11 @@ import { NextResponse, type NextRequest } from "next/server"
 import { clientIp, rateLimit, sharedRateLimit } from "@/lib/rate-limit"
 
 /** Origins allowed to call the API cross-origin (same-origin calls send no/own Origin). */
-const PROD_ORIGIN = "https://toadtracker.vercel.app"
-/** Future domain, allowed ahead of the switch. */
-const SECONDARY_ORIGIN = "https://bushid0toadtracker.vercel.app"
+const PROD_ORIGIN = "https://bushidotoadz.world"
+/** Other domains that still serve the app. */
+const SECONDARY_ORIGINS = ["https://www.bushidotoadz.world", "https://toadtracker.vercel.app", "https://bushid0toadtracker.vercel.app"]
 function allowedOrigins(): Set<string> {
-  const set = new Set<string>([PROD_ORIGIN, SECONDARY_ORIGIN])
+  const set = new Set<string>([PROD_ORIGIN, ...SECONDARY_ORIGINS])
   const base = process.env.NEXT_PUBLIC_BASE_URL
   if (base) set.add(base.replace(/\/$/, ""))
   for (const o of (process.env.ALLOWED_ORIGINS || "").split(",")) if (o.trim()) set.add(o.trim().replace(/\/$/, ""))

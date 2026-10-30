@@ -1,3 +1,4 @@
+import { authDomainFor } from "@/lib/app-domains"
 import { type NextRequest, NextResponse } from "next/server"
 import { createClient, Errors } from "@farcaster/quick-auth"
 
@@ -78,7 +79,7 @@ export async function GET(request: NextRequest) {
     // Verify the JWT token
     const payload = await client.verifyJwt({
       token,
-      domain: process.env.NEXT_PUBLIC_BASE_URL?.replace("https://", "") || "toadtracker.vercel.app",
+      domain: authDomainFor(request),
     })
 
     // Get user information
