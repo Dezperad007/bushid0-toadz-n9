@@ -93,7 +93,6 @@ export function VaultGallery({ addresses, focus, walletNames, onOpenExternal }: 
     const rank = (k: NftCollectionKey) => COLLECTION_DISPLAY_ORDER.indexOf(k)
     return [...scoped].sort((a, b) => rank(a.collection.key) - rank(b.collection.key))
   }, [data, focus])
-  const totalUnits = collections.reduce((s, c) => s + c.totalUnits, 0)
 
   const { revealed } = useMemo(() => {
     const buckets = filter === "ALL" ? collections : collections.filter((c) => c.collection.key === filter)
@@ -160,7 +159,7 @@ export function VaultGallery({ addresses, focus, walletNames, onOpenExternal }: 
         </div>
       )}
 
-      {/* Element tiles: what you hold in each collection, in plain numbers. */}
+      {/* Collection tiles: what you hold in each collection, in plain numbers. */}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
         {collections.map((c, i) => (
           <HoldingTile
@@ -169,7 +168,6 @@ export function VaultGallery({ addresses, focus, walletNames, onOpenExternal }: 
             index={i}
             active={filter === c.collection.key}
             unavailable={unavailable.has(c.collection.key)}
-            unitShare={totalUnits > 0 ? c.totalUnits / totalUnits : 0}
             onToggle={() => setFilter(filter === c.collection.key ? "ALL" : c.collection.key)}
           />
         ))}
@@ -269,12 +267,60 @@ export function VaultGallery({ addresses, focus, walletNames, onOpenExternal }: 
   )
 }
 
-const ELEMENT: Record<NftCollectionKey, { emblem: string; label: string }> = {
-  DEEDS: { emblem: "⛩️", label: "land" },
-  TABOSHI1: { emblem: "🍃", label: "leaf" },
-  SEED: { emblem: "🌱", label: "seed" },
-  LORE: { emblem: "📜", label: "lore" },
+/** Thin gold line glyphs, one per collection. */
+function CollectionGlyph({ k, className = "" }: { k: NftCollectionKey; className?: string }) {
+  const common = { fill: "none", stroke: "currentColor", strokeWidth: 1, strokeLinecap: "round" as const, strokeLinejoin: "round" as const }
+  return (
+    <svg viewBox="0 0 32 32" aria-hidden className={className} {...common}>
+      <circle cx="16" cy="16" r="15" strokeOpacity="0.35" />
+      {k === "DEEDS" && (
+        <>
+          <path d="M6 10.5c3 .8 6.7 1.2 10 1.2s7-.4 10-1.2" />
+          <path d="M8 14h16" />
+          <path d="M10.5 11.5V25M21.5 11.5V25" />
+          <path d="M16 11.7V14" />
+        </>
+      )}
+      {k === "TABOSHI1" && (
+        <>
+          <path d="M16 26C9 20 9 11 16 6c7 5 7 14 0 20Z" />
+          <path d="M16 26V9" />
+          <path d="M16 16l-3-2.5M16 20l3-2.5" />
+        </>
+      )}
+      {k === "SEED" && (
+        <>
+          <path d="M16 24c-3.5-2.5-3.5-9 0-13 3.5 4 3.5 10.5 0 13Z" />
+          <path d="M16 24c-5 0-8.5-3.5-9.5-8 4 0 7.5 2 9.5 8Z" />
+          <path d="M16 24c5 0 8.5-3.5 9.5-8-4 0-7.5 2-9.5 8Z" />
+        </>
+      )}
+      {k === "LORE" && (
+        <>
+          <path d="M10 8h11a2 2 0 0 1 2 2v14" />
+          <path d="M10 8a2 2 0 0 0-2 2v1h4" />
+          <path d="M10 8a2 2 0 0 1 2 2v14a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2v-1H14" />
+          <path d="M15 13h5M15 16.5h5M15 20h3" />
+        </>
+      )}
+    </svg>
+  )
 }
+
+/** Four thin corner ornaments for a gold hairline frame. */
+export function CornerOrnaments({ className = "" }: { className?: string }) {
+  const c = "absolute h-2.5 w-2.5 border-[#e0b23a]/70"
+  return (
+    <span aria-hidden className={`pointer-events-none absolute inset-1 ${className}`}>
+      <span className={`${c} left-0 top-0 border-l border-t`} />
+      <span className={`${c} right-0 top-0 border-r border-t`} />
+      <span className={`${c} bottom-0 left-0 border-b border-l`} />
+      <span className={`${c} bottom-0 right-0 border-b border-r`} />
+    </span>
+  )
+}
+
+const KANJI: Record<NftCollectionKey, string> = { DEEDS: "地", TABOSHI1: "葉", SEED: "種", LORE: "巻" }
 
 /** Counts up from 0 to `value` once (respects reduced motion). */
 function useCountUp(value: number, ms = 900) {
@@ -297,81 +343,73 @@ function useCountUp(value: number, ms = 900) {
   return n
 }
 
-/**
- * One collection: emblem, the headline number (units for ERC-1155, tokens for ERC-721), a plain sub-line
- * (distinct ids, or best rarity rank), and a bar showing this collection's share of all units you hold.
- */
+/** One collection: line glyph, the headline number on a soft halo, and a plain sub-line. */
 function HoldingTile({
   holdings: c,
   index,
   active,
   unavailable,
-  unitShare,
   onToggle,
 }: {
   holdings: CollectionHoldings
   index: number
   active: boolean
   unavailable: boolean
-  unitShare: number
   onToggle: () => void
 }) {
   const is1155 = c.collection.standard === "ERC-1155"
   const headline = is1155 ? c.totalUnits : c.uniqueCount
   const shown = useCountUp(unavailable ? 0 : headline)
   const best = c.items.reduce<OwnedNft["rarity"]>((b, n) => (n.rarity && (!b || n.rarity.rank < b.rank) ? n.rarity : b), null)
-  const el = ELEMENT[c.collection.key]
   const empty = !unavailable && headline === 0
   const sub = unavailable
-    ? "could not read"
+    ? "Unreadable"
     : empty
-      ? "none held yet"
+      ? "Not yet held"
       : is1155
-        ? `units · ${c.uniqueCount} ${c.uniqueCount === 1 ? "kind" : "kinds"}`
+        ? `${c.uniqueCount} ${c.uniqueCount === 1 ? "form" : "forms"}`
         : best
-          ? `best rank #${best.rank.toLocaleString()} / ${best.outOf.toLocaleString()}`
+          ? `Highest rank ${best.rank.toLocaleString()} of ${best.outOf.toLocaleString()}`
           : headline === 1
-            ? "token"
-            : "tokens"
+            ? "Token"
+            : "Tokens"
   return (
     <button
       type="button"
       onClick={onToggle}
       aria-pressed={active}
       aria-label={`${c.collection.shortName}: ${unavailable ? "unavailable" : `${headline.toLocaleString()} ${is1155 ? "units" : "tokens"}`}. ${active ? "Showing only this collection." : "Filter to this collection."}`}
-      style={{ animationDelay: `${index * 70}ms` }}
-      className={`vault-rise group relative overflow-hidden rounded-xl border p-3 text-left transition-all duration-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e0b23a] ${
+      style={{ animationDelay: `${index * 90}ms` }}
+      className={`vault-rise group relative isolate overflow-hidden rounded-sm border px-3 pb-4 pt-3 text-center transition-all duration-500 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#e0b23a] ${
         active
-          ? "border-[#e0b23a] bg-[linear-gradient(160deg,rgba(224,178,58,0.18),rgba(0,31,63,0.9))] shadow-[0_0_24px_-8px_rgba(224,178,58,0.7)]"
-          : "border-[#1652F0]/30 bg-[linear-gradient(160deg,rgba(22,82,240,0.14),#001F3F)] hover:border-[#e0b23a]/60"
-      } ${empty ? "opacity-60" : ""}`}
+          ? "border-[#e0b23a]/80 bg-[radial-gradient(ellipse_at_50%_45%,rgba(224,178,58,0.16),rgba(0,13,26,0.95)_70%)] shadow-[0_0_30px_-12px_rgba(224,178,58,0.8)]"
+          : "border-[#e0b23a]/25 bg-[radial-gradient(ellipse_at_50%_45%,rgba(22,82,240,0.16),rgba(0,13,26,0.95)_70%)] hover:border-[#e0b23a]/55"
+      } ${empty ? "opacity-55" : ""}`}
     >
+      <CornerOrnaments />
+      <span
+        aria-hidden
+        lang="ja"
+        className="pointer-events-none absolute -right-1 -top-3 -z-10 select-none text-6xl text-[#e0b23a]/[0.06] [font-family:var(--font-kanji),serif]"
+      >
+        {KANJI[c.collection.key]}
+      </span>
       {!empty && (
         <span
           aria-hidden
-          className="pointer-events-none absolute inset-0 -translate-x-full bg-[linear-gradient(110deg,transparent_30%,rgba(255,241,184,0.14)_50%,transparent_70%)] motion-safe:animate-[vault-shimmer_4.5s_ease-in-out_infinite]"
-          style={{ animationDelay: `${index * 600}ms` }}
+          className="pointer-events-none absolute left-1/2 top-[58%] -z-10 h-20 w-20 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[radial-gradient(circle,rgba(224,178,58,0.22),transparent_70%)] motion-safe:animate-[vault-halo_6s_ease-in-out_infinite]"
+          style={{ animationDelay: `${index * 1.2}s` }}
         />
       )}
-      <div className="flex items-center justify-between">
-        <span className="font-serif text-[10px] tracking-[0.2em] text-[#e0b23a] sm:text-[11px]">
-          {c.collection.shortName.toUpperCase()}
-        </span>
-        <span aria-hidden className="text-lg leading-none">
-          {el.emblem}
-        </span>
+      <CollectionGlyph k={c.collection.key} className="mx-auto h-7 w-7 text-[#e0b23a]/85" />
+      <div className="mt-2 font-serif text-[10px] uppercase tracking-[0.35em] text-[#e0b23a]/90">
+        {c.collection.shortName}
       </div>
-      <div className="mt-2 font-serif text-3xl leading-none tracking-wide text-white tabular-nums">
-        {unavailable ? "?" : shown.toLocaleString()}
+      <div className="mx-auto my-2 h-px w-10 bg-gradient-to-r from-transparent via-[#e0b23a]/60 to-transparent" />
+      <div className="font-serif text-3xl font-light leading-none tracking-[0.06em] text-[#fff1b8] tabular-nums [text-shadow:0_0_18px_rgba(224,178,58,0.35)]">
+        {unavailable ? "—" : shown.toLocaleString()}
       </div>
-      <div className="mt-1 truncate text-[10px] text-sky-100/60">{sub}</div>
-      <div className="mt-2 h-1 overflow-hidden rounded-full bg-[#1652F0]/20" aria-hidden>
-        <div
-          className="h-full rounded-full bg-[linear-gradient(90deg,#1652F0,#e0b23a)] transition-[width] duration-700"
-          style={{ width: `${Math.round(unitShare * 100)}%` }}
-        />
-      </div>
-      <div className="mt-1 text-[9px] text-gray-500">{Math.round(unitShare * 100)}% of your units</div>
+      <div className="mt-2 truncate text-[10px] uppercase tracking-[0.2em] text-sky-100/45">{sub}</div>
     </button>
   )
 }
@@ -379,14 +417,15 @@ function HoldingTile({
 function EmptyVault({ filter, onOpenExternal }: { filter: Filter; onOpenExternal: (url: string) => void }) {
   const collection = filter === "ALL" ? null : TOBYWORLD_NFT_COLLECTIONS[filter]
   return (
-    <div className="rounded-lg border border-dashed border-[#1652F0]/30 p-8 text-center">
-      <div className="font-serif text-lg tracking-wide text-white">
-        {collection ? `No ${collection.shortName} yet` : "Your vault is empty"}
+    <div className="relative rounded-sm border border-[#e0b23a]/25 bg-[radial-gradient(ellipse_at_top,rgba(22,82,240,0.12),transparent_70%)] p-8 text-center">
+      <CornerOrnaments />
+      <div className="font-serif text-lg uppercase tracking-[0.3em] text-[#fff1b8]">
+        {collection ? `No ${collection.shortName} held` : "The vault is still"}
       </div>
       <p className="mx-auto mt-2 max-w-sm text-sm leading-relaxed text-gray-400 text-pretty">
         {collection
           ? collection.tagline
-          : "Lore, Taboshi Seeds, taboshi1, TABOSHI, and Land Deeds held by these wallets will be catalogued here."}
+          : "Land Deeds, Taboshi, Seeds and Lore held by these wallets are kept here."}
       </p>
       <div className="mt-4 flex flex-wrap justify-center gap-2">
         {(collection ? [collection] : Object.values(TOBYWORLD_NFT_COLLECTIONS)).map((c) => (
@@ -409,7 +448,7 @@ function VaultSkeleton() {
     <div className="flex flex-col gap-6" aria-busy="true" aria-label="Loading vault">
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
         {[0, 1, 2, 3].map((i) => (
-          <div key={i} className="flex flex-col items-center gap-2 rounded-lg border border-[#1652F0]/15 bg-[#001F3F] p-3">
+          <div key={i} className="flex flex-col items-center gap-2 rounded-sm border border-[#e0b23a]/15 bg-[#000d1a] p-3">
             <div className="h-8 w-16 animate-pulse rounded bg-[#1652F0]/15" />
             <div className="h-3 w-14 animate-pulse rounded bg-[#1652F0]/15" />
           </div>
