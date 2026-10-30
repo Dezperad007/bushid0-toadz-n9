@@ -156,7 +156,13 @@ export function pickDailyMessage(date: Date = new Date()): { index: number; mess
 
 /** Riddle ids that have artwork in /public/riddles/<id>.<ext>. Add an entry when you drop an image in. */
 export const RIDDLE_IMAGE_FILES: Record<string, string> = {
-  // "patience": "patience.png",
+  // Filename (any extension) inside public/riddles/. Images are 1200x800 (3:2) for fc:miniapp embeds.
+  "satoby": "satoby.jpg",
+  "the-disciplined-toad": "the-disciplined-toad.jpg",
+  "the-scroll": "the-scroll.jpg",
+  "seven-sevens": "seven-sevens.jpg",
+  "torii-gate": "torii-gate.jpg",
+  "the-mist": "the-mist.jpg",
 }
 
 export const RIDDLE_FALLBACK_IMAGE = "/bushido-toad-tracker-og.jpg?v=2"

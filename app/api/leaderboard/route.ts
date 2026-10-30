@@ -361,6 +361,15 @@ async function enrichUserDataLive(users: any[], currentFid: number | null = null
   return enrichedUsers
 }
 
+let leaderboardViewCache: { ok: boolean; at: number } | null = null
+/** True once the leaderboard_entries view (migration 20261030b) exists. Cached for 5 minutes. */
+async function hasLeaderboardView(): Promise<boolean> {
+  if (leaderboardViewCache && Date.now() - leaderboardViewCache.at < 300_000) return leaderboardViewCache.ok
+  const { error } = await supabase.from("leaderboard_entries").select("fid", { head: true, count: "exact" }).limit(1)
+  leaderboardViewCache = { ok: !error, at: Date.now() }
+  return !error
+}
+
 export async function GET(request: NextRequest): Promise<NextResponse<LeaderboardResponse>> {
   try {
     const { searchParams } = new URL(request.url)
@@ -373,12 +382,19 @@ export async function GET(request: NextRequest): Promise<NextResponse<Leaderboar
 
     const activeSince = LEADERBOARD_RESET_CUTOFF
 
+    // One row per primary profile (shared-wallet fids combined) once migration 20261030b is applied;
+    // falls back to raw user_profiles until then.
+    const combined = await hasLeaderboardView()
+    const table = combined ? "leaderboard_entries" : "user_profiles"
+    const pointsCol = combined ? "display_points" : "total_points"
+    const activityCol = combined ? "display_last_activity" : "last_activity"
+
     let query = supabase
-      .from("user_profiles")
+      .from(table)
       .select("*")
-      .gte("last_activity", activeSince)
-      .order("total_points", { ascending: false })
-      .order("last_activity", { ascending: false, nullsFirst: false })
+      .gte(activityCol, activeSince)
+      .order(pointsCol, { ascending: false })
+      .order(activityCol, { ascending: false, nullsFirst: false })
 
     // Add search filter if provided
     if (search) {
@@ -392,15 +408,19 @@ export async function GET(request: NextRequest): Promise<NextResponse<Leaderboar
 
     // Get total count for pagination
     const { count: totalCount } = await supabase
-      .from("user_profiles")
+      .from(table)
       .select("*", { count: "exact", head: true })
-      .gte("last_activity", activeSince)
+      .gte(activityCol, activeSince)
 
     // Add pagination
     const startIndex = (page - 1) * limit
     query = query.range(startIndex, startIndex + limit - 1)
 
-    const { data: users, error } = await query
+    const { data: rawUsers, error } = await query
+    // Present combined points as total_points so enrichment/sorting stays unchanged.
+    const users = combined
+      ? (rawUsers || []).map((u: any) => ({ ...u, total_points: u.display_points ?? u.total_points, last_activity: u.display_last_activity ?? u.last_activity }))
+      : rawUsers
 
     if (error) {
       console.error("🏆 Supabase query error:", error)
@@ -448,10 +468,11 @@ export async function GET(request: NextRequest): Promise<NextResponse<Leaderboar
     
     if (!isCurrentUserInResults && (currentFid || normalizedCurrentWallet)) {
       // Fetch current user's data separately
-      let userQuery = supabase.from("user_profiles").select("*")
+      let userQuery = supabase.from(table).select("*")
       
       if (currentFid) {
-        userQuery = userQuery.eq("fid", currentFid)
+        // A linked (secondary) fid resolves to its primary's combined row.
+        userQuery = combined ? userQuery.or(`fid.eq.${currentFid},linked_fids.cs.{${currentFid}}`) : userQuery.eq("fid", currentFid)
       } else if (normalizedCurrentWallet) {
         userQuery = userQuery.ilike("wallet_address", normalizedCurrentWallet)
       }
@@ -460,11 +481,12 @@ export async function GET(request: NextRequest): Promise<NextResponse<Leaderboar
       
       if (currentUser) {
         // Get their rank by counting users with more points
+        if (combined) currentUser.total_points = currentUser.display_points ?? currentUser.total_points
         const { count: usersAbove } = await supabase
-          .from("user_profiles")
+          .from(table)
           .select("*", { count: "exact", head: true })
-          .gte("last_activity", activeSince)
-          .gt("total_points", currentUser.total_points || 0)
+          .gte(activityCol, activeSince)
+          .gt(pointsCol, currentUser.total_points || 0)
 
         const rank = (usersAbove || 0) + 1
         
