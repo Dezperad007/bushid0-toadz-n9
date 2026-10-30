@@ -1,3 +1,4 @@
+import { parseJsonBody, badJsonResponse } from "@/lib/json-body"
 import { NextResponse } from "next/server"
 
 // The primary webhook is now handled by Neynar (webhookUrl in farcaster.json points to Neynar).
@@ -5,7 +6,9 @@ import { NextResponse } from "next/server"
 // This endpoint is kept as a fallback/logging endpoint if needed.
 export async function POST(request: Request) {
   try {
-    const body = await request.json()
+    const __jb7 = await parseJsonBody(request)
+    if (!__jb7.ok) return badJsonResponse()
+    const body = __jb7.data
 
     return NextResponse.json({ success: true })
   } catch (error) {

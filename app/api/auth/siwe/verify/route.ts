@@ -1,3 +1,4 @@
+import { parseJsonBody, badJsonResponse } from "@/lib/json-body"
 import { type NextRequest, NextResponse } from "next/server"
 import { verifySIWESignature, consumeSignatureNonce, isNonceUsed, type SIWEMessage } from "@/lib/siwe-utils"
 import { supabaseServiceRole } from "@/lib/supabase-server"
@@ -11,7 +12,9 @@ import { createWalletSessionToken, WALLET_SESSION_COOKIE, walletSessionCookieOpt
  */
 export async function POST(request: NextRequest) {
   try {
-    const { message, signature } = await request.json()
+    const __jb13 = await parseJsonBody(request)
+    if (!__jb13.ok) return badJsonResponse()
+    const { message, signature } = __jb13.data
 
     if (!message || !signature) {
       return NextResponse.json(

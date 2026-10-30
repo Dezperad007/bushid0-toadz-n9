@@ -155,6 +155,7 @@ function LeaderboardContent() {
 
   useEffect(() => {
     fetchLeaderboard(currentPage, searchTerm)
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- fetchLeaderboard is not memoized; refetch is keyed on these inputs
   }, [currentPage, searchTerm, currentFid, currentWalletAddress])
 
   // Pre-fill edit form when we know the current user (re-run when wallet connects)
@@ -179,6 +180,7 @@ function LeaderboardContent() {
         setEditName(`Toad ${wallet.address.slice(0, 6)}`)
       }
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- isCurrentUser is a non-memoized helper
   }, [isLoggedIn, leaderboard, currentFid, currentWalletAddress, wallet?.address, wallet?.baseAppProfile])
 
   const handleSearch = (term: string) => {
@@ -216,6 +218,7 @@ function LeaderboardContent() {
     } finally {
       setIsSavingProfile(false)
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- fetchLeaderboard is not memoized; sdk read at call time
   }, [isLoggedIn, currentFid, currentWalletAddress, editName, editPfpUrl, currentPage, searchTerm])
 
   const handlePfpUpload = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -254,7 +257,7 @@ function LeaderboardContent() {
     } finally {
       setIsUploadingPfp(false)
     }
-  }, [])
+  }, [sdk])
 
   const formatTime = (minutes: number) => {
     if (minutes < 60) return `${minutes}m`

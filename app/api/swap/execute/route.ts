@@ -1,3 +1,4 @@
+import { parseJsonBody, badJsonResponse } from "@/lib/json-body"
 import { type NextRequest, NextResponse } from "next/server"
 import { encodeFunctionData, parseUnits } from "viem"
 import { createFlashblocksClient, simulateSwapTransaction, calculateOptimalGasPrice, shouldDeferDueToL1Fees } from "@/lib/flashblocks"
@@ -18,7 +19,9 @@ const ERC20_ABI = [
 
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json()
+    const __jb20 = await parseJsonBody(req)
+    if (!__jb20.ok) return badJsonResponse()
+    const body = __jb20.data
     const { walletAddress, fromToken, toToken, fromAmount, fromDecimals, quote, provider } = body
 
     if (!walletAddress) {

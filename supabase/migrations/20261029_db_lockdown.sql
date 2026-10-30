@@ -1,4 +1,4 @@
--- DB lockdown. NOT APPLIED -- review, then run in the Supabase SQL editor.
+-- DB lockdown. APPLIED 2026-10-29 via Supabase MCP.
 -- The app talks to Postgres only through the service_role key (which bypasses
 -- RLS), so anon/authenticated need no direct access to anything in public.
 -- Run inside a transaction; check the output of the verification queries at the end.
@@ -44,11 +44,23 @@ begin
       from pg_proc p join pg_namespace n on n.oid = p.pronamespace
      where n.nspname = 'public'
        and p.proname in ('increment_user_points', 'consume_siwe_nonce',
-                         'check_and_reset_weekly_points', 'cleanup_expired_signatures')
+                         'check_and_reset_weekly_points', 'cleanup_expired_signatures',
+                         'get_time_until_weekly_reset')
   loop
     raise notice 'locking down %', r.sig;
     execute format('revoke execute on function %s from public, anon, authenticated', r.sig);
     execute format('grant execute on function %s to service_role', r.sig);
+    execute format('alter function %s set search_path = public', r.sig);
+  end loop;
+end $$;
+
+-- 5) Pin search_path on remaining public functions (advisor 0011).
+do $$
+declare r record;
+begin
+  for r in select p.oid::regprocedure as sig from pg_proc p
+            where p.pronamespace='public'::regnamespace and p.prokind='f' and p.proconfig is null
+  loop
     execute format('alter function %s set search_path = public', r.sig);
   end loop;
 end $$;

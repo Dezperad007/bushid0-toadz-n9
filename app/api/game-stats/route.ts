@@ -1,3 +1,4 @@
+import { parseJsonBody, badJsonResponse } from "@/lib/json-body"
 import { type NextRequest, NextResponse } from "next/server"
 import { pointsDatabase, supabase } from "@/lib/database"
 import { walletToFid } from "@/lib/wallet-fid"
@@ -170,7 +171,6 @@ export async function GET(request: NextRequest) {
       {
         success: false,
         error: "Failed to fetch game stats",
-        details: error instanceof Error ? error.message : "Unknown error",
         stats: null,
       },
       { status: 500 },
@@ -181,7 +181,9 @@ export async function GET(request: NextRequest) {
 // Update user game stats
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json()
+    const __jb183 = await parseJsonBody(request)
+    if (!__jb183.ok) return badJsonResponse()
+    const body = __jb183.data
     const { action, gameData } = body
     const identity = await getVerifiedIdentity(request)
     if (!identity) {
@@ -384,7 +386,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       {
         error: "Failed to update game stats",
-        details: error instanceof Error ? error.message : "Unknown error",
       },
       { status: 500 },
     )

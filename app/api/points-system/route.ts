@@ -1,3 +1,4 @@
+import { parseJsonBody, badJsonResponse } from "@/lib/json-body"
 import { type NextRequest, NextResponse } from "next/server"
 import { db, TOKEN_CONVERSION, calculateTokenValue } from "../../../lib/database"
 import { isInternalRequest } from "@/lib/internal-auth"
@@ -144,7 +145,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Unauthorized. Use /api/auth/points." }, { status: 401 })
     }
 
-    const body = await request.json()
+    const __jb146 = await parseJsonBody(request)
+    if (!__jb146.ok) return badJsonResponse()
+    const body = __jb146.data
     const { fid, activityType, metadata = {}, walletAddress } = body
 
     if (!fid || !activityType) {
@@ -290,7 +293,9 @@ export async function POST(request: NextRequest) {
 // PATCH endpoint to handle post-claim point deductions
 export async function PATCH(request: NextRequest) {
   try {
-    const body = await request.json()
+    const __jb292 = await parseJsonBody(request)
+    if (!__jb292.ok) return badJsonResponse()
+    const body = __jb292.data
     const { fid, pointsUsed, tokensReceived, transactionHash, baseAppProfile } = body
 
     if (!fid) {

@@ -1,3 +1,4 @@
+import { parseJsonBody, badJsonResponse } from "@/lib/json-body"
 import { type NextRequest, NextResponse } from 'next/server'
 import { quoteSwap } from '@/lib/swap-service'
 
@@ -35,7 +36,9 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json()
+    const __jb37 = await parseJsonBody(req)
+    if (!__jb37.ok) return badJsonResponse()
+    const body = __jb37.data
     const { sellToken, buyToken, amount } = body ?? {}
     if (!sellToken || !buyToken || !amount) {
       return NextResponse.json({ error: 'sellToken, buyToken and amount are required.' }, { status: 400 })

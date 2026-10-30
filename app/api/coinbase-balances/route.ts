@@ -1,3 +1,4 @@
+import { parseJsonBody, badJsonResponse } from "@/lib/json-body"
 import { type NextRequest, NextResponse } from "next/server"
 
 // Token contract addresses on Base
@@ -53,7 +54,9 @@ interface CoinbaseBalanceResponse {
 
 export async function POST(request: NextRequest): Promise<NextResponse<CoinbaseBalanceResponse>> {
   try {
-    const { userAddress } = await request.json()
+    const __jb55 = await parseJsonBody(request)
+    if (!__jb55.ok) return badJsonResponse()
+    const { userAddress } = __jb55.data
 
 
     if (!userAddress) {

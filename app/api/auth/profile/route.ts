@@ -1,9 +1,12 @@
+import { parseJsonBody, badJsonResponse } from "@/lib/json-body"
 import { type NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/database"
 
 export async function PATCH(request: NextRequest) {
   try {
-    const body = await request.json()
+    const __jb5 = await parseJsonBody(request)
+    if (!__jb5.ok) return badJsonResponse()
+    const body = __jb5.data
     const { walletAddress, baseAppProfile, fid } = body
 
     if (!walletAddress && !fid) {

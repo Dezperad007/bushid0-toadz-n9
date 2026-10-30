@@ -1,3 +1,4 @@
+import { parseJsonBody, badJsonResponse } from "@/lib/json-body"
 import { type NextRequest, NextResponse } from "next/server"
 import { ethers } from "ethers"
 
@@ -359,7 +360,9 @@ async function scanAllUserTokens(userAddress: string): Promise<{
 
 export async function POST(request: NextRequest): Promise<NextResponse<WalletBalanceResponse>> {
   try {
-    const { userAddress, forceRefresh } = await request.json()
+    const __jb361 = await parseJsonBody(request)
+    if (!__jb361.ok) return badJsonResponse()
+    const { userAddress, forceRefresh } = __jb361.data
 
 
     if (!userAddress || !ethers.isAddress(userAddress)) {

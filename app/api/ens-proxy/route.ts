@@ -1,8 +1,11 @@
+import { parseJsonBody, badJsonResponse } from "@/lib/json-body"
 import { type NextRequest, NextResponse } from "next/server"
 
 export async function POST(request: NextRequest) {
   try {
-    const { address } = await request.json()
+    const __jb4 = await parseJsonBody(request)
+    if (!__jb4.ok) return badJsonResponse()
+    const { address } = __jb4.data
 
     if (!address) {
       return NextResponse.json({ error: "Address required" }, { status: 400 })

@@ -1,3 +1,4 @@
+import { parseJsonBody, badJsonResponse } from "@/lib/json-body"
 import { type NextRequest, NextResponse } from "next/server"
 import { ethers } from "ethers"
 import { isInternalRequest } from "@/lib/internal-auth"
@@ -73,7 +74,9 @@ export async function POST(request: NextRequest): Promise<NextResponse<BatchDist
       }, { status: 403 })
     }
 
-    const body: BatchDistributionRequest = await request.json()
+    const __jb75 = await parseJsonBody(request)
+    if (!__jb75.ok) return badJsonResponse()
+    const body: BatchDistributionRequest = __jb75.data
     const { recipients } = body
 
 

@@ -1,3 +1,4 @@
+import { parseJsonBody, badJsonResponse } from "@/lib/json-body"
 import {
   consumeStream,
   convertToModelMessages,
@@ -567,7 +568,9 @@ async function explainTx(txHash: string): Promise<any> {
 
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json()
+    const __jb569 = await parseJsonBody(req)
+    if (!__jb569.ok) return badJsonResponse()
+    const body = __jb569.data
     const { messages, walletAddress: bodyWalletAddress }: { messages: UIMessage[]; walletAddress?: string } = body
 
 

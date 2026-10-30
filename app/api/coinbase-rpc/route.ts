@@ -1,3 +1,4 @@
+import { parseJsonBody, badJsonResponse } from "@/lib/json-body"
 import { type NextRequest, NextResponse } from "next/server"
 
 // Coinbase Developer Platform configuration
@@ -26,7 +27,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return NextResponse.json({ error: "Coinbase RPC not configured" }, { status: 503 })
   }
   try {
-    const body: CoinbaseRPCRequest = await request.json()
+    const __jb28 = await parseJsonBody(request)
+    if (!__jb28.ok) return badJsonResponse()
+    const body: CoinbaseRPCRequest = __jb28.data
 
 
     const response = await fetch(COINBASE_API_URL, {

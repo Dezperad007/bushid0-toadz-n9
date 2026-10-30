@@ -1,3 +1,4 @@
+import { parseJsonBody, badJsonResponse } from "@/lib/json-body"
 import { type NextRequest, NextResponse } from "next/server"
 
 interface WalletCapability {
@@ -17,7 +18,9 @@ interface PlatformInfo {
 
 export async function POST(request: NextRequest) {
   try {
-    const { userAgent, platform, capabilities } = await request.json()
+    const __jb19 = await parseJsonBody(request)
+    if (!__jb19.ok) return badJsonResponse()
+    const { userAgent, platform, capabilities } = __jb19.data
 
 
     // Detect platform

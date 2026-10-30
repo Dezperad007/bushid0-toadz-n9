@@ -1,10 +1,13 @@
+import { parseJsonBody, badJsonResponse } from "@/lib/json-body"
 import { type NextRequest, NextResponse } from "next/server"
 import { pointsDatabase } from "@/lib/database"
 import { ethers } from "ethers"
 
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json()
+    const __jb6 = await parseJsonBody(request)
+    if (!__jb6.ok) return badJsonResponse()
+    const body = __jb6.data
 
     const { fid, walletAddress, transactionHash, pointsUsed, tokenAmount, tokenSymbol } = body
 

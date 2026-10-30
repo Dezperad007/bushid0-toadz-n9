@@ -1,3 +1,4 @@
+import { parseJsonBody, badJsonResponse } from "@/lib/json-body"
 import { type NextRequest, NextResponse } from "next/server"
 
 export async function GET(request: NextRequest) {
@@ -68,7 +69,9 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json()
+    const __jb70 = await parseJsonBody(request)
+    if (!__jb70.ok) return badJsonResponse()
+    const body = __jb70.data
 
     // Handle Farcaster frame interactions
     const { untrustedData, trustedData } = body

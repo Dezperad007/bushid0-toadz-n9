@@ -1,3 +1,4 @@
+import { parseJsonBody, badJsonResponse } from "@/lib/json-body"
 import { type NextRequest, NextResponse } from "next/server"
 import { createClient } from "@supabase/supabase-js"
 import {
@@ -181,7 +182,9 @@ async function getMarketData(refresh: boolean): Promise<MarketResponse> {
 export async function POST(request: NextRequest) {
   let refresh = false
   try {
-    const body = await request.json()
+    const __jb183 = await parseJsonBody(request)
+    if (!__jb183.ok) return badJsonResponse()
+    const body = __jb183.data
     refresh = Boolean(body?.refreshCache || body?.forceRefresh)
   } catch {
     // no body: treat as a normal cached read

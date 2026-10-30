@@ -456,7 +456,7 @@ export default function ToadTracker() {
       console.error("Failed to fetch user points:", error)
     }
     return null
-  }, [isAuthenticated, makeAuthenticatedRequest, wallet.isConnected, wallet.address, isFarcasterEnvironment, isCoinbaseEnvironment])
+  }, [isAuthenticated, makeAuthenticatedRequest, wallet.isConnected, wallet.address])
 
   // ENHANCED: Add activity with multi-environment support
   const addActivity = useCallback(
@@ -503,7 +503,7 @@ export default function ToadTracker() {
       }
       return null
     },
-    [isAuthenticated, makeAuthenticatedRequest, wallet.isConnected, wallet.address],
+    [isAuthenticated, makeAuthenticatedRequest, wallet.address],
   )
 
   // Load initial data with mobile-specific handling
@@ -588,6 +588,7 @@ export default function ToadTracker() {
     const timer = setTimeout(loadInitialData, initDelay)
 
     return () => clearTimeout(timer)
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- one-shot init; intentionally keyed on isInitialLoad only
   }, [isInitialLoad]) // Only depend on isInitialLoad
 
   // Fetch points from Supabase when wallet connects, and award daily_login (server enforces 24h cooldown)
@@ -895,7 +896,7 @@ export default function ToadTracker() {
     } finally {
       setIsSavingProfile(false)
     }
-  }, [wallet.address, user, editName, editPfpUrl])
+  }, [wallet.address, user, editName, editPfpUrl, sdk])
 
   const handlePfpUpload = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
@@ -933,7 +934,7 @@ export default function ToadTracker() {
     } finally {
       setIsUploadingPfp(false)
     }
-  }, [])
+  }, [sdk])
 
   const openEditProfile = useCallback(() => {
     // Pre-fill with current user data based on profile source priority:
@@ -1081,8 +1082,6 @@ export default function ToadTracker() {
       addActivity,
       fetchUserPoints,
       marketData,
-      isCoinbaseEnvironment,
-      isFarcasterEnvironment,
     ],
   )
 
@@ -1201,7 +1200,6 @@ Seek toadgod's wisdom: ${shareUrl}`
     triggerHaptic,
     isAuthenticated,
     isFarcasterEnvironment,
-    makeAuthenticatedRequest,
     capabilities,
     sdk,
     holderCounts,
@@ -1297,7 +1295,7 @@ Seek toadgod's wisdom: ${shareUrl}`
     } finally {
       setSharingClaim(false)
     }
-  }, [claimedLoot, sharingClaim, sdk, user, wallet.address, fetchUserPoints])
+  }, [claimedLoot, sharingClaim, sdk, user, fetchUserPoints])
 
   // Update weekly countdown timer every second
   useEffect(() => {
@@ -1871,6 +1869,7 @@ Seek toadgod's wisdom: ${shareUrl}`
     } finally {
       setIsClaimingLoot(false)
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- adding non-memoized helpers would recreate this every render
   }, [
     triggerHaptic,
     isAuthenticated,

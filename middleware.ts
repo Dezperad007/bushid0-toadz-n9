@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server"
-import { clientIp, rateLimit } from "@/lib/rate-limit"
+import { clientIp, rateLimit, sharedRateLimit } from "@/lib/rate-limit"
 
 /** Origins allowed to call the API cross-origin (same-origin calls send no/own Origin). */
 const PROD_ORIGIN = "https://toadtracker.vercel.app"
@@ -42,7 +42,7 @@ function corsHeaders(origin: string): Record<string, string> {
   }
 }
 
-export function middleware(request: NextRequest) {
+export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl
   if (!pathname.startsWith("/api/")) return NextResponse.next()
 
@@ -62,7 +62,10 @@ export function middleware(request: NextRequest) {
 
   if (!EXEMPT.some((p) => pathname.startsWith(p))) {
     const [prefix, perMinute] = LIMITS.find(([p]) => pathname.startsWith(p))!
-    const r = rateLimit(`${prefix}|${clientIp(request.headers)}`, perMinute, 60_000)
+    const key = `${prefix}|${clientIp(request.headers)}`
+    // Cheap per-instance check first; then the shared Supabase-backed limit (fail-open).
+    let r = rateLimit(key, perMinute, 60_000)
+    if (r.ok) r = (await sharedRateLimit(key, perMinute, 60_000)) ?? r
     if (!r.ok) {
       return NextResponse.json(
         { error: "Too many requests" },

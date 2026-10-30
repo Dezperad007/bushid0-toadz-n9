@@ -1,3 +1,4 @@
+import { parseJsonBody, badJsonResponse } from "@/lib/json-body"
 import { type NextRequest, NextResponse } from "next/server"
 import { ethers } from "ethers"
 import { supabase } from "@/lib/database"
@@ -46,7 +47,9 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   let body: { address?: unknown; label?: unknown }
   try {
-    body = await request.json()
+    const __jb48 = await parseJsonBody(request)
+    if (!__jb48.ok) return badJsonResponse()
+    body = __jb48.data
   } catch {
     return NextResponse.json({ error: "Invalid JSON body." }, { status: 400 })
   }
@@ -86,7 +89,9 @@ export async function POST(request: NextRequest) {
 export async function PATCH(request: NextRequest) {
   let body: { id?: unknown; label?: unknown }
   try {
-    body = await request.json()
+    const __jb88 = await parseJsonBody(request)
+    if (!__jb88.ok) return badJsonResponse()
+    body = __jb88.data
   } catch {
     return NextResponse.json({ error: "Invalid JSON body." }, { status: 400 })
   }

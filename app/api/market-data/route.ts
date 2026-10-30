@@ -1,3 +1,4 @@
+import { parseJsonBody, badJsonResponse } from "@/lib/json-body"
 import { NextRequest, NextResponse } from 'next/server'
 
 // CoinGecko API for price data (free tier)
@@ -92,7 +93,9 @@ export async function GET(req: NextRequest) {
 // Fetch detailed market data for a single token
 export async function POST(req: NextRequest) {
   try {
-    const { symbol, address } = await req.json()
+    const __jb94 = await parseJsonBody(req)
+    if (!__jb94.ok) return badJsonResponse()
+    const { symbol, address } = __jb94.data
     
     const id = TOKEN_IDS[symbol?.toUpperCase()]
     

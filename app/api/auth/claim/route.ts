@@ -1,3 +1,4 @@
+import { parseJsonBody, badJsonResponse } from "@/lib/json-body"
 import { type NextRequest, NextResponse } from "next/server"
 import { getVerifiedIdentity } from "@/lib/verified-identity"
 import type { SIWEMessage } from "@/lib/siwe-utils"
@@ -83,7 +84,9 @@ async function handleClaim(request: NextRequest) {
   const SAFE_BAIL_MS = HARD_LIMIT_MS - 8_000 // leave 8s headroom for cleanup/response
 
   try {
-    const body = await request.json()
+    const __jb85 = await parseJsonBody(request)
+    if (!__jb85.ok) return badJsonResponse()
+    const body = __jb85.data
 
     let userFid: number | null = null
     let recipientAddress: string | null = null

@@ -110,7 +110,7 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
     }
   }, [sdk, walletAddress, canSign])
 
-  const tokens = data?.tokens ?? []
+  const tokens = useMemo(() => data?.tokens ?? [], [data])
 
   const { dust, unpriced } = useMemo(() => {
     const candidates = tokens.filter(
@@ -123,11 +123,13 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
   }, [tokens, threshold, target])
 
   // Default-select every priced dust token whenever the candidate set changes.
+  const dustKey = dust.map((t) => t.address).join(",")
   useEffect(() => {
     setSelected(new Set(dust.map((t) => t.address.toLowerCase())))
     setStatus({})
     setStep("pick")
-  }, [dust.map((t) => t.address).join(","), threshold, target])
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the address set, not the array identity
+  }, [dustKey, threshold, target])
 
   const visible = showUnpriced ? [...dust, ...unpriced] : dust
   const selectedTokens = visible.filter((t) => selected.has(t.address.toLowerCase()))

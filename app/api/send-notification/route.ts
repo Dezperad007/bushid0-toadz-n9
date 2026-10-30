@@ -1,3 +1,4 @@
+import { parseJsonBody, badJsonResponse } from "@/lib/json-body"
 import { type NextRequest, NextResponse } from "next/server"
 import { sendBaseDashboardNotifications } from "@/lib/base-app-notifications"
 import { authorizeNotificationSender } from "@/lib/notification-auth"
@@ -12,7 +13,9 @@ export async function POST(request: NextRequest) {
   if (denied) return denied
 
   try {
-    const { fids, fid, title, body, targetUrl, targetPath } = await request.json()
+    const __jb14 = await parseJsonBody(request)
+    if (!__jb14.ok) return badJsonResponse()
+    const { fids, fid, title, body, targetUrl, targetPath } = __jb14.data
 
     if (!title || !body || !targetUrl) {
       return NextResponse.json({ error: "Missing required fields: title, body, targetUrl" }, { status: 400 })

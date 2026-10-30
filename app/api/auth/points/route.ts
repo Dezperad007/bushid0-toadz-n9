@@ -1,3 +1,4 @@
+import { parseJsonBody, badJsonResponse } from "@/lib/json-body"
 import { type NextRequest, NextResponse } from "next/server"
 import { getVerifiedFid, getVerifiedIdentity } from "@/lib/verified-identity"
 import { walletToFid } from "@/lib/wallet-fid"
@@ -67,7 +68,9 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json()
+    const __jb69 = await parseJsonBody(request)
+    if (!__jb69.ok) return badJsonResponse()
+    const body = __jb69.data
 
     // ENHANCED: Support multiple authentication methods
     let userFid: number | null = null
@@ -140,7 +143,9 @@ export async function POST(request: NextRequest) {
 
 export async function PATCH(request: NextRequest) {
   try {
-    const body = await request.json()
+    const __jb142 = await parseJsonBody(request)
+    if (!__jb142.ok) return badJsonResponse()
+    const body = __jb142.data
 
     // ENHANCED: Support multiple authentication methods
     let userFid: number | null = null

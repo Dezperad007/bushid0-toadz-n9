@@ -1,3 +1,4 @@
+import { parseJsonBody, badJsonResponse } from "@/lib/json-body"
 import { type NextRequest, NextResponse } from "next/server"
 import { internalOrigin } from "@/lib/internal-url"
 
@@ -114,7 +115,9 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json()
+    const __jb116 = await parseJsonBody(request)
+    if (!__jb116.ok) return badJsonResponse()
+    const body = __jb116.data
     const { fids, action = "profile" } = body
 
     if (!fids || !Array.isArray(fids)) {

@@ -1,3 +1,4 @@
+import { parseJsonBody, badJsonResponse } from "@/lib/json-body"
 import { type NextRequest, NextResponse } from "next/server"
 import { createClient } from "@supabase/supabase-js"
 
@@ -11,7 +12,9 @@ const supabase = createClient(
 // even if the webhook verification fails or is delayed
 export async function POST(request: NextRequest) {
   try {
-    const { fid, token, url, appFid } = await request.json()
+    const __jb13 = await parseJsonBody(request)
+    if (!__jb13.ok) return badJsonResponse()
+    const { fid, token, url, appFid } = __jb13.data
 
     if (!fid || !token || !url) {
       return NextResponse.json({ error: "Missing fid, token, or url" }, { status: 400 })

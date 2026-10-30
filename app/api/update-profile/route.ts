@@ -1,3 +1,4 @@
+import { parseJsonBody, badJsonResponse } from "@/lib/json-body"
 import { type NextRequest, NextResponse } from "next/server"
 import { createClient } from "@supabase/supabase-js"
 import { walletToFid } from "@/lib/wallet-fid"
@@ -10,7 +11,9 @@ const supabase = createClient(
 
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json()
+    const __jb12 = await parseJsonBody(request)
+    if (!__jb12.ok) return badJsonResponse()
+    const body = __jb12.data
     const { displayName, pfpUrl } = body
     const identity = await getVerifiedIdentity(request)
     if (!identity) {
