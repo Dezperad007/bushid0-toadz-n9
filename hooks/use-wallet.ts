@@ -9,6 +9,8 @@ import {
   listWalletOptions,
   markUserDisconnected,
   isCoinbaseSdkProvider,
+  connectWalletConnect,
+  hasWalletConnectSessionHint,
   rdnsForProvider,
   readActiveWallet,
   requestAccountsWithPicker,
@@ -217,6 +219,8 @@ export function useWallet(sdk: SDK | null, isFarcasterEnv = false) {
           const stored = readStoredWallet()
           if (stored) continue
         }
+        // Only spin up WalletConnect on load when a session exists to restore.
+        if (c.method === "walletconnect" && !hasWalletConnectSessionHint()) continue
         const provider = await resolveProvider(c.method, sdk, c.rdns)
         if (!provider) continue
         try {
@@ -234,7 +238,10 @@ export function useWallet(sdk: SDK | null, isFarcasterEnv = false) {
             isConnected: true,
             chainId,
             walletType: c.method,
-            walletName: option?.name ?? prev.walletName,
+            walletName:
+              (c.method === "walletconnect" && (provider as any).session?.peer?.metadata?.name
+                ? `${(provider as any).session.peer.metadata.name} (WalletConnect)`
+                : option?.name) ?? prev.walletName,
             isHydrated: true,
           }))
           writeActiveWallet(remembered)
@@ -374,16 +381,23 @@ export function useWallet(sdk: SDK | null, isFarcasterEnv = false) {
       // "Pick a different account": drop the wallet's grant first so it shows its own
       // account chooser instead of silently handing back the same account.
       // (The SDK path already drops its session inside requestAccountsWithPicker.)
-      if (fresh && !isCoinbaseSdkProvider(provider)) await revokeProvider(provider)
+      if (fresh && method !== "walletconnect" && !isCoinbaseSdkProvider(provider)) await revokeProvider(provider)
 
       const option = listWalletOptions(sdk, isFarcasterEnv).find(
         (o) => o.method === method && (!rdns || o.rdns === rdns),
       )
-      const walletName =
-        option?.name ?? (method === "farcaster" ? "Farcaster wallet" : method === "coinbase" ? "Coinbase Wallet" : "Browser wallet")
+      let walletName =
+        option?.name ?? (method === "farcaster" ? "Farcaster wallet" : method === "coinbase" ? "Coinbase Wallet" : method === "walletconnect" ? "WalletConnect" : "Browser wallet")
 
       let accounts: string[]
-      if (chosen) {
+      if (method === "walletconnect" && !chosen) {
+        // The wallet app itself shows its account/wallet choice; always start a fresh pairing
+        // when the user asks for another wallet so they can pick any wallet and account.
+        accounts = await connectWalletConnect(provider, fresh || picker)
+        const peer = (provider as any).session?.peer?.metadata?.name
+        if (peer) walletName = `${peer} (WalletConnect)`
+        picker = false
+      } else if (chosen) {
         // The user already picked from the list we showed; just confirm it's still exposed.
         accounts = await provider.request({ method: "eth_accounts" }).catch(() => [])
         if (!accounts.some((a) => a.toLowerCase() === chosen.toLowerCase())) {
@@ -405,9 +419,9 @@ export function useWallet(sdk: SDK | null, isFarcasterEnv = false) {
         const sameWallet =
           stateRef.current.walletType === method && (readActiveWallet()?.rdns ?? "") === (rdns ?? "")
         if (accounts.length > 1) throw new AccountChoiceRequired(accounts, method, rdns, walletName)
-        if (sameWallet && currentAddress && accounts[0].toLowerCase() === currentAddress) {
-          throw new Error(switchLimitation(method, walletName))
-        }
+        // Same account again: nothing to switch, just keep the current connection (no error text).
+        void sameWallet
+        void currentAddress
         address = accounts[0]
       } else {
         address = accounts[0]

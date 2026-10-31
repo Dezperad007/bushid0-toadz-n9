@@ -29,7 +29,8 @@ const rowBtn =
 
 function WalletGlyph({ option }: { option: WalletOption }) {
   if (option.icon) return <img src={option.icon} alt="" className="h-8 w-8 rounded-md" />
-  const letter = option.method === "farcaster" ? "F" : option.method === "coinbase" ? "C" : option.name.charAt(0)
+  const letter =
+    option.method === "farcaster" ? "F" : option.method === "coinbase" ? "C" : option.method === "walletconnect" ? "WC" : option.name.charAt(0)
   const tone =
     option.method === "farcaster"
       ? "bg-[#8a63d2]/25 text-[#d9c8ff] border-[#8a63d2]/50"
@@ -43,6 +44,8 @@ function WalletGlyph({ option }: { option: WalletOption }) {
 
 function describe(option: WalletOption): string {
   if (option.method === "farcaster") return "Provided by your Farcaster client"
+  if (option.method === "walletconnect")
+    return isMobileBrowser() ? "Any wallet app: MetaMask, Rainbow, Trust, Rabby…" : "Scan a QR code with any wallet app"
   if (option.method === "coinbase") {
     if (option.name === "Base App wallet") return "Provided by Base App"
     return isMobileBrowser()
@@ -56,6 +59,7 @@ export function WalletPicker({ open, onOpenChange, options, current, onSelect, o
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [accountStep, setAccountStep] = useState<AccountStep | null>(null)
+  const [showList, setShowList] = useState(false)
 
   useEffect(() => {
     if (open) preloadCoinbaseSdk()
@@ -64,7 +68,10 @@ export function WalletPicker({ open, onOpenChange, options, current, onSelect, o
   const keyOf = (o: WalletOption) => `${o.method}:${o.rdns ?? ""}`
   const isCurrent = (o: WalletOption) => !!current && current.method === o.method && (current.rdns ?? "") === (o.rdns ?? "")
   const currentOption = current ? options.find(isCurrent) ?? null : null
-  const others = options.filter((o) => !isCurrent(o))
+  // WalletConnect stays available even when it's the current wallet (pair a different app/account).
+  const others = options
+    .filter((o) => o.method === "walletconnect" || !isCurrent(o))
+    .sort((a, b) => Number(b.method === "walletconnect") - Number(a.method === "walletconnect"))
   const hostOwned = !!current && hostControlsWallet(current.method as WalletOption["method"])
   const isCurrentAddress = (a: string) => !!current?.address && current.address.toLowerCase() === a.toLowerCase()
 
@@ -72,6 +79,7 @@ export function WalletPicker({ open, onOpenChange, options, current, onSelect, o
     setError(null)
     setAccountStep(null)
     setBusy(null)
+    setShowList(false)
   }
   const handleOpenChange = (next: boolean) => {
     if (!next) reset()
@@ -81,10 +89,19 @@ export function WalletPicker({ open, onOpenChange, options, current, onSelect, o
   const run = async (key: string, o: WalletOption, address?: string, fresh?: boolean) => {
     setError(null)
     setBusy(key)
+    // The WalletConnect modal must not sit under this dialog's focus trap: hide ours first.
+    const wc = o.method === "walletconnect"
+    if (wc) onOpenChange(false)
     try {
       await onSelect(o, address, fresh)
       handleOpenChange(false)
     } catch (err) {
+      if (wc) {
+        const msg = (err as any)?.message ?? ""
+        // Closing the QR/wallet list is a normal cancel: stay quiet.
+        if (/reject|denied|cancel|closed|modal/i.test(msg) || (err as any)?.code === 4001) return reset()
+        onOpenChange(true)
+      }
       if (err instanceof AccountChoiceRequired) setAccountStep({ option: o, accounts: err.accounts, walletName: err.walletName })
       else if ((err as any)?.code === 4001 || /reject|denied|cancel/i.test((err as any)?.message ?? ""))
         setError("Request cancelled in the wallet.")
@@ -124,7 +141,7 @@ export function WalletPicker({ open, onOpenChange, options, current, onSelect, o
             {accountStep
               ? `${accountStep.walletName} shared these accounts with the app.`
               : current
-                ? "Switch account, use another wallet, or disconnect."
+                ? "Connect another wallet or disconnect."
                 : "Pick a wallet. You can switch or disconnect at any time."}
           </DialogDescription>
         </DialogHeader>
@@ -173,34 +190,34 @@ export function WalletPicker({ open, onOpenChange, options, current, onSelect, o
                     {hostNote}
                   </p>
                 )}
-                <div className="mt-3 flex gap-2">
-                  {currentOption && !hostOwned && (
-                    <button
-                      type="button"
-                      onClick={() => run("fresh", currentOption, undefined, true)}
-                      disabled={busy !== null}
-                      className="flex-1 rounded-md border border-[#e0b23a]/60 bg-[#e0b23a]/10 px-2 py-1.5 text-xs font-medium text-[#ffe9a8] hover:bg-[#e0b23a]/20 disabled:opacity-60"
-                    >
-                      {busy === "fresh" ? "Opening wallet…" : "Pick a different account"}
-                    </button>
-                  )}
-                  {onDisconnect && (
+                {onDisconnect && (
+                  <div className="mt-3 flex flex-col gap-2">
+                    {!hostOwned && (
+                      <button
+                        type="button"
+                        onClick={() => setShowList((v) => !v)}
+                        disabled={busy !== null}
+                        aria-expanded={showList}
+                        className="w-full rounded-lg bg-[#e0b23a] px-3 py-3 text-sm font-semibold text-[#001F3F] hover:bg-[#ffe9a8] disabled:opacity-60"
+                      >
+                        Connect another wallet
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={disconnect}
                       disabled={busy !== null}
-                      className="flex-1 rounded-md border border-[#c9d6ea]/30 px-2 py-1.5 text-xs font-medium text-[#c9d6ea] hover:border-[#ffe9a8]/60 hover:text-[#ffe9a8] disabled:opacity-60"
+                      className="w-full rounded-lg border border-[#e0b23a]/50 px-3 py-3 text-sm font-semibold text-[#ffe9a8] hover:bg-[#e0b23a]/10 disabled:opacity-60"
                     >
                       {busy === "disconnect" ? "Disconnecting…" : "Disconnect"}
                     </button>
-                  )}
-                </div>
+                  </div>
+                )}
               </section>
             )}
 
-            <section aria-label={current ? "Use another wallet" : "Available wallets"}>
-              {current && <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-[#e0b23a]">Use another wallet</h3>}
-              {others.length ? (
+            {(!current || (showList && !hostOwned)) && (
+              <section aria-label="Available wallets">
                 <ul className="flex flex-col gap-2">
                   {others.map((o) => {
                     const key = keyOf(o)
@@ -218,12 +235,8 @@ export function WalletPicker({ open, onOpenChange, options, current, onSelect, o
                     )
                   })}
                 </ul>
-              ) : (
-                <p className="text-xs text-[#c9d6ea]">
-                  No other wallets found in this browser. Install a wallet extension (MetaMask, Rabby, Coinbase Wallet) and reopen this menu, or disconnect and reconnect to pick a different account.
-                </p>
-              )}
-            </section>
+              </section>
+            )}
           </div>
         )}
 

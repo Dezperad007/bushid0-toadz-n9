@@ -13,7 +13,7 @@
  * actually connected — never by whichever extension happens to own `window.ethereum`.
  */
 
-export type WalletMethod = "farcaster" | "coinbase" | "injected"
+export type WalletMethod = "farcaster" | "coinbase" | "injected" | "walletconnect"
 
 export type Eip1193Provider = {
   request: (args: { method: string; params?: unknown[] | object }) => Promise<any>
@@ -143,6 +143,78 @@ async function getCoinbaseSdkProvider(): Promise<Eip1193Provider> {
   return coinbaseSdkProvider
 }
 
+// ---------------------------------------------------------------------------
+// WalletConnect v2 (any mobile/desktop wallet via QR or deep link). The project ID is
+// public by design; without it the option is simply hidden.
+// ---------------------------------------------------------------------------
+
+const WC_PROJECT_ID = process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID ?? ""
+let wcProviderPromise: Promise<any> | null = null
+const WC_SESSION_HINT = "toby_wc_session"
+
+export function walletConnectAvailable(): boolean {
+  return !!WC_PROJECT_ID
+}
+
+/** True if a WalletConnect session was established before (so init is worth it on load). */
+export function hasWalletConnectSessionHint(): boolean {
+  try {
+    return typeof window !== "undefined" && localStorage.getItem(WC_SESSION_HINT) === "1"
+  } catch {
+    return false
+  }
+}
+
+function setWcHint(on: boolean) {
+  try {
+    if (on) localStorage.setItem(WC_SESSION_HINT, "1")
+    else localStorage.removeItem(WC_SESSION_HINT)
+  } catch {}
+}
+
+export async function getWalletConnectProvider(): Promise<Eip1193Provider | null> {
+  if (typeof window === "undefined" || !WC_PROJECT_ID) return null
+  if (!wcProviderPromise) {
+    wcProviderPromise = (async () => {
+      const { EthereumProvider } = await import("@walletconnect/ethereum-provider")
+      const origin = window.location.origin
+      const provider = await EthereumProvider.init({
+        projectId: WC_PROJECT_ID,
+        chains: [8453], // Base only
+        showQrModal: true, // desktop: QR; mobile: wallet list with deep links
+        rpcMap: { 8453: "https://mainnet.base.org" },
+        methods: ["eth_sendTransaction", "personal_sign", "eth_signTypedData_v4", "wallet_switchEthereumChain"],
+        metadata: {
+          name: "Bushido Toadz",
+          description: "Bushido Toadz on Base",
+          url: "https://bushidotoadz.world",
+          icons: [`${origin}/icon.png`],
+          redirect: { universal: "https://bushidotoadz.world" },
+        },
+        qrModalOptions: { themeMode: "dark", themeVariables: { "--wcm-accent-color": "#e0b23a", "--w3m-accent": "#e0b23a" } } as any,
+      })
+      provider.on?.("disconnect", () => setWcHint(false))
+      return provider
+    })().catch((e) => {
+      wcProviderPromise = null
+      throw e
+    })
+  }
+  return wcProviderPromise
+}
+
+/** Open the WalletConnect modal (QR / wallet list) and return the approved accounts. */
+export async function connectWalletConnect(provider: any, fresh: boolean): Promise<string[]> {
+  if (fresh && provider.session) await provider.disconnect().catch(() => {})
+  if (!provider.session) await provider.connect()
+  setWcHint(true)
+  return uniqueAddresses([provider.accounts, await provider.request({ method: "eth_accounts" }).catch(() => [])])
+}
+
+export function isWalletConnectProvider(p: any): boolean {
+  return !!p && typeof p.connect === "function" && !!p.signer && "session" in p
+}
+
 /** True for the Coinbase SDK popup provider (its own session; no permission RPCs). */
 export function isCoinbaseSdkProvider(p: Eip1193Provider | null): boolean {
   return !!p && p === coinbaseSdkProvider
@@ -235,6 +307,8 @@ export async function resolveProvider(
       return getCoinbaseProvider()
     case "injected":
       return getInjectedProvider(rdns)
+    case "walletconnect":
+      return getWalletConnectProvider().catch(() => null)
   }
 }
 
@@ -271,6 +345,10 @@ export function listWalletOptions(sdk: MiniAppSdk, isFarcasterEnv: boolean): Wal
     name: insideBaseApp ? "Base App wallet" : "Coinbase Smart Wallet",
     ready: true, // SDK popup means Coinbase Wallet is always reachable on the web
   })
+
+  if (walletConnectAvailable() && !cbHost) {
+    opts.push({ method: "walletconnect", name: "WalletConnect", ready: true })
+  }
 
   for (const inj of listInjectedWallets()) {
     // Inside the Coinbase/Base in-app browser the injected provider IS the coinbase option.
@@ -353,7 +431,10 @@ export async function revokeProvider(provider: Eip1193Provider | null) {
     await provider.disconnect().catch(() => {})
   }
   // The SDK has no permission RPCs; calling one after disconnect can open its popup.
-  if (provider === coinbaseSdkProvider) return
+  if (provider === coinbaseSdkProvider || isWalletConnectProvider(provider)) {
+    if (isWalletConnectProvider(provider)) setWcHint(false)
+    return
+  }
   try {
     await provider.request({ method: "wallet_revokePermissions", params: [{ eth_accounts: {} }] })
   } catch {
