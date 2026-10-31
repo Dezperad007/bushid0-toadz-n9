@@ -60,7 +60,8 @@ const FETCH_TIMEOUT_MS = 7000
 async function fetchJson(url: string): Promise<unknown | null> {
   try {
     const res = await fetch(url, {
-      headers: { Accept: "application/json", "User-Agent": "ToadTracker/1.0" },
+      // No custom User-Agent: Blockscout's Cloudflare challenges unknown bot UAs.
+      headers: { Accept: "application/json" },
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       cache: "no-store",
     })
