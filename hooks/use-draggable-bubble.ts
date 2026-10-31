@@ -5,13 +5,14 @@ import { useCallback, useEffect, useRef, useState } from "react"
 const KEY = "toad-agent-bubble-pos"
 const SIZE = 56
 const MARGIN = 16
-const DRAG_THRESHOLD = 6
+const DRAG_THRESHOLD = 8
 
 export type BubblePos = { side: "left" | "right"; bottom: number }
 
 function clampBottom(bottom: number) {
-  if (typeof window === "undefined") return bottom
-  return Math.min(Math.max(MARGIN, bottom), window.innerHeight - SIZE - MARGIN)
+  if (typeof window === "undefined" || !Number.isFinite(bottom)) return MARGIN
+  const max = Math.max(MARGIN, window.innerHeight - SIZE - MARGIN)
+  return Math.min(Math.max(MARGIN, bottom), max)
 }
 
 /**
@@ -21,7 +22,7 @@ function clampBottom(bottom: number) {
 export function useDraggableBubble() {
   const [pos, setPos] = useState<BubblePos>({ side: "left", bottom: MARGIN })
   const [drag, setDrag] = useState<{ x: number; y: number } | null>(null)
-  const start = useRef<{ px: number; py: number; moved: boolean } | null>(null)
+  const start = useRef<{ px: number; py: number; moved: boolean; id: number } | null>(null)
   const suppressClick = useRef(false)
 
   useEffect(() => {
@@ -37,37 +38,65 @@ export function useDraggableBubble() {
     return () => window.removeEventListener("resize", onResize)
   }, [])
 
+  // Window-level move/up listeners for the active press. No pointer capture: capturing retargets the click to the
+  // wrapper (so the button inside never opened the chat), and element-level moves are lost when a fast drag
+  // leaves the 56px bubble before the threshold is crossed.
+  const detach = useRef<(() => void) | null>(null)
+  useEffect(() => () => detach.current?.(), [])
+
   const onPointerDown = useCallback((e: React.PointerEvent<HTMLElement>) => {
-    if (e.button !== 0) return
-    start.current = { px: e.clientX, py: e.clientY, moved: false }
-    e.currentTarget.setPointerCapture(e.pointerId)
-  }, [])
+    if (e.pointerType === "mouse" && e.button !== 0) return
+    detach.current?.()
+    suppressClick.current = false
+    const s = { px: e.clientX, py: e.clientY, lx: e.clientX, ly: e.clientY, moved: false, id: e.pointerId }
+    start.current = s
 
-  const onPointerMove = useCallback((e: React.PointerEvent<HTMLElement>) => {
-    const s = start.current
-    if (!s) return
-    if (!s.moved && Math.hypot(e.clientX - s.px, e.clientY - s.py) < DRAG_THRESHOLD) return
-    s.moved = true
-    const x = Math.min(Math.max(0, e.clientX - SIZE / 2), window.innerWidth - SIZE)
-    const y = Math.min(Math.max(0, e.clientY - SIZE / 2), window.innerHeight - SIZE)
-    setDrag({ x, y })
-  }, [])
-
-  const end = useCallback((e: React.PointerEvent<HTMLElement>) => {
-    const s = start.current
-    start.current = null
-    if (e.currentTarget.hasPointerCapture?.(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId)
-    if (!s?.moved) return
-    suppressClick.current = true
-    const side = e.clientX < window.innerWidth / 2 ? "left" : "right"
-    const next = { side, bottom: clampBottom(window.innerHeight - e.clientY - SIZE / 2) } as BubblePos
-    setPos(next)
-    setDrag(null)
-    try {
-      localStorage.setItem(KEY, JSON.stringify(next))
-    } catch {
-      /* storage blocked */
+    const move = (ev: PointerEvent) => {
+      if (ev.pointerId !== s.id) return
+      if (!s.moved && Math.hypot(ev.clientX - s.px, ev.clientY - s.py) < DRAG_THRESHOLD) return
+      s.moved = true
+      s.lx = ev.clientX
+      s.ly = ev.clientY
+      if (ev.cancelable) ev.preventDefault()
+      const x = Math.min(Math.max(0, ev.clientX - SIZE / 2), window.innerWidth - SIZE)
+      const y = Math.min(Math.max(0, ev.clientY - SIZE / 2), window.innerHeight - SIZE)
+      setDrag({ x, y })
     }
+    const finish = (ev: PointerEvent) => {
+      if (ev.pointerId !== s.id) return
+      cleanup()
+      start.current = null
+      if (!s.moved) return
+      // Swallow only the click that immediately follows this drag; never let the flag linger to eat a later tap.
+      suppressClick.current = true
+      window.setTimeout(() => {
+        suppressClick.current = false
+      }, 400)
+      // pointercancel can report 0,0, so settle on the last real position.
+      const cx = ev.type === "pointercancel" ? s.lx : ev.clientX
+      const cy = ev.type === "pointercancel" ? s.ly : ev.clientY
+      const next: BubblePos = {
+        side: cx < window.innerWidth / 2 ? "left" : "right",
+        bottom: clampBottom(window.innerHeight - cy - SIZE / 2),
+      }
+      setPos(next)
+      setDrag(null)
+      try {
+        localStorage.setItem(KEY, JSON.stringify(next))
+      } catch {
+        /* storage blocked */
+      }
+    }
+    const cleanup = () => {
+      window.removeEventListener("pointermove", move)
+      window.removeEventListener("pointerup", finish)
+      window.removeEventListener("pointercancel", finish)
+      detach.current = null
+    }
+    window.addEventListener("pointermove", move, { passive: false })
+    window.addEventListener("pointerup", finish)
+    window.addEventListener("pointercancel", finish)
+    detach.current = cleanup
   }, [])
 
   /** Wrap the tap handler: swallows the click that follows a drag. */
@@ -91,7 +120,7 @@ export function useDraggableBubble() {
     pos,
     dragging: !!drag,
     style,
-    handlers: { onPointerDown, onPointerMove, onPointerUp: end, onPointerCancel: end },
+    handlers: { onPointerDown },
     guardClick,
   }
 }

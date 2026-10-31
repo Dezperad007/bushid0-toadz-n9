@@ -188,9 +188,10 @@ export function ToadAgentChat() {
     <>
       {/* Floating bubble: agent portrait with the orbiting label */}
       <div
-        className={`fixed z-50 select-none transition-[left,right,bottom] duration-300 ${bubble.dragging ? "cursor-grabbing" : "cursor-grab"}`}
+        className={`fixed z-[9990] select-none transition-[left,right,bottom] duration-300 ${bubble.dragging ? "cursor-grabbing" : "cursor-grab"}`}
         style={bubble.style}
         {...bubble.handlers}
+        onDragStart={(e) => e.preventDefault()}
       >
         {!isOpen && (
           <div className="pointer-events-none absolute left-1/2 top-1/2 h-28 w-28 -translate-x-1/2 -translate-y-1/2">
@@ -228,6 +229,7 @@ export function ToadAgentChat() {
               <Image
                 src={AVATAR_SRC}
                 alt="Toad Agent 007"
+                draggable={false}
                 fill
                 sizes="56px"
                 priority
@@ -245,7 +247,7 @@ export function ToadAgentChat() {
 
       {/* Chat Panel */}
       <div
-        className={`fixed left-3 right-3 z-50 transition-all duration-300 ${
+        className={`fixed left-3 right-3 z-[9989] transition-all duration-300 ${
           bubble.pos.side === "right" ? "sm:left-auto sm:right-6" : "sm:left-6 sm:right-auto"
         } ${
           isExpanded ? "sm:w-[min(760px,calc(100vw-48px))]" : "sm:w-[370px]"
