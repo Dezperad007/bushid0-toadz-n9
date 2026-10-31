@@ -13,6 +13,7 @@ import { createClient } from '@supabase/supabase-js'
 import { walletToFid } from '@/lib/wallet-fid'
 import { track } from '@/lib/activity-tracker'
 import { internalOrigin } from '@/lib/internal-url'
+import { tokenTrust, type TokenTrust } from '@/lib/token-trust'
 import { quoteSwap as quoteSwapService, resolveTradeToken, validateBalance } from '@/lib/swap-service'
 import { getTokenInfo, searchTokens, getTrendingTokens as fetchTrending } from '@/lib/token-data'
 import { parseUnits } from '@/lib/base-tokens'
@@ -431,6 +432,7 @@ SWAP RULES (critical):
 - NEVER say a swap is "done", "complete", "sent", or "executed". After executeSwap, say the card awaits their confirmation and seal.
 - Do NOT tell the user to go to the Trade tab for a swap — the confirm card appears right there in the chat.
 - Before trading a token that is NOT in the verified registry, call checkTokenSafety first and state the risk plainly.
+- Every quote/simulation/swap result carries sellTrust/buyTrust (verified + tier caution/danger + reasons). ALWAYS say whether each token is verified, and if a tier is caution or danger, name the reasons. Danger = strongly advise against.
 - If executeSwap returns warnings (low liquidity, high price impact, unverified token), surface EVERY warning before encouraging anything. The pond does not hide currents.
 - If the balance check fails, say so plainly and suggest a smaller amount. Never tell them to proceed anyway.
 - Agent swaps carry NO platform fee — the only costs are Base network gas and the DEX route itself. If asked, say so plainly.
@@ -493,6 +495,8 @@ function formatQuoteForModel(q: {
   feeBps: number
   feeAmount: string
   warnings: string[]
+  sellTrust?: TokenTrust
+  buyTrust?: TokenTrust
 }) {
   return {
     sell: `${q.sell.amount} ${q.sell.symbol}`,
@@ -505,6 +509,11 @@ function formatQuoteForModel(q: {
     routeHops: q.hops,
     platformFee: q.feeBps > 0 ? `${q.feeBps / 100}% (${q.feeAmount} ${q.sell.symbol})` : 'none',
     warnings: q.warnings,
+    sellVerified: q.sellTrust?.verified ?? null,
+    buyVerified: q.buyTrust?.verified ?? null,
+    sellTrust: q.sellTrust,
+    buyTrust: q.buyTrust,
+    trustNote: 'State verified/unverified for BOTH tokens and any caution/danger reasons in your reply.',
   }
 }
 
@@ -540,6 +549,7 @@ function formatTokenForModel(t: {
     ecosystemToken: t.isEcosystem,
     riskLevel: t.riskLevel,
     warnings: t.warnings,
+    trust: tokenTrust({ address: t.address, verified: t.isCurated, riskLevel: t.riskLevel, warnings: t.warnings }),
   }
 }
 
@@ -1107,6 +1117,8 @@ CONVERSATION TURN: ${isFirstTurn ? 'FIRST reply. You may open with ONE short mys
               slippageBps,
               warnings: q.warnings,
               requiresConfirmation: q.requiresConfirmation,
+              sellTrust: q.sellTrust,
+              buyTrust: q.buyTrust,
               wallet: walletAddress,
               // Passed back to /api/swap/build when the user taps Confirm.
               routeSummary: q.routeSummary,
@@ -1196,6 +1208,7 @@ CONVERSATION TURN: ${isFirstTurn ? 'FIRST reply. You may open with ONE short mys
                 address: resolved.address,
                 riskLevel: 'unknown',
                 warnings: ['No market data available. Cannot assess liquidity or trading history.'],
+                trust: tokenTrust({ address: resolved.address, riskLevel: 'unknown' }),
               }
             }
             return {
@@ -1208,6 +1221,7 @@ CONVERSATION TURN: ${isFirstTurn ? 'FIRST reply. You may open with ONE short mys
               volume24hUSD: info.volume24hUsd,
               pairCount: info.pairCount,
               warnings: info.warnings,
+              trust: tokenTrust({ address: info.address, verified: info.isCurated, riskLevel: info.riskLevel, warnings: info.warnings }),
               disclaimer:
                 'This is a liquidity/market-structure heuristic only. It cannot detect every honeypot, mint function, or malicious transfer tax. Always verify the contract yourself.',
             }

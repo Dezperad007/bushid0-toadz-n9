@@ -2,6 +2,8 @@
 
 import { useState } from "react"
 import { ArrowDown, Loader2, ShieldAlert, TriangleAlert, ExternalLink, Check, Route } from "lucide-react"
+import { TokenTrustBadge, TrustAcknowledge } from "@/components/token-trust-badge"
+import { needsAcknowledge, type TokenTrust } from "@/lib/token-trust"
 import { useFarcasterSDK } from "@/hooks/use-farcaster-sdk"
 import { isUserRejection, prepareSigner, sendSequential, waitForSwap, type UnsignedTx } from "@/lib/wallet-tx"
 
@@ -19,6 +21,8 @@ export type SwapConfirmData = {
   warnings: string[]
   requiresConfirmation: boolean
   wallet: string
+  sellTrust?: TokenTrust
+  buyTrust?: TokenTrust
 }
 
 type Phase = "idle" | "building" | "approving" | "signing" | "pending" | "done" | "error" | "cancelled"
@@ -35,6 +39,9 @@ export function SwapConfirmCard({ data }: { data: SwapConfirmData }) {
   const [error, setError] = useState<string | null>(null)
   const [txHash, setTxHash] = useState<string | null>(null)
 
+  const trusts = [data.sellTrust, data.buyTrust].filter(Boolean) as TokenTrust[]
+  const mustAck = needsAcknowledge(...trusts)
+  const [ack, setAck] = useState(false)
   const impact = data.priceImpactPct
   const impactSevere = impact !== null && impact <= -10
   const impactWarn = impact !== null && impact <= -3 && !impactSevere
@@ -116,6 +123,7 @@ export function SwapConfirmCard({ data }: { data: SwapConfirmData }) {
         <div className="flex items-baseline justify-between gap-2">
           <span className="truncate font-mono text-base text-zinc-100">{data.sell.amount}</span>
           <span className="shrink-0 text-sm font-semibold text-zinc-400">{data.sell.symbol}</span>
+          <TokenTrustBadge trust={data.sellTrust} compact />
         </div>
         {data.sell.usd > 0 && (
           <div className="mt-0.5 text-[11px] text-zinc-600">${data.sell.usd.toFixed(2)}</div>
@@ -132,6 +140,7 @@ export function SwapConfirmCard({ data }: { data: SwapConfirmData }) {
             {data.buy.amount}
           </span>
           <span className="shrink-0 text-sm font-semibold text-zinc-300">{data.buy.symbol}</span>
+          <TokenTrustBadge trust={data.buyTrust} compact />
         </div>
         {data.buy.usd > 0 && (
           <div className="mt-0.5 text-[11px] text-zinc-600">${data.buy.usd.toFixed(2)}</div>
@@ -200,9 +209,14 @@ export function SwapConfirmCard({ data }: { data: SwapConfirmData }) {
           </div>
         ) : (
           <>
+            {mustAck && phase === "idle" && (
+              <div className="mb-2">
+                <TrustAcknowledge trusts={trusts} checked={ack} onChange={setAck} />
+              </div>
+            )}
             <button
               onClick={handleConfirm}
-              disabled={busy}
+              disabled={busy || (mustAck && !ack)}
               className={`flex w-full items-center justify-center gap-2 rounded-lg px-3 py-2.5 text-sm font-semibold transition-colors disabled:cursor-not-allowed ${
                 impactSevere
                   ? "bg-amber-600 text-white hover:bg-amber-500 disabled:bg-amber-900"

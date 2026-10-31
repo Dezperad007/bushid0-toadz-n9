@@ -15,6 +15,7 @@ import {
   type TokenMeta,
 } from './base-tokens'
 import { getTokenInfo, searchTokens, LOW_LIQUIDITY_USD, type TokenInfo } from './token-data'
+import { tokenTrust, type TokenTrust } from './token-trust'
 import { getRoute, buildSwap, type QuoteResult, type RouteSummary } from './kyberswap'
 
 /** Keep this much ETH back so a swap can't leave the wallet unable to pay gas. */
@@ -76,6 +77,9 @@ export type SwapQuote = {
   routeSummary: RouteSummary
   warnings: string[]
   requiresConfirmation: boolean
+  /** Verified status + tiered warning for each side. */
+  sellTrust: TokenTrust
+  buyTrust: TokenTrust
 }
 
 function collectWarnings(sellTok: ResolvedToken, buyTok: ResolvedToken, quote: QuoteResult): { warnings: string[]; requiresConfirmation: boolean } {
@@ -104,6 +108,15 @@ function collectWarnings(sellTok: ResolvedToken, buyTok: ResolvedToken, quote: Q
   }
 
   return { warnings, requiresConfirmation }
+}
+
+function trustOf(t: ResolvedToken): TokenTrust {
+  return tokenTrust({
+    address: t.address,
+    symbol: t.symbol,
+    riskLevel: t.isNative ? null : t.info?.riskLevel ?? null,
+    warnings: t.info?.warnings ?? [],
+  })
 }
 
 /** Build a real, executable quote for any Base pair. */
@@ -172,6 +185,8 @@ export async function quoteSwap(params: {
         routeSummary: quote.routeSummary,
         warnings,
         requiresConfirmation,
+        sellTrust: trustOf(sellTok),
+        buyTrust: trustOf(buyTok),
       },
     }
   } catch (err) {

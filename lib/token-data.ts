@@ -89,6 +89,7 @@ export function assessRisk(input: {
   volume24hUsd: number | null
   pairCount: number
   pairCreatedAt?: number | null
+  priceChange24h?: number | null
   isCurated: boolean
 }): { riskLevel: RiskLevel; warnings: string[] } {
   const { liquidityUsd, volume24hUsd, pairCount, pairCreatedAt, isCurated } = input
@@ -110,6 +111,11 @@ export function assessRisk(input: {
   if (pairCreatedAt) {
     const ageDays = (Date.now() - pairCreatedAt) / 86_400_000
     if (ageDays < 3) warnings.push(`Pair is only ${ageDays < 1 ? 'less than a day' : `${Math.floor(ageDays)} days`} old. New tokens carry high rug risk.`)
+  }
+
+  const chg = input.priceChange24h
+  if (chg !== null && chg !== undefined && Math.abs(chg) >= 80) {
+    warnings.push(`Price swung ${chg > 0 ? '+' : ''}${chg.toFixed(0)}% in 24h — possible price anomaly or pump/dump.`)
   }
 
   let riskLevel: RiskLevel
@@ -134,6 +140,7 @@ function buildInfo(pair: DexPair | undefined, meta: Partial<TokenMeta> & { addre
     volume24hUsd,
     pairCount,
     pairCreatedAt: pair?.pairCreatedAt ?? null,
+    priceChange24h: pair?.priceChange?.h24 ?? null,
     isCurated,
   })
 

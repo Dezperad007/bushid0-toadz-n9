@@ -1,6 +1,8 @@
 "use client"
 
 import { TokenLogo } from "@/components/token-logo"
+import { TokenTrustBadge, TrustAcknowledge } from "@/components/token-trust-badge"
+import { tokenTrust, needsAcknowledge, type TokenTrust } from "@/lib/token-trust"
 import { useEffect, useMemo, useState } from "react"
 import useSWR from "swr"
 import {
@@ -38,6 +40,7 @@ export type TradeToken = {
   decimals: number
   logo: string | null
   verified: boolean
+  trust?: TokenTrust
   balance?: string
   balanceUSD?: number
   source: "wallet" | "curated" | "search"
@@ -74,7 +77,11 @@ type Quote = {
   feeBps: number
   feeAmount: string
   warnings: string[]
+  sellTrust?: TokenTrust
+  buyTrust?: TokenTrust
 }
+
+const trustFor = (t: TradeToken) => t.trust ?? tokenTrust({ address: t.address, verified: t.verified, symbol: t.symbol })
 
 type Phase = "idle" | "building" | "approving" | "signing" | "pending" | "done" | "submitted" | "error"
 
@@ -95,6 +102,9 @@ export function ToadAgentTrade({ walletAddress }: ToadAgentTradeProps) {
   const [phase, setPhase] = useState<Phase>("idle")
   const [txHash, setTxHash] = useState<string | null>(null)
   const [canSign, setCanSign] = useState<boolean | null>(null)
+  const [riskAck, setRiskAck] = useState(false)
+  // A new pair needs a fresh acknowledgement.
+  useEffect(() => setRiskAck(false), [fromToken.address, toToken.address])
 
   useEffect(() => {
     let alive = true
@@ -125,6 +135,7 @@ export function ToadAgentTrade({ walletAddress }: ToadAgentTradeProps) {
         decimals: t.decimals,
         logo: t.logo ?? CURATED.find((c) => sameAddr(c.address, t.address))?.logo ?? null,
         verified: t.verified,
+        trust: tokenTrust({ address: t.address, verified: t.verified, suspicious: t.suspicious }),
         balance: t.balance,
         balanceUSD: t.balanceUSD,
         source: "wallet",
@@ -263,6 +274,8 @@ export function ToadAgentTrade({ walletAddress }: ToadAgentTradeProps) {
   const minReceived = quote ? Number(quote.buy.amount) * (1 - slippageBps / 10_000) : null
   const busy = phase === "building" || phase === "approving" || phase === "signing" || phase === "pending"
   const fromBal = balanceOf(fromToken)
+  const tradeTrusts = [quote?.sellTrust ?? trustFor(fromToken), quote?.buyTrust ?? trustFor(toToken)]
+  const mustAck = !!quote && needsAcknowledge(...tradeTrusts)
   const insufficient = !!fromBal?.balance && Number(fromAmount || 0) > Number(fromBal.balance)
 
   return (
@@ -446,9 +459,13 @@ export function ToadAgentTrade({ walletAddress }: ToadAgentTradeProps) {
           </a>
         </div>
       ) : (
+        <>
+        {mustAck && !busy && (
+          <TrustAcknowledge trusts={tradeTrusts} checked={riskAck} onChange={setRiskAck} />
+        )}
         <Button
           onClick={handleTrade}
-          disabled={!walletAddress || !quote || busy || !fromAmount || insufficient || canSign === false}
+          disabled={(mustAck && !riskAck) || !walletAddress || !quote || busy || !fromAmount || insufficient || canSign === false}
           className={`w-full rounded-xl py-3 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-50 ${
             impactSevere ? "bg-amber-600 hover:bg-amber-500" : "bg-[#1652F0] hover:bg-[#1652F0]"
           }`}
@@ -476,6 +493,7 @@ export function ToadAgentTrade({ walletAddress }: ToadAgentTradeProps) {
                               ? "Swap anyway"
                               : "Swap"}
         </Button>
+        </>
       )}
 
       <p className="text-center text-[10px] text-zinc-600">
@@ -494,6 +512,7 @@ function TokenTrigger({ token, onOpen }: { token: TradeToken; onOpen: () => void
     >
       <TokenLogo address={token.address} logo={token.logo} symbol={token.symbol} size={16} />
       <span className="max-w-[72px] truncate text-xs font-medium text-white">{token.symbol}</span>
+      <TokenTrustBadge trust={trustFor(token)} compact />
       <ChevronDown className="h-3 w-3 text-zinc-400" />
     </button>
   )
@@ -536,6 +555,7 @@ function TokenSheet({
       decimals: r.decimals,
       logo: r.imageUrl ?? null,
       verified: !!r.isCurated,
+      trust: tokenTrust({ address: r.address, verified: !!r.isCurated, riskLevel: r.riskLevel, warnings: r.warnings }),
       source: "search" as const,
     }))
 
@@ -599,10 +619,7 @@ function SheetRow({ t, onSelect }: { t: TradeToken; onSelect: (t: TradeToken) =>
       <div className="min-w-0 flex-1 text-left">
         <span className="flex items-center gap-1 text-xs text-white">
           <span className="truncate">{t.symbol}</span>
-          {t.verified && <ShieldCheck className="h-3 w-3 shrink-0 text-[#e0b23a]" />}
-          {t.source === "search" && !t.verified && (
-            <span className="rounded bg-[#0b2d57] px-1 text-[8px] uppercase text-zinc-400">unverified</span>
-          )}
+          <TokenTrustBadge trust={trustFor(t)} />
         </span>
         <span className="block truncate text-[10px] text-zinc-500">{t.name}</span>
       </div>

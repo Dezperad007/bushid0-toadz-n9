@@ -1,6 +1,8 @@
 "use client"
 
 import { TokenLogo } from "@/components/token-logo"
+import { TokenTrustBadge, TrustAcknowledge } from "@/components/token-trust-badge"
+import { tokenTrust, needsAcknowledge } from "@/lib/token-trust"
 import { useEffect, useMemo, useState } from "react"
 import useSWR from "swr"
 import {
@@ -90,6 +92,7 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
   const [threshold, setThreshold] = useState<(typeof THRESHOLDS)[number]>(25)
   const [target, setTarget] = useState<TargetKey>("USDC")
   const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [armyAck, setArmyAck] = useState(false)
   const [status, setStatus] = useState<Record<string, RowStatus>>({})
   const [step, setStep] = useState<Step>("pick")
   const [showUnpriced, setShowUnpriced] = useState(false)
@@ -148,6 +151,11 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
 
   const visible = [...dust, ...(showFlagged ? flagged : []), ...(showUnpriced ? unpriced : [])].slice(0, MAX_ROWS)
   const selectedTokens = visible.filter((t) => selected.has(t.address.toLowerCase()))
+  const selectedTrusts = selectedTokens.map((t) =>
+    tokenTrust({ address: t.address, verified: t.verified, suspicious: t.suspicious, symbol: t.symbol }),
+  )
+  const riskyCount = selectedTrusts.filter((x) => needsAcknowledge(x)).length
+  const flaggedSelected = selectedTrusts.filter((x) => x.tier === "danger").length
   const totalUsd = selectedTokens.reduce((s, t) => s + t.balanceUSD, 0)
 
   const toggle = (addr: string) => {
@@ -161,6 +169,7 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
   }
 
   const reset = () => {
+    setArmyAck(false)
     setStatus({})
     setStep("pick")
     setBanner(null)
@@ -527,7 +536,10 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
                   <div className="min-w-0 flex-1">
                     <p className="flex items-center gap-1 truncate text-xs font-medium text-white">
                       {t.symbol}
-                      {t.verified && <ShieldCheck className="h-3 w-3 shrink-0 text-[#e0b23a]" />}
+                      <TokenTrustBadge
+                        trust={tokenTrust({ address: t.address, verified: t.verified, suspicious: t.suspicious })}
+                        compact
+                      />
                       {t.suspicious && (
                         <span className="shrink-0 rounded bg-red-950/60 px-1 text-[8px] font-normal uppercase text-red-300">
                           possible spam
@@ -602,6 +614,22 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
 
           {step === "review" && (
             <>
+              {riskyCount > 0 && (
+                <TrustAcknowledge
+                  trusts={[
+                    {
+                      verified: false,
+                      tier: flaggedSelected > 0 ? "danger" : "caution",
+                      reasons: [
+                        `${riskyCount} of ${selectedTokens.length} selected tokens are unverified${flaggedSelected ? `, ${flaggedSelected} flagged as possible spam/honeypot` : ""}.`,
+                        "Unverified dust can carry transfer taxes or block sells; failed routes are skipped.",
+                      ],
+                    },
+                  ]}
+                  checked={armyAck}
+                  onChange={setArmyAck}
+                />
+              )}
               <div className="flex justify-between text-xs">
                 <span className="text-zinc-400">
                   {quoting ? "Finding routes..." : `${quotedCount} routable`}
@@ -620,7 +648,7 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
                 </Button>
                 <Button
                   onClick={executeSweep}
-                  disabled={quoting || quotedCount === 0}
+                  disabled={quoting || quotedCount === 0 || (riskyCount > 0 && !armyAck)}
                   className="flex-[2] rounded-lg bg-[#1652F0] py-2.5 text-xs font-medium text-white hover:bg-[#1652F0] disabled:opacity-50"
                 >
                   {quoting ? (

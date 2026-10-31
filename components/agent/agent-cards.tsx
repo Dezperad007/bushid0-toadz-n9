@@ -15,6 +15,12 @@ import {
   Scroll,
   Crown,
 } from "lucide-react"
+import { TokenTrustBadge } from "@/components/token-trust-badge"
+import { tokenTrust } from "@/lib/token-trust"
+
+const trustOf = (t: any) =>
+  t?.trust ??
+  tokenTrust({ address: t?.address, verified: t?.verified ?? t?.isCurated ?? t?.inVerifiedRegistry, riskLevel: t?.riskLevel, warnings: t?.warnings })
 
 /* ---------------------------------- shell --------------------------------- */
 
@@ -99,10 +105,12 @@ export function QuoteCard({ data }: { data: any }) {
         <div className="flex items-center justify-between gap-2 text-sm">
           <span className="font-mono text-zinc-300">
             {data.sell?.amount} <span className="text-zinc-500">{data.sell?.symbol}</span>
+            <TokenTrustBadge trust={data.sellTrust} compact className="ml-1 align-middle" />
           </span>
           <span className="text-zinc-600">→</span>
           <span className="truncate font-mono font-semibold text-emerald-400">
             {data.buy?.amount} <span className="text-zinc-400">{data.buy?.symbol}</span>
+            <TokenTrustBadge trust={data.buyTrust} compact className="ml-1 align-middle" />
           </span>
         </div>
         <dl className="mt-2 space-y-1 border-t border-[#1652F0]/20 pt-2 text-[11px]">
@@ -140,13 +148,27 @@ export function QuoteCard({ data }: { data: any }) {
 
 /* ------------------------------- token cards ------------------------------ */
 
-function TokenRow({ t }: { t: any }) {
+/** Tool outputs use model-facing keys (priceUSD, change24h "x%"); normalize for display. */
+function norm(t: any) {
+  const chg = t.change24hPct ?? (typeof t.change24h === "string" ? parseFloat(t.change24h) : t.change24h)
+  return {
+    ...t,
+    priceUsd: t.priceUsd ?? t.priceUSD ?? null,
+    liquidityUsd: t.liquidityUsd ?? t.liquidityUSD ?? null,
+    volume24hUsd: t.volume24hUsd ?? t.volume24hUSD ?? null,
+    fdvUsd: t.fdvUsd ?? t.fdvUSD ?? null,
+    change24hPct: Number.isFinite(chg) ? chg : null,
+  }
+}
+
+function TokenRow({ t: raw }: { t: any }) {
+  const t = norm(raw)
   return (
     <li className="flex items-center justify-between gap-2 px-3 py-2">
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1.5">
           <span className="truncate text-xs font-semibold text-zinc-200">{t.symbol}</span>
-          {t.isCurated && <ShieldCheck className="h-3 w-3 shrink-0 text-[#e0b23a]" />}
+          <TokenTrustBadge trust={trustOf(t)} />
           <RiskBadge level={t.riskLevel} />
         </div>
         <div className="mt-0.5 flex items-center gap-2 text-[10px] text-zinc-500">
@@ -188,7 +210,7 @@ export function TokenListCard({ data, title }: { data: any; title: string }) {
 }
 
 export function TokenDetailCard({ data }: { data: any }) {
-  const t = data.token ?? data
+  const t = norm(data.token ?? data)
   return (
     <Card title={t.symbol ?? "Token"} accent={t.riskLevel === "dangerous" ? "red" : "emerald"}>
       <div className="px-3 py-2.5">
@@ -196,6 +218,7 @@ export function TokenDetailCard({ data }: { data: any }) {
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
               <span className="truncate text-sm font-semibold text-zinc-100">{t.name ?? t.symbol}</span>
+              <TokenTrustBadge trust={trustOf(t)} />
               <RiskBadge level={t.riskLevel} />
             </div>
             <a
