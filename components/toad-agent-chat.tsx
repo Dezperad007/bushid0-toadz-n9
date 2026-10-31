@@ -1,5 +1,6 @@
 "use client"
 
+import { vaultOwnerHeaders } from "@/lib/vault-owner-client"
 import { useState, useRef, useEffect } from "react"
 import Image from "next/image"
 import { useChat } from "@ai-sdk/react"
@@ -137,6 +138,8 @@ export function ToadAgentChat() {
   const { messages, sendMessage, status, stop, setMessages, error, regenerate } = useChat({
     transport: new DefaultChatTransport({
       api: "/api/toad-agent",
+      // Lets the agent see the same saved-wallet list as the vault.
+      headers: () => vaultOwnerHeaders(),
     }),
     onError: (err) => {
       console.error("[v0] Chat onError:", err)

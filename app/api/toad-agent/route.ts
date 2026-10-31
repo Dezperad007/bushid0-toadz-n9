@@ -18,6 +18,30 @@ import { getTokenInfo, searchTokens, getTrendingTokens as fetchTrending } from '
 import { parseUnits } from '@/lib/base-tokens'
 import { pickDailyMessage, pickDailyRiddle } from '@/lib/toby-lore'
 import { rateLimit, clientIp } from '@/lib/rate-limit'
+import { getVaultOwnerKey } from '@/lib/vault-identity'
+import { isSealedNft, MAX_SAVED_WALLETS } from '@/lib/tobyworld-nfts'
+
+/** Connected wallet + the visitor's saved vault wallets (same list the vault page uses), deduped. */
+async function resolveUserWallets(req: Request, connected: string): Promise<{ address: string; label: string }[]> {
+  const out = [{ address: connected.toLowerCase(), label: 'Connected' }]
+  try {
+    const ownerKey = await getVaultOwnerKey(req)
+    if (!ownerKey) return out
+    const { data } = await supabase
+      .from('vault_saved_wallets')
+      .select('address, label, position')
+      .eq('owner_key', ownerKey)
+      .order('position', { ascending: true })
+      .limit(MAX_SAVED_WALLETS)
+    for (const w of data ?? []) {
+      const a = String(w.address || '').toLowerCase()
+      if (/^0x[0-9a-f]{40}$/.test(a) && !out.some((o) => o.address === a)) out.push({ address: a, label: w.label || 'Saved wallet' })
+    }
+  } catch (e) {
+    console.warn('[v0] toad-agent saved wallets lookup failed:', e instanceof Error ? e.message : e)
+  }
+  return out
+}
 
 export const maxDuration = 30
 
@@ -346,7 +370,7 @@ PERSONALITY:
 - You are protective of the Bushido Toadz community
 
 SPEAKING STYLE:
-- Open the FIRST reply of a conversation with a mystical greeting (later replies get straight to the point): "Greetings, pond dweller..." or "*ribbit* The mist parts..."
+- Only the FIRST reply of a conversation may open with a mystical greeting (see CONVERSATION TURN below); later replies get straight to the point. Use the stillness quote at most once per conversation: "Greetings, pond dweller..." or "*ribbit* The mist parts..."
 - Use terms: "lily pad" (portfolio), "swamp" (market), "tadpoles" (newcomers), "fly food" (losses)
 - Quote the sacred words: "We move not by leaps. We move by stillness."
 - Keep responses concise but memorable - you are wise, not verbose
@@ -367,13 +391,13 @@ YOUR TOOLS (use them — never invent data):
 - getTokenPrice: live price, 24h change, and market cap for ONE token. Use for "how much is X worth".
 - getMultiplePrices: prices for several tokens at once. Use for comparisons.
 - getEcosystemStats: live TOBY, TABOSHI, and PATIENCE market data (price, market cap, 24h change, holders). Use when asked about "the ecosystem", "our tokens", or any of TOBY/TABOSHI/PATIENCE together.
-- getWalletBalances: the user's Base token holdings + USD portfolio value. Use for "my wallet", "my portfolio", "what do I hold".
+- getWalletBalances: the user's Base token holdings + USD value across ALL their wallets (connected + vault-saved) combined. Use for "my wallet", "my portfolio", "what do I hold".
 - getPortfolioBreakdown: a RICHER portfolio view — each holding's USD value AND its percentage of the total, plus the single biggest holding and a concentration note. Use when asked "how is my portfolio split", "what's my biggest bag", "am I too concentrated".
 - getTransactionHistory: the user's recent on-chain activity on Base (sends & receives — ETH, ERC-20, NFTs) with direction, asset, amount, counterparty, and time. Use for "my recent transactions", "what did I send", "my history".
 - getGasStatus: current Base gas price (gwei), network condition, and an estimated cost for a typical swap in ETH and USD. Use before a trade or when asked "is gas high", "what's gas".
 - searchToken: resolve a token by symbol or name to its Base contract address, price, and liquidity (so you can identify unknown tokens). Use for "find token X", "what's the contract for X", "is X on Base".
 - getMyStats: the user's OWN Bushido Toadz progress — points, available points, claim streak, games played, tokens claimed, high score, and leaderboard rank. Use for "my points", "my rank", "my streak", "how am I doing".
-- getMyNfts: the user's TobyWorld NFT vault — Lore chapters, Taboshi Seeds, Taboshi, and Land Deeds held on Base, with counts per collection and rarity ranks where known. Use for "my NFTs", "my vault", "do I hold any Lore", "my land deeds".
+- getMyNfts: the user's TobyWorld NFT vault across ALL their wallets (connected + vault-saved, de-duplicated) — Land Deeds (lore lands), Taboshi, Taboshi Seeds, and Lore chapters, with counts per collection, which wallet holds each, and rarity ranks where known. Sealed deeds/lore are excluded unless asked; mention sealedExcluded if > 0. Use for "my NFTs", "my vault", "do I hold any Lore", "my land deeds".
 - getLeaderboard: the top Bushido Toadz pond dwellers by points, with the user's own rank highlighted. Use for "leaderboard", "who's winning", "top toads", "where do I rank vs others".
 - getDailyLore: today's lore scroll and a lore riddle (answer included — reveal it ONLY if the user asks or guesses). Use for "lore", "today's scroll", "tell me a riddle", "teach me".
 
@@ -572,6 +596,44 @@ async function explainTx(txHash: string): Promise<any> {
   }
 }
 
+
+// Matches a leading greeting sentence/line: "*ribbit* Greetings, pond dweller. The mist parts..." etc.
+const GREETING_RE =
+  /^\s*(?:(?:\*(?:ribbit|croak)\*\s*)|(?:(?:greetings|gm|hello|ah)[^.!?\n]*(?:pond dweller|toadgang|tadpole)[^.!?\n]*[.!?\u2014-]*\s*)|(?:(?:the mist parts|we move not by leaps)[^.!?\n]*[.!?"\u201d]*\s*(?:we move by stillness[.!?"\u201d]*)?\s*)|(?:[\u2014-]\s*)|(?:this humble (?:toad|amphibian)[^.!?\n]*(?:reads|hears|answers)[^.!?\n]*[.!?]\s*))+/i
+
+function stripLeadingGreeting() {
+  return new TransformStream<any, any>({
+    start() {
+      ;(this as any).buf = ''
+      ;(this as any).done = false
+      ;(this as any).id = null
+    },
+    transform(chunk, controller) {
+      const st = this as any
+      if (st.done || chunk.type !== 'text-delta') {
+        if (!st.done && chunk.type === 'text-end' && st.buf) {
+          controller.enqueue({ type: 'text-delta', id: st.id, text: st.buf.replace(GREETING_RE, '') || st.buf })
+          st.buf = ''
+          st.done = true
+        }
+        controller.enqueue(chunk)
+        return
+      }
+      st.id = chunk.id
+      st.buf += chunk.text
+      if (st.buf.length < 220 && !/\n\n/.test(st.buf)) return
+      const stripped = st.buf.replace(GREETING_RE, '')
+      controller.enqueue({ ...chunk, text: stripped.length ? stripped : st.buf })
+      st.buf = ''
+      st.done = true
+    },
+    flush(controller) {
+      const st = this as any
+      if (!st.done && st.buf) controller.enqueue({ type: 'text-delta', id: st.id, text: st.buf.replace(GREETING_RE, '') || st.buf })
+    },
+  })
+}
+
 export async function POST(req: NextRequest) {
   try {
     const __jb569 = await parseJsonBody(req)
@@ -617,6 +679,8 @@ export async function POST(req: NextRequest) {
   // for proxied localhost (https -> http) so self-fetches don't fail with
   // ERR_SSL_PACKET_LENGTH_TOO_LONG in the preview environment.
   const internalBaseUrl = internalOrigin(req.url)
+    const userWallets = await resolveUserWallets(req, walletAddress)
+    const isFirstTurn = !messages.some((m) => m.role === 'assistant')
 
     // Inject the user's wallet address into the system prompt
     const dynamicSystemPrompt =
@@ -624,13 +688,18 @@ export async function POST(req: NextRequest) {
       `
 
 USER'S WALLET ADDRESS: ${walletAddress}
-This is the connected user's wallet. For getWalletBalances and getMyStats, use this address automatically — do not ask the user for it.`
+This is the connected user's wallet. For getWalletBalances and getMyStats, use this address automatically — do not ask the user for it.
+THE USER'S WALLETS (connected + saved in their vault): ${userWallets.length}. getWalletBalances and getMyNfts already cover all of them combined.
+
+CONVERSATION TURN: ${isFirstTurn ? 'FIRST reply. You may open with ONE short mystical greeting.' : 'FOLLOW-UP reply. Do NOT greet ("Greetings", "pond dweller", "the mist parts", *ribbit* openers) and do NOT open with the stillness quote. Start directly with the answer.'}`
 
     const result = streamText({
       model: 'openai/gpt-5-mini',
       system: dynamicSystemPrompt,
       messages: await convertToModelMessages(recentMessages),
       abortSignal: req.signal,
+      // Safety net: on follow-up turns, strip a leading greeting the model adds anyway.
+      experimental_transform: isFirstTurn ? undefined : stripLeadingGreeting,
       tools: {
         // Live price for a single token (cached + multi-source fallback)
         getTokenPrice: tool({
@@ -692,33 +761,48 @@ This is the connected user's wallet. For getWalletBalances and getMyStats, use t
         // Wallet token balances (uses connected wallet automatically)
         getWalletBalances: tool({
           description:
-            "Get the user's token balances and total portfolio value on Base. Use for 'my wallet', 'my portfolio', or 'what do I hold'. The address is already known — do not ask for it.",
+            "Get the user's token balances and total USD value on Base across ALL their wallets (connected + vault-saved), with TOBY, PATIENCE and TABOSHI always listed when held. Use for 'my wallet', 'my portfolio', 'what do I hold', 'how much TOBY do I have'. Pass an address only if the user asks about one specific wallet.",
           inputSchema: z.object({
-            address: z
-              .string()
-              .nullable()
-              .describe('Wallet address. Leave null to use the connected user wallet.'),
+            address: z.string().nullable().describe('One specific wallet. Leave null for all of the user\'s wallets combined.'),
           }),
           execute: async ({ address }) => {
-            const target = address || walletAddress
+            const targets = address && /^0x[0-9a-fA-F]{40}$/.test(address) ? [address.toLowerCase()] : userWallets.map((w) => w.address)
             try {
-              const response = await fetch(`${internalBaseUrl}/api/wallet/tokens?address=${target}`)
-              const data = await response.json()
-              if (data.error) return { error: data.error }
-
-              const formattedTokens = (data.tokens || []).slice(0, 10).map((t: any) => ({
-                symbol: t.symbol,
-                balance: Number.parseFloat(t.balance).toFixed(4),
-                balanceUSD: t.balanceUSD ? `$${t.balanceUSD.toFixed(2)}` : 'N/A',
-              }))
-              const totalValue = (data.tokens || []).reduce(
-                (sum: number, t: any) => sum + (t.balanceUSD || 0),
-                0,
+              const results = await Promise.all(
+                targets.map(async (t) => {
+                  try {
+                    const r = await fetch(`${internalBaseUrl}/api/wallet/tokens?address=${t}`)
+                    const d = await r.json()
+                    return d.error ? { address: t, error: String(d.error), tokens: [] as any[] } : { address: t, tokens: (d.tokens || []) as any[] }
+                  } catch {
+                    return { address: t, error: 'unreachable', tokens: [] as any[] }
+                  }
+                }),
               )
+              const agg = new Map<string, { symbol: string; balance: number; usd: number }>()
+              for (const r of results)
+                for (const t of r.tokens) {
+                  const key = String(t.address || t.contractAddress || t.symbol).toLowerCase()
+                  const cur = agg.get(key) ?? { symbol: t.symbol, balance: 0, usd: 0 }
+                  cur.balance += Number.parseFloat(t.balance) || 0
+                  cur.usd += t.balanceUSD || 0
+                  agg.set(key, cur)
+                }
+              const all = [...agg.values()].sort((x, y) => y.usd - x.usd)
+              const core = ['TOBY', 'PATIENCE', 'TABOSHI']
+              const shown = [...all.slice(0, 10), ...all.slice(10).filter((t) => core.includes(String(t.symbol).toUpperCase()))]
+              const totalValue = all.reduce((sum, t) => sum + t.usd, 0)
+              const failed = results.filter((r) => r.error).map((r) => r.address)
               return {
-                tokens: formattedTokens,
-                totalTokens: data.tokens?.length || 0,
+                tokens: shown.map((t) => ({
+                  symbol: t.symbol,
+                  balance: t.balance.toFixed(4),
+                  balanceUSD: t.usd ? `$${t.usd.toFixed(2)}` : 'N/A',
+                })),
+                totalTokens: all.length,
                 totalValueUSD: `$${totalValue.toFixed(2)}`,
+                walletsChecked: targets.length,
+                ...(failed.length ? { walletsFailed: failed } : {}),
               }
             } catch (error) {
               console.error('[v0] getWalletBalances error:', error)
@@ -1106,40 +1190,60 @@ This is the connected user's wallet. For getWalletBalances and getMyStats, use t
         // The user's TobyWorld NFT vault (Lore, Seeds, Taboshi, Land Deeds)
         getMyNfts: tool({
           description:
-            "Get the user's TobyWorld NFT holdings on Base: Lore chapters, Taboshi Seeds, Taboshi, and Land Deeds, with per-collection counts and rarity ranks where available. Use for 'my NFTs', 'my vault', 'do I hold Lore', 'my land deeds'. The address is already known.",
-          inputSchema: z.object({}),
-          execute: async () => {
+            "Get the user's TobyWorld NFT holdings on Base across ALL their wallets (the connected wallet plus every wallet saved in their vault): Land Deeds (lore lands), Taboshi, Taboshi Seeds, and Lore chapters, de-duplicated, with per-collection counts, which wallet holds what, and rarity ranks where available. Sealed (unrevealed) deeds/lore are excluded unless includeSealed is true. Use for 'my NFTs', 'my vault', 'my land deeds', 'my seeds'.",
+          inputSchema: z.object({
+            includeSealed: z.boolean().nullable().describe('Include sealed/unrevealed Land Deeds and Lore. Default false; only set true if the user asks about sealed tokens.'),
+          }),
+          execute: async ({ includeSealed }) => {
             try {
-              const res = await fetch(`${internalBaseUrl}/api/nfts?address=${walletAddress}`)
+              const wallets = userWallets
+              const res = await fetch(`${internalBaseUrl}/api/nfts?address=${wallets.map((w) => w.address).join(',')}`)
               const data = await res.json()
               if (!res.ok || data.error) return { error: data.error || 'Could not open the vault right now.' }
-
+              const labelOf = (addr: string) => {
+                const w = wallets.find((x) => x.address === String(addr).toLowerCase())
+                return w ? `${w.label} (${w.address.slice(0, 6)}…${w.address.slice(-4)})` : addr
+              }
+              let sealedCount = 0
               const collections = (data.collections || [])
+                .map((c: any) => {
+                  const all = c.items || []
+                  const kept = includeSealed ? all : all.filter((n: any) => !isSealedNft(n))
+                  sealedCount += all.length - all.filter((n: any) => !isSealedNft(n)).length
+                  return {
+                    key: c.collection.key,
+                    name: c.collection.name,
+                    shortName: c.collection.shortName,
+                    standard: c.collection.standard,
+                    uniqueCount: kept.length,
+                    totalUnits: kept.reduce((t: number, n: any) => t + (n.balance || 0), 0),
+                    items: kept.slice(0, 8).map((n: any) => ({
+                      tokenId: n.tokenId,
+                      name: n.name,
+                      image: n.image,
+                      balance: n.balance,
+                      sealed: isSealedNft(n),
+                      rarityRank: n.rarity?.rank ?? null,
+                      rarityOutOf: n.rarity?.outOf ?? null,
+                      heldIn: (n.holders || []).filter((h: any) => h.balance > 0).map((h: any) => labelOf(h.address)),
+                    })),
+                    itemsOmitted: Math.max(0, kept.length - 8),
+                  }
+                })
                 .filter((c: any) => c.totalUnits > 0)
-                .map((c: any) => ({
-                  key: c.collection.key,
-                  name: c.collection.name,
-                  shortName: c.collection.shortName,
-                  standard: c.collection.standard,
-                  uniqueCount: c.uniqueCount,
-                  totalUnits: c.totalUnits,
-                  items: (c.items || []).slice(0, 6).map((n: any) => ({
-                    tokenId: n.tokenId,
-                    name: n.name,
-                    image: n.image,
-                    balance: n.balance,
-                    rarityRank: n.rarity?.rank ?? null,
-                    rarityOutOf: n.rarity?.outOf ?? null,
-                  })),
-                }))
 
+              const totalUnique = collections.reduce((t: number, c: any) => t + c.uniqueCount, 0)
+              const totalUnits = collections.reduce((t: number, c: any) => t + c.totalUnits, 0)
               return {
                 wallet: walletAddress,
-                totalUnique: data.totalUnique ?? 0,
-                totalUnits: data.totalUnits ?? 0,
+                walletsChecked: wallets.map((w) => labelOf(w.address)),
+                totalUnique,
+                totalUnits,
                 collections,
+                sealedExcluded: includeSealed ? 0 : sealedCount,
                 unavailable: data.unavailable || [],
-                hasHoldings: (data.totalUnits ?? 0) > 0,
+                hasHoldings: totalUnits > 0,
+                note: 'Counts are de-duplicated across wallets. Only state what these fields show.',
               }
             } catch (error) {
               console.error('[v0] getMyNfts error:', error)
