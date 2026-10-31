@@ -129,7 +129,7 @@ function VaultContent() {
                   <TobyWorldWordmark subtitle="Shinsei Fukashin" />
                 </h1>
                 <p className="max-w-xl text-sm leading-relaxed text-gray-200 text-pretty [text-shadow:0_1px_6px_rgba(0,0,0,0.9)] sm:text-base">
-                  Land Deeds, Taboshi, Seeds and Lore, gathered from every wallet. Kept with their traits and rank.
+                  Land Deeds, Taboshi and Seeds, gathered from every wallet. Kept with their traits and rank.
                 </p>
               </div>
             </div>

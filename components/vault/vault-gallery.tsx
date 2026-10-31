@@ -34,7 +34,8 @@ export function useVaultHoldings(addresses: string[]) {
  * so this page leaves them out entirely, including every count and summary line.
  */
 export function revealedCollections(collections: CollectionHoldings[]): CollectionHoldings[] {
-  return collections.map((c) => {
+  // Lore is not shown on this page at all: no tile, no counts, no filter.
+  return collections.filter((c) => c.collection.key !== "LORE").map((c) => {
     const items = c.items.filter((n) => !isSealedNft(n))
     return { ...c, items, uniqueCount: items.length, totalUnits: items.reduce((s, i) => s + i.balance, 0) }
   })
@@ -137,7 +138,7 @@ export function VaultGallery({ addresses, focus, walletNames, onOpenExternal }: 
   const unavailable = new Set<NftCollectionKey>(data.unavailable ?? [])
   const hasRankable = visible.some((n) => n.rarity)
   const rarityCollection: NftCollectionKey | null =
-    filter === "DEEDS" || filter === "LORE"
+    filter === "DEEDS"
       ? filter
       : filter === "ALL" && collections.some((c) => c.collection.key === "DEEDS" && c.uniqueCount > 0)
         ? "DEEDS"
@@ -160,7 +161,7 @@ export function VaultGallery({ addresses, focus, walletNames, onOpenExternal }: 
       )}
 
       {/* Collection tiles: what you hold in each collection, in plain numbers. */}
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
+      <div className="grid grid-cols-3 gap-2 sm:gap-3">
         {collections.map((c, i) => (
           <HoldingTile
             key={c.collection.key}
@@ -369,7 +370,7 @@ function HoldingTile({
       : is1155
         ? `${c.uniqueCount} ${c.uniqueCount === 1 ? "form" : "forms"}`
         : best
-          ? `Highest rank ${best.rank.toLocaleString()} of ${best.outOf.toLocaleString()}`
+          ? `Rank #${best.rank.toLocaleString()}`
           : headline === 1
             ? "Token"
             : "Tokens"
@@ -380,7 +381,7 @@ function HoldingTile({
       aria-pressed={active}
       aria-label={`${c.collection.shortName}: ${unavailable ? "unavailable" : `${headline.toLocaleString()} ${is1155 ? "units" : "tokens"}`}. ${active ? "Showing only this collection." : "Filter to this collection."}`}
       style={{ animationDelay: `${index * 90}ms` }}
-      className={`vault-rise group relative isolate overflow-hidden rounded-sm border px-3 pb-4 pt-3 text-center transition-all duration-500 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#e0b23a] ${
+      className={`vault-rise group relative isolate overflow-hidden rounded-sm border px-1.5 pb-4 pt-3 text-center sm:px-3 transition-all duration-500 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#e0b23a] ${
         active
           ? "border-[#e0b23a]/80 bg-[radial-gradient(ellipse_at_50%_45%,rgba(224,178,58,0.16),rgba(0,13,26,0.95)_70%)] shadow-[0_0_30px_-12px_rgba(224,178,58,0.8)]"
           : "border-[#e0b23a]/25 bg-[radial-gradient(ellipse_at_50%_45%,rgba(22,82,240,0.16),rgba(0,13,26,0.95)_70%)] hover:border-[#e0b23a]/55"
@@ -402,14 +403,14 @@ function HoldingTile({
         />
       )}
       <CollectionGlyph k={c.collection.key} className="mx-auto h-7 w-7 text-[#e0b23a]/85" />
-      <div className="mt-2 font-serif text-[10px] uppercase tracking-[0.35em] text-[#e0b23a]/90">
+      <div className="mt-2 truncate font-serif text-[9px] uppercase tracking-[0.2em] sm:text-[10px] sm:tracking-[0.35em] text-[#e0b23a]/90">
         {c.collection.shortName}
       </div>
       <div className="mx-auto my-2 h-px w-10 bg-gradient-to-r from-transparent via-[#e0b23a]/60 to-transparent" />
-      <div className="font-serif text-3xl font-light leading-none tracking-[0.06em] text-[#fff1b8] tabular-nums [text-shadow:0_0_18px_rgba(224,178,58,0.35)]">
+      <div className="whitespace-nowrap font-serif text-[clamp(1.05rem,6.2vw,1.875rem)] font-light leading-none tracking-[0.02em] sm:tracking-[0.06em] text-[#fff1b8] tabular-nums [text-shadow:0_0_18px_rgba(224,178,58,0.35)]">
         {unavailable ? "—" : shown.toLocaleString()}
       </div>
-      <div className="mt-2 truncate text-[10px] uppercase tracking-[0.2em] text-sky-100/45">{sub}</div>
+      <div className="mt-2 truncate text-[9px] uppercase tracking-[0.12em] text-sky-100/45 sm:text-[10px] sm:tracking-[0.2em]">{sub}</div>
     </button>
   )
 }
@@ -425,10 +426,10 @@ function EmptyVault({ filter, onOpenExternal }: { filter: Filter; onOpenExternal
       <p className="mx-auto mt-2 max-w-sm text-sm leading-relaxed text-gray-400 text-pretty">
         {collection
           ? collection.tagline
-          : "Land Deeds, Taboshi, Seeds and Lore held by these wallets are kept here."}
+          : "Land Deeds, Taboshi and Seeds held by these wallets are kept here."}
       </p>
       <div className="mt-4 flex flex-wrap justify-center gap-2">
-        {(collection ? [collection] : Object.values(TOBYWORLD_NFT_COLLECTIONS)).map((c) => (
+        {(collection ? [collection] : Object.values(TOBYWORLD_NFT_COLLECTIONS).filter((c) => c.key !== "LORE")).map((c) => (
           <button
             key={c.key}
             type="button"
@@ -446,8 +447,8 @@ function EmptyVault({ filter, onOpenExternal }: { filter: Filter; onOpenExternal
 function VaultSkeleton() {
   return (
     <div className="flex flex-col gap-6" aria-busy="true" aria-label="Loading vault">
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
-        {[0, 1, 2, 3].map((i) => (
+      <div className="grid grid-cols-3 gap-2 sm:gap-3">
+        {[0, 1, 2].map((i) => (
           <div key={i} className="flex flex-col items-center gap-2 rounded-sm border border-[#e0b23a]/15 bg-[#000d1a] p-3">
             <div className="h-8 w-16 animate-pulse rounded bg-[#1652F0]/15" />
             <div className="h-3 w-14 animate-pulse rounded bg-[#1652F0]/15" />
