@@ -15,6 +15,10 @@
     {
       "path": "/api/weekly-reset",
       "schedule": "0 4 * * 0"
+    },
+    {
+      "path": "/api/cron/lore-x",
+      "schedule": "0 10 * * *"
     }
   ]
 }

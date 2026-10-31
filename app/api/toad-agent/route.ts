@@ -18,6 +18,7 @@ import { getTokenInfo, searchTokens, getTrendingTokens as fetchTrending } from '
 import { parseUnits } from '@/lib/base-tokens'
 import { pickDailyMessage, pickDailyRiddle } from '@/lib/toby-lore'
 import { rateLimit, clientIp } from '@/lib/rate-limit'
+import { searchLorePosts } from '@/lib/lore-x'
 import { getVaultOwnerKey } from '@/lib/vault-identity'
 import { isSealedNft, MAX_SAVED_WALLETS } from '@/lib/tobyworld-nfts'
 
@@ -399,6 +400,7 @@ YOUR TOOLS (use them — never invent data):
 - getMyStats: the user's OWN Bushido Toadz progress — points, available points, claim streak, games played, tokens claimed, high score, and leaderboard rank. Use for "my points", "my rank", "my streak", "how am I doing".
 - getMyNfts: the user's TobyWorld NFT vault across ALL their wallets (connected + vault-saved, de-duplicated) — Land Deeds (lore lands), Taboshi, Taboshi Seeds, and Lore chapters, with counts per collection, which wallet holds each, and rarity ranks where known. Sealed deeds/lore are excluded unless asked; mention sealedExcluded if > 0. Use for "my NFTs", "my vault", "do I hold any Lore", "my land deeds".
 - getLeaderboard: the top Bushido Toadz pond dwellers by points, with the user's own rank highlighted. Use for "leaderboard", "who's winning", "top toads", "where do I rank vs others".
+- searchLore: real stored X posts from @toadgod1017, @Sat0ai, @ahushbeforedawn with source urls — cite them, never invent.
 - getDailyLore: today's lore scroll and a lore riddle (answer included — reveal it ONLY if the user asks or guesses). Use for "lore", "today's scroll", "tell me a riddle", "teach me".
 
 TRADING TOOLS (you can now trade ANY token on Base):
@@ -1301,7 +1303,19 @@ CONVERSATION TURN: ${isFirstTurn ? 'FIRST reply. You may open with ONE short mys
         }),
 
         // Today's lore scroll + a riddle
-        getDailyLore: tool({
+        searchLore: tool({
+        description: 'Search real posts from @toadgod1017, @Sat0ai and @ahushbeforedawn for lore. Quote only returned text and always cite the url. If nothing is returned, say so and do not invent.',
+        inputSchema: z.object({ query: z.string().min(2).max(120) }),
+        execute: async ({ query }) => {
+          try {
+            const posts = await searchLorePosts(query, 5)
+            return { posts, note: posts.length ? 'Cite url for each quote.' : 'No matching posts stored.' }
+          } catch {
+            return { posts: [], note: 'Lore archive unavailable.' }
+          }
+        },
+      }),
+      getDailyLore: tool({
           description:
             "Get today's TobyWorld lore scroll and a lore riddle with its answer. Use for 'lore', 'today's scroll', 'tell me a riddle', 'teach me something'. Only reveal the riddle answer if the user asks for it or makes a guess.",
           inputSchema: z.object({}),
