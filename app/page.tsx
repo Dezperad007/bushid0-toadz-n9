@@ -1334,77 +1334,84 @@ ${shareUrl}`
     [user?.fid, isBaseApp],
   )
 
-  // Auto-prompt to add mini app on first open (both Farcaster and Base app)
+  // Auto-prompt to add the mini app on open (Farcaster + Base app) when it isn't added yet.
+  // Throttled: once per session, and a 3-day snooze after the user dismisses it.
   useEffect(() => {
-    if (hasPromptedNotifications) return
-    if (!isSDKReady) return
-    if (!sdk) return
-    if (hasAddedApp) return
+    if (hasPromptedNotifications || hasAddedApp) return
+    if (!isSDKReady || !sdk) return
+    if (!isMiniAppEnvironment && !isFarcasterEnvironment) return // plain web browser: never prompt
+
+    const SESSION_KEY = "toad_add_prompted"
+    const SNOOZE_KEY = "toad_add_snooze_until"
+    const SNOOZE_MS = 3 * 24 * 60 * 60 * 1000
+    const safe = <T,>(fn: () => T, fb: T): T => {
+      try {
+        return fn()
+      } catch {
+        return fb
+      }
+    }
 
     const checkAndPrompt = async () => {
       try {
-        // Check if app is already added via SDK context
-        // In miniapp-sdk, context can be a property or async
+        if (typeof sdk.isInMiniApp === "function" && !(await sdk.isInMiniApp())) return
         let context: any = null
-        if (typeof sdk.context === "function") {
-          context = await sdk.context()
-        } else if (sdk.context?.then) {
-          context = await sdk.context
-        } else {
-          context = sdk.context
-        }
+        if (typeof sdk.context === "function") context = await sdk.context()
+        else if (sdk.context?.then) context = await sdk.context
+        else context = sdk.context
+        if (!context?.client) return // no host client => not a mini app
 
-
-        // If already added, just mark it -- and capture any existing notification
-        // token from context (Base App needs this stored on our side).
-        if (context?.client?.added) {
+        // Already added: mark it and capture any existing notification token (Base App needs it stored here).
+        if (context.client.added) {
           setHasAddedApp(true)
-          if (context?.client?.notificationDetails) {
-            await captureNotificationToken(context.client.notificationDetails)
-          }
+          if (context.client.notificationDetails) await captureNotificationToken(context.client.notificationDetails)
           return
         }
 
-        // Need to prompt -- try addMiniApp first, fall back to addFrame
-        const addFn = sdk.actions?.addMiniApp || sdk.actions?.addFrame
-        if (!addFn) {
-          return
-        }
+        if (safe(() => sessionStorage.getItem(SESSION_KEY), null)) return
+        if (Number(safe(() => localStorage.getItem(SNOOZE_KEY), null) ?? 0) > Date.now()) return
+
+        const actions = sdk.actions
+        const addFn = actions?.addMiniApp ?? actions?.addFrame
+        if (typeof addFn !== "function") return
 
         setHasPromptedNotifications(true)
+        safe(() => sessionStorage.setItem(SESSION_KEY, "1"), undefined)
+        const result = await addFn.call(actions)
 
-        const result = await addFn()
-
-        if (result?.added !== false) {
-          setHasAddedApp(true)
-          setStatus("App added! Mystical reminders activated.")
-          if (result?.notificationDetails) {
-            await captureNotificationToken(result.notificationDetails)
-          }
+        if (result && result.added === false) {
+          // Older SDKs resolve { added: false, reason } instead of throwing.
+          if (result.reason === "rejected_by_user") safe(() => localStorage.setItem(SNOOZE_KEY, String(Date.now() + SNOOZE_MS)), undefined)
+          return
         }
+        setHasAddedApp(true)
+        setStatus("App added! Mystical reminders activated.")
+        if (result?.notificationDetails) await captureNotificationToken(result.notificationDetails)
       } catch (err: any) {
         setHasPromptedNotifications(true)
-        // RejectedByUser is normal
-        if (err?.message?.includes("Rejected") || err?.message?.includes("rejected")) {
+        const msg = String(err?.name ?? "") + " " + String(err?.message ?? "")
+        if (/reject/i.test(msg)) {
+          safe(() => localStorage.setItem(SNOOZE_KEY, String(Date.now() + SNOOZE_MS)), undefined)
         } else {
-          console.error("[v0] Auto add-app error:", err)
+          console.warn("[add-mini-app] prompt failed:", msg.trim()) // e.g. InvalidDomainManifest
         }
       }
     }
 
-    // Delay to let the UI render first
-    const timer = setTimeout(checkAndPrompt, 2500)
+    // Let the home screen render first.
+    const timer = setTimeout(checkAndPrompt, 1500)
     return () => clearTimeout(timer)
-  }, [sdk, isSDKReady, hasAddedApp, hasPromptedNotifications, captureNotificationToken])
+  }, [sdk, isSDKReady, isMiniAppEnvironment, isFarcasterEnvironment, hasAddedApp, hasPromptedNotifications, captureNotificationToken])
 
   // Prompt user to add mini app and enable notifications
   const promptAddApp = useCallback(async () => {
-    const addFn = sdk?.actions?.addMiniApp || sdk?.actions?.addFrame
-    if (!addFn) return
+    const actions = sdk?.actions
+    const addFn = actions?.addMiniApp ?? actions?.addFrame
+    if (typeof addFn !== "function") return
     try {
       // addMiniApp/addFrame prompts the user to add/pin the app + enable notifications
       // Neynar webhook handles token storage automatically via farcaster.json webhookUrl
-      const result = await addFn()
+      const result = await addFn.call(actions)
 
       if (result?.added !== false) {
         setHasAddedApp(true)
@@ -2841,9 +2848,9 @@ ${shareUrl}`
                   {isFarcasterEnvironment && !hasAddedApp && (
                     <Button
                       onClick={promptAddApp}
-                      className="w-full bg-amber-600 hover:bg-amber-700 text-white mb-2 text-xs"
+                      className="w-full bg-blue-700 hover:bg-blue-600 text-amber-300 border border-amber-400/60 mb-2 text-xs"
                     >
-                      Add App & Enable Daily Reminders
+                      Add toad tracker & enable daily reminders
                     </Button>
                   )}
 
