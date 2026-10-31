@@ -19,6 +19,12 @@ function notificationTargetPath(messageIndex: number, dayNumber: number): string
   return `/?notif=daily&share=1&m=${messageIndex}&d=${dayNumber}`
 }
 
+// Clip by code points so an emoji is never cut in half.
+function clip(text: string, max: number): string {
+  const chars = Array.from(text)
+  return chars.length <= max ? text : chars.slice(0, max - 1).join("") + "…"
+}
+
 // Farcaster / Warpcast users via Neynar. An empty target_fids array is Neynar's
 // documented "broadcast to every subscriber of this app" -- it only reaches
 // people who added the mini app and enabled notifications.
@@ -31,8 +37,8 @@ async function sendViaNeynar(title: string, body: string, targetUrl: string, not
     body: JSON.stringify({
       target_fids: [],
       notification: {
-        title: title.slice(0, 32),
-        body: body.slice(0, 128),
+        title: clip(title, 32),
+        body: clip(body, 128),
         target_url: targetUrl,
         uuid: notificationUuid,
       },
@@ -94,7 +100,9 @@ export async function GET(request: NextRequest) {
   const dayKey = utcDayKey(now)
 
   // Optional override for manual sends: ?m=<index> picks a specific message.
-  const requestedIndex = Number(url.searchParams.get("m"))
+  // Bug fix: Number(null) === 0, so without ?m= every day used to send message 0.
+  const mParam = url.searchParams.get("m")
+  const requestedIndex = mParam === null || mParam === "" ? Number.NaN : Number(mParam)
   const daily = pickDailyMessage(now)
   const messageIndex =
     Number.isInteger(requestedIndex) && requestedIndex >= 0 && requestedIndex < DAILY_MESSAGES.length

@@ -4,7 +4,7 @@ import { useState, useEffect } from "react"
 import { X, Copy, Check, MessageSquare, Share2, Shuffle, Eye, EyeOff } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
-  DAILY_MESSAGES,
+  DAILY_MESSAGES, dailyMessageIndex,
   LORE_RIDDLES,
   pickDailyRiddle,
   riddleImageUrl,
@@ -41,7 +41,7 @@ export function NotificationShareModal({ isOpen, onClose, seed, onCast }: Notifi
   if (!isOpen) return null
 
   const riddle = LORE_RIDDLES[riddleIndex]
-  const daily = DAILY_MESSAGES[((day % DAILY_MESSAGES.length) + DAILY_MESSAGES.length) % DAILY_MESSAGES.length]
+  const daily = DAILY_MESSAGES[dailyMessageIndex(day)]
   const appUrl = typeof window !== "undefined" ? window.location.origin : "https://bushidotoadz.world"
   const shareUrl = riddleShareUrl(riddle, appUrl)
   const shareText = riddleShareText(riddle)
