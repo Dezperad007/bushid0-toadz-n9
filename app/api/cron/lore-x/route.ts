@@ -18,7 +18,7 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
   }
   const token = process.env.X_BEARER_TOKEN
-  if (!token) return NextResponse.json({ error: 'X_BEARER_TOKEN not configured' }, { status: 503 })
+  if (!token) return NextResponse.json({ ok: true, skipped: 'X_BEARER_TOKEN not configured' })
   const db = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, { auth: { persistSession: false } })
   const out: Record<string, number | string> = {}
   for (const handle of LORE_HANDLES) {

@@ -400,6 +400,7 @@ YOUR TOOLS (use them — never invent data):
 - getMyStats: the user's OWN Bushido Toadz progress — points, available points, claim streak, games played, tokens claimed, high score, and leaderboard rank. Use for "my points", "my rank", "my streak", "how am I doing".
 - getMyNfts: the user's TobyWorld NFT vault across ALL their wallets (connected + vault-saved, de-duplicated) — Land Deeds (lore lands), Taboshi, Taboshi Seeds, and Lore chapters, with counts per collection, which wallet holds each, and rarity ranks where known. Sealed deeds/lore are excluded unless asked; mention sealedExcluded if > 0. Use for "my NFTs", "my vault", "do I hold any Lore", "my land deeds".
 - getLeaderboard: the top Bushido Toadz pond dwellers by points, with the user's own rank highlighted. Use for "leaderboard", "who's winning", "top toads", "where do I rank vs others".
+- HOLDINGS ATTRIBUTION: when reporting NFTs or tokens, separate them — 'In your connected wallet: …' then 'In your vault wallets: …' (name each by its label). If an item is in both, say so. Give combined totals only after the breakdown.
 - searchLore: real stored X posts from @toadgod1017, @Sat0ai, @ahushbeforedawn with source urls — cite them, never invent.
 - getDailyLore: today's lore scroll and a lore riddle (answer included — reveal it ONLY if the user asks or guesses). Use for "lore", "today's scroll", "tell me a riddle", "teach me".
 
@@ -781,6 +782,23 @@ CONVERSATION TURN: ${isFirstTurn ? 'FIRST reply. You may open with ONE short mys
                   }
                 }),
               )
+              const core = ['TOBY', 'PATIENCE', 'TABOSHI']
+              const summarize = (toks: any[]) => {
+                const sorted = [...toks].sort((a, b) => (b.balanceUSD || 0) - (a.balanceUSD || 0))
+                const shown = [...sorted.slice(0, 6), ...sorted.slice(6).filter((t) => core.includes(String(t.symbol).toUpperCase()))]
+                return {
+                  tokens: shown.map((t) => ({ symbol: t.symbol, balance: (Number.parseFloat(t.balance) || 0).toFixed(4), balanceUSD: t.balanceUSD ? `$${Number(t.balanceUSD).toFixed(2)}` : 'N/A' })),
+                  totalValueUSD: `$${toks.reduce((s, t) => s + (t.balanceUSD || 0), 0).toFixed(2)}`,
+                }
+              }
+              const labelFor = (a: string) => {
+                const w = userWallets.find((x) => x.address === a)
+                return w ? `${w.label} (${a.slice(0, 6)}…${a.slice(-4)})` : a
+              }
+              const connectedAddr = userWallets[0]?.address
+              const byWallet = results.map((r) => ({ wallet: labelFor(r.address), address: r.address, ...(r.error ? { error: r.error } : summarize(r.tokens)) }))
+              const connected = byWallet.find((w) => w.address === connectedAddr) ?? null
+              const vault = byWallet.filter((w) => w.address !== connectedAddr)
               const agg = new Map<string, { symbol: string; balance: number; usd: number }>()
               for (const r of results)
                 for (const t of r.tokens) {
@@ -791,12 +809,14 @@ CONVERSATION TURN: ${isFirstTurn ? 'FIRST reply. You may open with ONE short mys
                   agg.set(key, cur)
                 }
               const all = [...agg.values()].sort((x, y) => y.usd - x.usd)
-              const core = ['TOBY', 'PATIENCE', 'TABOSHI']
               const shown = [...all.slice(0, 10), ...all.slice(10).filter((t) => core.includes(String(t.symbol).toUpperCase()))]
               const totalValue = all.reduce((sum, t) => sum + t.usd, 0)
               const failed = results.filter((r) => r.error).map((r) => r.address)
               return {
-                tokens: shown.map((t) => ({
+                connected,
+                vault,
+                note: 'Attribute balances by wallet: connected wallet first, then each vault wallet; combined = totals across all.',
+                combinedTokens: shown.map((t) => ({
                   symbol: t.symbol,
                   balance: t.balance.toFixed(4),
                   balanceUSD: t.usd ? `$${t.usd.toFixed(2)}` : 'N/A',
@@ -1234,18 +1254,49 @@ CONVERSATION TURN: ${isFirstTurn ? 'FIRST reply. You may open with ONE short mys
                 })
                 .filter((c: any) => c.totalUnits > 0)
 
+              // Per-wallet breakdown: connected vs vault wallets.
+              const perWallet = (addr: string) => {
+                const cols = (data.collections || [])
+                  .map((c: any) => {
+                    const mine = (c.items || [])
+                      .filter((n: any) => includeSealed || !isSealedNft(n))
+                      .map((n: any) => ({ n, bal: (n.holders || []).find((h: any) => String(h.address).toLowerCase() === addr)?.balance || 0 }))
+                      .filter((x: any) => x.bal > 0)
+                    return {
+                      key: c.collection.key,
+                      name: c.collection.name,
+                      uniqueCount: mine.length,
+                      totalUnits: mine.reduce((t: number, x: any) => t + x.bal, 0),
+                      tokenIds: mine.slice(0, 8).map((x: any) => x.n.tokenId),
+                    }
+                  })
+                  .filter((c: any) => c.totalUnits > 0)
+                return { wallet: labelOf(addr), collections: cols, totalUnits: cols.reduce((t: number, c: any) => t + c.totalUnits, 0) }
+              }
+              const connectedAddr = wallets[0]?.address
+              const connected = connectedAddr ? perWallet(connectedAddr) : null
+              const vault = wallets.slice(1).map((w) => perWallet(w.address))
+              const inBoth: string[] = []
+              for (const c of data.collections || [])
+                for (const n of c.items || []) {
+                  if (!includeSealed && isSealedNft(n)) continue
+                  const hs = (n.holders || []).filter((h: any) => h.balance > 0).map((h: any) => String(h.address).toLowerCase())
+                  if (connectedAddr && hs.includes(connectedAddr) && hs.some((h: string) => h !== connectedAddr))
+                    inBoth.push(`${c.collection.shortName || c.collection.name} #${n.tokenId}`)
+                }
               const totalUnique = collections.reduce((t: number, c: any) => t + c.uniqueCount, 0)
               const totalUnits = collections.reduce((t: number, c: any) => t + c.totalUnits, 0)
               return {
                 wallet: walletAddress,
                 walletsChecked: wallets.map((w) => labelOf(w.address)),
-                totalUnique,
-                totalUnits,
-                collections,
+                connected,
+                vault,
+                inBothConnectedAndVault: inBoth,
+                combined: { totalUnique, totalUnits, collections },
                 sealedExcluded: includeSealed ? 0 : sealedCount,
                 unavailable: data.unavailable || [],
                 hasHoldings: totalUnits > 0,
-                note: 'Counts are de-duplicated across wallets. Only state what these fields show.',
+                note: 'Attribute holdings by wallet: say what is in the connected wallet, then what is in each vault wallet; mention items listed in inBothConnectedAndVault as held in both. combined = de-duplicated totals. Only state what these fields show.',
               }
             } catch (error) {
               console.error('[v0] getMyNfts error:', error)
@@ -1309,9 +1360,11 @@ CONVERSATION TURN: ${isFirstTurn ? 'FIRST reply. You may open with ONE short mys
         execute: async ({ query }) => {
           try {
             const posts = await searchLorePosts(query, 5)
-            return { posts, note: posts.length ? 'Cite url for each quote.' : 'No matching posts stored.' }
+            if (!posts.length && !process.env.X_BEARER_TOKEN)
+              return { posts: [], note: 'The X lore feed is not yet connected. Fall back to getDailyLore / built-in lore and do not claim to have read X posts.' }
+            return { posts, note: posts.length ? 'Cite url for each quote.' : 'No matching posts stored. Fall back to getDailyLore; do not invent posts.' }
           } catch {
-            return { posts: [], note: 'Lore archive unavailable.' }
+            return { posts: [], note: 'Lore archive unavailable. Fall back to getDailyLore; do not invent posts.' }
           }
         },
       }),
