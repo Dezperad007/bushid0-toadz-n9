@@ -11,7 +11,7 @@ export interface DailyMessage {
   title: string
   body: string
   /** Set only for verbatim quotes: the lore_posts row the words come from. */
-  source?: { handle: string; postId: number }
+  source?: { handle: string; postId: number; text: string }
 }
 
 export interface LoreRiddle {
@@ -25,22 +25,66 @@ export interface LoreRiddle {
   image?: string
 }
 
-export const DAILY_MESSAGES: DailyMessage[] = [
-  // Verbatim words from the lore_posts archive (handle + post id kept so they stay checkable).
-  { title: "📜 toadgod spoke", body: "\"the stone does not bend in wind. it stills itself, and waits.\" — toadgod. be the stone today.", source: { handle: "toadgod1017", postId: 37 } },
-  { title: "📜 toadgod spoke", body: "\"there is no light without darkness.\" — toadgod. the dawn is here. step into it.", source: { handle: "toadgod1017", postId: 70 } },
-  { title: "📜 toadgod spoke", body: "\"hold silence in chaos; that is the strength beneath form.\" — toadgod. the pond is open.", source: { handle: "toadgod1017", postId: 37 } },
-  { title: "📜 toadgod spoke", body: "\"patience 🔵 strength\" — toadgod. two words, one path. walk it once more today.", source: { handle: "toadgod1017", postId: 67 } },
-  { title: "📜 toadgod spoke", body: "\"toad lore. study it.\" — toadgod. today's scroll lies open, waiting.", source: { handle: "toadgod1017", postId: 137 } },
-  { title: "📜 toadgod spoke", body: "\"dont fade the blue frog\" — toadgod. the blue frog still watches the reeds. answer it.", source: { handle: "toadgod1017", postId: 139 } },
-  { title: "📜 toadgod spoke", body: "\"death before dishonor\" — toadgod. the code is old. the gate is open. return with honor.", source: { handle: "toadgod1017", postId: 130 } },
-  { title: "📜 toadgod spoke", body: "\"be ready for e3.\" — toadgod. readiness is built one dawn at a time. this is one.", source: { handle: "toadgod1017", postId: 54 } },
-  { title: "📜 toadgod spoke", body: "\"did you believe?\" — toadgod. the faithful return. the runes remember who did.", source: { handle: "toadgod1017", postId: 36 } },
-  { title: "📜 a toadgod riddle", body: "\"As a toad bides time in a serene glade, I teach patience, let frail grips fade…\" what am I? open the pond.", source: { handle: "toadgod1017", postId: 125 } },
-  { title: "📜 a toadgod riddle", body: "\"I leap like a toad, from rich to less, sharing treasures that gold can't assess.\" what am I? answer within.", source: { handle: "toadgod1017", postId: 126 } },
-  { title: "📜 from the hush before dawn", body: "\"a timely adversity. never goes to waste.\" — a hush before dawn. turn today's into strength.", source: { handle: "ahushbeforedawn", postId: 10 } },
+const AUTHOR: Record<string, string> = { toadgod1017: "toadgod", ahushbeforedawn: "a hush before dawn", sat0ai: "sat0ai" }
+const QUOTE_TAILS = ["the pond is open.", "come and gather.", "return today.", "study the lore.", "the runes await."]
 
-  // Inspired lore: original lines in the toad voice. Never presented as quotes.
+function quote(handle: string, postId: number, text: string, riddle = false): DailyMessage {
+  const who = AUTHOR[handle] ?? handle
+  const title = riddle ? "📜 a toadgod riddle" : who === "toadgod" ? "📜 toadgod spoke" : `📜 ${who}`
+  const base = riddle ? `"${text}" what am I?` : `"${text}" — ${who}.`
+  const tail = QUOTE_TAILS[postId % QUOTE_TAILS.length]
+  const body = Array.from(`${base} ${tail}`).length <= 128 ? `${base} ${tail}` : base
+  return { title, body, source: { handle, postId, text } }
+}
+
+/** Verbatim excerpts from lore_posts (line breaks joined with spaces). Never edit the words. */
+const QUOTES: DailyMessage[] = [
+  quote("toadgod1017", 37, "the stone does not bend in wind. it stills itself, and waits."),
+  quote("toadgod1017", 70, "there is no light without darkness."),
+  quote("toadgod1017", 37, "hold silence in chaos; that is the strength beneath form."),
+  quote("toadgod1017", 67, "patience 🔵 strength"),
+  quote("toadgod1017", 137, "toad lore. study it."),
+  quote("toadgod1017", 139, "dont fade the blue frog"),
+  quote("toadgod1017", 130, "death before dishonor"),
+  quote("toadgod1017", 54, "be ready for e3."),
+  quote("toadgod1017", 36, "did you believe?"),
+  quote("toadgod1017", 125, "I teach patience, let frail grips fade, and promise gifts to those who've stayed.", true),
+  quote("toadgod1017", 126, "I leap like a toad, from rich to less, sharing treasures that gold can't assess.", true),
+  quote("ahushbeforedawn", 10, "a timely adversity. never goes to waste."),
+  quote("toadgod1017", 44, "patience drifts across the pond like silver fog."),
+  quote("toadgod1017", 44, "scarce, stubborn, precious; yearned for by all, mastered by few."),
+  quote("toadgod1017", 44, "curb greed, sheath leverage. bet only the coins your spirit can lose."),
+  quote("toadgod1017", 35, "nature has never given glory freely; roots split stone only through strain."),
+  quote("toadgod1017", 42, "no deed too small, no croak unheard."),
+  quote("toadgod1017", 42, "storms thicken, toads breathe."),
+  quote("toadgod1017", 47, "the impatient will reward the patient"),
+  quote("toadgod1017", 47, "easy to claim, difficult to own"),
+  quote("toadgod1017", 47, "忍耐は苦いが、その実は甘い。"),
+  quote("toadgod1017", 63, "a worthy journey. never easy. never."),
+  quote("toadgod1017", 63, "adversity builds strength & robustness over time."),
+  quote("toadgod1017", 75, "seeds of doubt or seeds of glory.. your choice."),
+  quote("toadgod1017", 75, "for history rhymes. but this time we go higher."),
+  quote("toadgod1017", 74, "intra-day is noise, think long instead."),
+  quote("toadgod1017", 95, "the toads lore is set, in stone and in scroll, rewards come to those who patiently stroll."),
+  quote("toadgod1017", 95, "keep faith, keep dreaming, let your spirit soar"),
+  quote("toadgod1017", 93, "toad lore's wisdom cuts through the cloud."),
+  quote("toadgod1017", 112, "if you flee when hardship's in sight, the joyous times aren't your right."),
+  quote("toadgod1017", 117, "honesty his path, simplicity his fame."),
+  quote("toadgod1017", 116, "i dwell in silence, asking for no more."),
+  quote("toadgod1017", 89, "ignore the noise, keep your eyes on the prize"),
+  quote("toadgod1017", 32, "twpot forge is for the toads who stayed."),
+  quote("toadgod1017", 31, "it began march 2024. no fly by night."),
+  quote("toadgod1017", 30, "one grand problem. is not scarcity. it is access."),
+  quote("toadgod1017", 60, "do not fret. for more opportunities will come."),
+  quote("toadgod1017", 79, "the only way is upward, from the lowlands deep."),
+  quote("toadgod1017", 122, "underdogs get a fair shot."),
+  quote("ahushbeforedawn", 7, "hold the leaf. keep what you know. follow the lore. let stillness grow."),
+  quote("ahushbeforedawn", 8, "when patience meets the ancient flame, the quiet forge will call your name."),
+  quote("ahushbeforedawn", 9, "when roots remember and waters stir, a small world wakes to endless summer."),
+]
+
+/** Inspired lore: original lines in the toad voice. Never presented as quotes. */
+const INSPIRED: DailyMessage[] = [
   { title: "🍃 the leaf has moved", body: "the pond is still, yet a leaf has drifted. taboshi waits at the shore where your points gather." },
   { title: "🍃 fed twice", body: "carved on the first lily pad: the patient toad is fed twice. return, and be fed." },
   { title: "🍃 one eye open", body: "beneath the torii the blue toad opens one eye. your name is on the ledger this dawn." },
@@ -81,22 +125,20 @@ export const DAILY_MESSAGES: DailyMessage[] = [
   { title: "🍃 the old pond", body: "an old pond. a toad. the sound of water. one quiet visit is the whole poem today." },
   { title: "🍃 roots before blossoms", body: "the tree spends winters on roots, springs on blossoms. tend your roots today." },
   { title: "🍃 the gate stays open", body: "the gate does not close on the faithful. it waits, like the toad. step through." },
+  { title: "🍃 the quiet forge", body: "the forge burns low and patient. what enters as leaf leaves as relic. bring yours today." },
+  { title: "🍃 ripples, not waves", body: "waves crash and vanish. ripples travel the whole pond. make one small ripple today." },
 ]
 
-/** Stride coprime with the pool size: consecutive days land far apart in the list. */
-const DAILY_STRIDE = 17
+/** Alternates quote / inspired so real quotes land every other day and never bunch. */
+export const DAILY_MESSAGES: DailyMessage[] = QUOTES.flatMap((q, i) => (INSPIRED[i] ? [q, INSPIRED[i]] : [q]))
 
 /**
- * Deterministic daily pick: (day × stride) mod N with gcd(stride, N) = 1 visits every
- * message exactly once per N days, so nothing repeats within N (≥ 50) days, with no
- * history table needed. Quotes and inspired lines interleave because the stride hops.
+ * Deterministic daily pick: walks the alternating list one step per UTC day, so every
+ * message appears exactly once per DAILY_MESSAGES.length (84) days, quotes on alternate days.
  */
 export function dailyMessageIndex(dayNumber: number): number {
   const n = DAILY_MESSAGES.length
-  let stride = DAILY_STRIDE % n || 1
-  const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a)
-  while (gcd(stride, n) !== 1) stride++
-  return (((dayNumber * stride) % n) + n) % n
+  return ((dayNumber % n) + n) % n
 }
 
 export const LORE_RIDDLES: LoreRiddle[] = [
