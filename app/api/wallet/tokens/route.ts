@@ -20,9 +20,11 @@ const BLOCKSCOUT = "https://base.blockscout.com/api/v2"
 // Coinbase CDP Node exposes `cdp_listBalances`, a full indexed inventory for any
 // Base wallet. Blockscout now 403s/402s server traffic without a key, so this is
 // the primary source.
-const CDP_RPC = process.env.NEXT_PUBLIC_COINBASE_CLIENT_KEY
-  ? `https://api.developer.coinbase.com/rpc/v1/base/${process.env.NEXT_PUBLIC_COINBASE_CLIENT_KEY}`
-  : null
+const CDP_RPC_KEYED = () => (CDP_KEY ? `https://api.developer.coinbase.com/rpc/v1/base/${CDP_KEY}` : null)
+// Server-only name preferred; the NEXT_PUBLIC_ one is kept for existing deployments.
+const CDP_KEY = process.env.COINBASE_CLIENT_KEY || process.env.NEXT_PUBLIC_COINBASE_CLIENT_KEY || ""
+const ALCHEMY_RPC = process.env.ALCHEMY_API_KEY ? `https://base-mainnet.g.alchemy.com/v2/${process.env.ALCHEMY_API_KEY}` : null
+const ALCHEMY_MAX_PAGES = 15 // 100 tokens/page
 const CDP_MAX_PAGES = 30 // 100 assets/page
 const MULTICALL3 = "0xcA11bde05977b3631167028862bE2a173976CA11"
 const MAX_PAGES = 4 // 50 tokens per page
@@ -176,7 +178,11 @@ async function fetchBlockscoutTokens(address: string, fresh: boolean): Promise<B
 }
 
 async function fetchCdpTokens(address: string, fresh: boolean): Promise<BlockscoutItem[] | null> {
-  if (!CDP_RPC) return null
+  const CDP_RPC = CDP_RPC_KEYED()
+  if (!CDP_RPC) {
+    console.warn("[wallet/tokens] CDP key not configured (COINBASE_CLIENT_KEY / NEXT_PUBLIC_COINBASE_CLIENT_KEY)")
+    return null
+  }
   const raw: { address: string; value: string; decimals: number }[] = []
   let pageToken = ""
   try {
@@ -187,9 +193,15 @@ async function fetchCdpTokens(address: string, fresh: boolean): Promise<Blocksco
         body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "cdp_listBalances", params: [{ address, pageToken, pageSize: 100 }] }),
         ...(fresh ? { cache: "no-store" as const } : { next: { revalidate: 30 } }),
       })
-      if (!res.ok) return page === 0 ? null : finish()
+      if (!res.ok) {
+        console.warn(`[wallet/tokens] CDP HTTP ${res.status} on page ${page}`)
+        return page === 0 ? null : finish()
+      }
       const j = await res.json()
-      if (!j?.result) return page === 0 ? null : finish()
+      if (!j?.result) {
+        console.warn(`[wallet/tokens] CDP error on page ${page}: ${String(j?.error?.message ?? "no result").slice(0, 120)}`)
+        return page === 0 ? null : finish()
+      }
       for (const b of j.result.balances ?? []) {
         if (b?.asset?.type !== "erc20" || !isAddress(b.asset.groupId ?? "")) continue
         raw.push({ address: b.asset.groupId, value: String(b.valueStr ?? b.value ?? "0"), decimals: Number(b.decimals ?? 18) })
@@ -197,12 +209,52 @@ async function fetchCdpTokens(address: string, fresh: boolean): Promise<Blocksco
       pageToken = j.result.nextPageToken ?? ""
       if (!pageToken) break
     }
-  } catch {
+  } catch (e) {
+    console.warn(`[wallet/tokens] CDP fetch failed: ${(e as Error)?.message?.slice(0, 120)}`)
     if (raw.length === 0) return null
   }
   return finish()
 
   async function finish(): Promise<BlockscoutItem[]> {
+    return toItems(raw)
+  }
+}
+
+/** Alchemy `alchemy_getTokenBalances` (paged) — fallback inventory when CDP is unavailable. */
+async function fetchAlchemyTokens(address: string): Promise<BlockscoutItem[] | null> {
+  if (!ALCHEMY_RPC) return null
+  const balances: { address: string; value: string }[] = []
+  let pageKey: string | undefined
+  try {
+    for (let page = 0; page < ALCHEMY_MAX_PAGES; page++) {
+      const res = await fetch(ALCHEMY_RPC, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "alchemy_getTokenBalances", params: [address, "erc20", pageKey ? { pageKey, maxCount: 100 } : { maxCount: 100 }] }),
+        cache: "no-store",
+      })
+      const j = res.ok ? await res.json() : null
+      if (!j?.result) {
+        console.warn(`[wallet/tokens] Alchemy HTTP ${res.status} on page ${page}`)
+        if (page === 0) return null
+        break
+      }
+      for (const b of j.result.tokenBalances ?? []) {
+        if (!isAddress(b?.contractAddress ?? "") || b.error) continue
+        const v = BigInt(b.tokenBalance ?? "0x0")
+        if (v > 0n) balances.push({ address: b.contractAddress, value: v.toString() })
+      }
+      pageKey = j.result.pageKey
+      if (!pageKey) break
+    }
+  } catch (e) {
+    console.warn(`[wallet/tokens] Alchemy fetch failed: ${(e as Error)?.message?.slice(0, 120)}`)
+    if (balances.length === 0) return null
+  }
+  return toItems(balances.map((b) => ({ ...b, decimals: null })))
+}
+
+async function toItems(raw: { address: string; value: string; decimals: number | null }[]): Promise<BlockscoutItem[]> {
     const meta = await readMetadataOnChain(raw.map((r) => r.address))
     return raw.map((r) => {
       const m = meta.get(r.address.toLowerCase())
@@ -211,7 +263,7 @@ async function fetchCdpTokens(address: string, fresh: boolean): Promise<Blocksco
           address_hash: r.address,
           symbol: m?.symbol ?? null,
           name: m?.name ?? null,
-          decimals: String(r.decimals),
+          decimals: String(r.decimals ?? m?.decimals ?? CURATED_BY_ADDRESS.get(r.address.toLowerCase())?.decimals ?? 18),
           exchange_rate: null,
           icon_url: null,
           type: "ERC-20",
@@ -219,17 +271,17 @@ async function fetchCdpTokens(address: string, fresh: boolean): Promise<Blocksco
         value: r.value,
       }
     })
-  }
 }
 
 /** symbol()/name() for many tokens via Multicall3, 150 tokens per round-trip. */
-async function readMetadataOnChain(addresses: string[]): Promise<Map<string, { symbol: string | null; name: string | null }>> {
-  const out = new Map<string, { symbol: string | null; name: string | null }>()
+async function readMetadataOnChain(addresses: string[]): Promise<Map<string, { symbol: string | null; name: string | null; decimals: number | null }>> {
+  const out = new Map<string, { symbol: string | null; name: string | null; decimals: number | null }>()
   const todo = addresses.filter((a) => !CURATED_BY_ADDRESS.has(a.toLowerCase()))
   const symData = encodeFunctionData({ abi: erc20Abi, functionName: "symbol" })
   const nameData = encodeFunctionData({ abi: erc20Abi, functionName: "name" })
+  const decData = encodeFunctionData({ abi: erc20Abi, functionName: "decimals" })
   const chunks: string[][] = []
-  for (let i = 0; i < todo.length; i += 150) chunks.push(todo.slice(i, i + 150))
+  for (let i = 0; i < todo.length; i += 100) chunks.push(todo.slice(i, i + 100))
   const decodeStr = (hex: string | undefined, fn: "symbol" | "name"): string | null => {
     if (!hex || hex === "0x") return null
     try {
@@ -250,6 +302,7 @@ async function readMetadataOnChain(addresses: string[]): Promise<Map<string, { s
         const calls = chunk.flatMap((target) => [
           { target: target as `0x${string}`, allowFailure: true, callData: symData },
           { target: target as `0x${string}`, allowFailure: true, callData: nameData },
+          { target: target as `0x${string}`, allowFailure: true, callData: decData },
         ])
         const data = encodeFunctionData({ abi: multicall3Abi, functionName: "aggregate3", args: [calls] })
         const hex = await rpcCall("eth_call", [{ to: MULTICALL3, data }, "latest"])
@@ -257,9 +310,15 @@ async function readMetadataOnChain(addresses: string[]): Promise<Map<string, { s
         try {
           const res = decodeFunctionResult({ abi: multicall3Abi, functionName: "aggregate3", data: hex })
           chunk.forEach((a, k) => {
-            const sym = res[2 * k]?.success ? decodeStr(res[2 * k].returnData, "symbol") : null
-            const name = res[2 * k + 1]?.success ? decodeStr(res[2 * k + 1].returnData, "name") : null
-            out.set(a.toLowerCase(), { symbol: sym, name })
+            const sym = res[3 * k]?.success ? decodeStr(res[3 * k].returnData, "symbol") : null
+            const name = res[3 * k + 1]?.success ? decodeStr(res[3 * k + 1].returnData, "name") : null
+            const dh = res[3 * k + 2]
+            let decimals: number | null = null
+            if (dh?.success && dh.returnData.length >= 66) {
+              const d = Number(BigInt(dh.returnData.slice(0, 66)))
+              if (d >= 0 && d <= 36) decimals = d
+            }
+            out.set(a.toLowerCase(), { symbol: sym, name, decimals })
           })
         } catch {
           /* skip chunk */
@@ -347,8 +406,12 @@ export async function GET(req: NextRequest) {
   const fresh = req.nextUrl.searchParams.get("fresh") === "1"
 
   try {
-    let source: "cdp" | "blockscout" | "rpc" = "cdp"
+    let source: "cdp" | "alchemy" | "blockscout" | "rpc" = "cdp"
     let items = await fetchCdpTokens(address, fresh)
+    if (items === null) {
+      source = "alchemy"
+      items = await fetchAlchemyTokens(address)
+    }
     if (items === null) {
       source = "blockscout"
       items = await fetchBlockscoutTokens(address, fresh)
