@@ -13,7 +13,7 @@ export const wagmiConfig = createConfig({
   connectors: [
     // Coinbase Smart Wallet - primary for Base App users
     coinbaseWallet({
-      appName: "Bushido Toad Tracker",
+      appName: "Bushido Toadz",
       // Use smart wallet for gasless UX
       preference: "smartWalletOnly",
     }),

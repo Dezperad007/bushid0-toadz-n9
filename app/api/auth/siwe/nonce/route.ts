@@ -15,7 +15,7 @@ export async function GET(request: NextRequest) {
       nonce,
       message: {
         domain: authDomainFor(request),
-        statement: "Sign in to Bushido Toad Tracker and claim elemental tokens.",
+        statement: "Sign in to Bushido Toadz and claim elemental tokens.",
         uri: `https://${authDomainFor(request)}`,
         version: "1",
         chainId: 8453, // Base

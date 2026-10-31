@@ -33,7 +33,7 @@ export async function GET(request: NextRequest) {
         <style>body{background:#001F3F;color:#fff;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;text-align:center}a{color:#60a5fa;display:inline-block;margin:8px;padding:10px 20px;border:1px solid #60a5fa;border-radius:8px;text-decoration:none}</style>
       </head><body>
         <div>
-          <p>Opening Toad Tracker in Base App...</p>
+          <p>Opening Bushido Toadz in Base App...</p>
           <p style="margin-top:16px"><a href="${baseAppUrl}">Tap here if it didn't open</a></p>
           <p><a href="${appUrl}">Continue in browser instead</a></p>
         </div>
@@ -49,12 +49,12 @@ export async function GET(request: NextRequest) {
     return new NextResponse(
       `<!DOCTYPE html><html><head>
         <meta charset="utf-8">
-        <title>Opening Toad Tracker...</title>
+        <title>Opening Bushido Toadz...</title>
         <meta name="viewport" content="width=device-width,initial-scale=1">
         <style>body{background:#001F3F;color:#fff;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;text-align:center}a{color:#60a5fa;display:inline-block;margin:8px;padding:10px 20px;border:1px solid #60a5fa;border-radius:8px;text-decoration:none}</style>
       </head><body>
         <div>
-          <p>Opening Toad Tracker...</p>
+          <p>Opening Bushido Toadz...</p>
           <p style="margin-top:16px"><a href="cbwallet://dapp?url=${encodedUrl}">Open in Base App</a></p>
           <p><a href="https://warpcast.com/~/frames/launch?domain=bushidotoadz.world">Open in Farcaster</a></p>
           <p><a href="${appUrl}">Continue in browser</a></p>

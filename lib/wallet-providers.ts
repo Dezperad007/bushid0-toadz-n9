@@ -116,7 +116,7 @@ async function getCoinbaseSdkProvider(): Promise<Eip1193Provider> {
   if (coinbaseSdkProvider) return coinbaseSdkProvider
   const { createCoinbaseWalletSDK } = await import("@coinbase/wallet-sdk")
   const sdk = createCoinbaseWalletSDK({
-    appName: "Bushido Toad Tracker",
+    appName: "Bushido Toadz",
     appLogoUrl: `${window.location.origin}/icon.png`,
     appChainIds: [8453],
     // "all" lets the popup offer both Smart Wallet and the Coinbase Wallet extension/app.

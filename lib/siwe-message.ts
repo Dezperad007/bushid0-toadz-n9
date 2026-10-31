@@ -28,7 +28,7 @@ export function createSIWEMessage(
   return {
     domain: new URL(clientAuthOrigin()).hostname,
     address,
-    statement: "Sign in to Bushido Toad Tracker and claim elemental tokens.",
+    statement: "Sign in to Bushido Toadz and claim elemental tokens.",
     uri: clientAuthOrigin(),
     version: "1",
     chainId,

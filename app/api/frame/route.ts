@@ -16,7 +16,7 @@ export async function GET(request: NextRequest) {
       title: "⛩️ enter the pond",
       action: {
         type: "launch_frame",
-        name: "Toad Tracker",
+        name: "Bushido Toadz",
         url: baseUrl,
         splashImageUrl: sharedImageUrl, // Same mystical scroll image
         splashBackgroundColor: "#001F3F",
@@ -30,7 +30,7 @@ export async function GET(request: NextRequest) {
       <head>
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
-        <title>Toad Tracker</title>
+        <title>Bushido Toadz</title>
         
         <!-- FIXED: Proper Farcaster Mini App Embed with Mystical Scroll -->
         <meta name="fc:frame" content='${JSON.stringify(miniAppEmbed)}' />
@@ -49,7 +49,7 @@ export async function GET(request: NextRequest) {
         <meta name="twitter:image" content="${sharedImageUrl}" />
       </head>
       <body style="font-family: Arial, sans-serif; padding: 20px; background: #001F3F; color: white; text-align: center;">
-        <h1>🐸 Toad Tracker</h1>
+        <h1>🐸 Bushido Toadz</h1>
         <p>Ancient Toad Wisdom Awaits</p>
         <p>Track your TOBY & TABOSHI token holdings</p>
         <a href="${baseUrl}" style="color: #e0b23a; text-decoration: none;">
@@ -89,7 +89,7 @@ export async function POST(request: NextRequest) {
         title: "⛩️ enter the pond",
         action: {
           type: "launch_frame",
-          name: "Toad Tracker",
+          name: "Bushido Toadz",
           url: baseUrl,
           splashImageUrl: sharedImageUrl, // Same mystical scroll image
           splashBackgroundColor: "#001F3F",
@@ -105,13 +105,13 @@ export async function POST(request: NextRequest) {
           <head>
             <meta charset="utf-8">
             <meta name="viewport" content="width=device-width, initial-scale=1">
-            <title>Opening Toad Tracker...</title>
+            <title>Opening Bushido Toadz...</title>
             
             <!-- Frame response embed -->
             <meta name="fc:frame" content='${JSON.stringify(responseEmbed)}' />
           </head>
           <body style="font-family: Arial, sans-serif; padding: 20px; background: #001F3F; color: white; text-align: center;">
-            <h1>🚀 Opening Toad Tracker...</h1>
+            <h1>🚀 Opening Bushido Toadz...</h1>
             <p>Launching your mini app experience!</p>
             <p>Ancient toad wisdom awaits...</p>
           </body>
@@ -126,7 +126,7 @@ export async function POST(request: NextRequest) {
           title: "⛩️ enter the pond",
           action: {
             type: "launch_frame",
-            name: "Toad Tracker",
+            name: "Bushido Toadz",
             url: baseUrl,
             splashImageUrl: sharedImageUrl, // Same mystical scroll image
             splashBackgroundColor: "#001F3F",
@@ -140,13 +140,13 @@ export async function POST(request: NextRequest) {
           <head>
             <meta charset="utf-8">
             <meta name="viewport" content="width=device-width, initial-scale=1">
-            <title>Toad Tracker</title>
+            <title>Bushido Toadz</title>
             
             <!-- Default frame embed -->
             <meta name="fc:frame" content='${JSON.stringify(defaultEmbed)}' />
           </head>
           <body style="font-family: Arial, sans-serif; padding: 20px; background: #001F3F; color: white; text-align: center;">
-            <h1>🐸 Toad Tracker</h1>
+            <h1>🐸 Bushido Toadz</h1>
             <p>Ancient Toad Wisdom</p>
             <p>Track your TOBY & TABOSHI token holdings</p>
           </body>
@@ -173,7 +173,7 @@ export async function POST(request: NextRequest) {
         title: "🌀 try again",
         action: {
           type: "launch_frame",
-          name: "Toad Tracker",
+          name: "Bushido Toadz",
           url: baseUrl,
           splashImageUrl: sharedImageUrl, // Same mystical scroll image
           splashBackgroundColor: "#001F3F",
@@ -187,7 +187,7 @@ export async function POST(request: NextRequest) {
         <head>
           <meta charset="utf-8">
           <meta name="viewport" content="width=device-width, initial-scale=1">
-          <title>Toad Tracker - Error</title>
+          <title>Bushido Toadz - Error</title>
           
           <!-- Error frame embed -->
           <meta name="fc:frame" content='${JSON.stringify(errorEmbed)}' />

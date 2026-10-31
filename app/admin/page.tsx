@@ -93,7 +93,7 @@ export default function AdminPage() {
   return (
     <div className="min-h-screen bg-black text-white p-5">
       <div className="max-w-4xl mx-auto">
-        <h1 className="text-2xl font-bold mb-6">🔧 Toad Tracker Admin</h1>
+        <h1 className="text-2xl font-bold mb-6">🔧 Bushido Toadz Admin</h1>
 
         {/* Distribution Status */}
         <div className="bg-gray-900 border border-gray-700 rounded-lg p-4 mb-6">

@@ -19,7 +19,7 @@ export const metadata: Metadata = {
   title: "BushidØ Toadz - be bushido • study toad lore",
   description:
     "be bushido • study toad lore - Track TOBY, TABOSHI, and PATIENCE token holders with real-time market data. Earn points, claim rewards, and discover ancient toad lore!",
-  keywords: ["TOBY", "TABOSHI", "PATIENCE", "Base", "Farcaster", "Coinbase", "DeFi", "Toad", "Tracker", "Bushido"],
+  keywords: ["TOBY", "TABOSHI", "PATIENCE", "Base", "Farcaster", "Coinbase", "DeFi", "Toad", "Bushido Toadz", "Bushido"],
   authors: [{ name: "Toad Gang" }],
   creator: "Toad Gang",
   publisher: "Toad Gang",
@@ -174,8 +174,8 @@ export default function RootLayout({
           name="talentapp:project_verification"
           content="d9f6198f279af55a422de4ecb5972a586b0b292272fc778730786fe7966d2b45c662bdee8123e7c7f18c6eabb9955ef6f0c5877568655ca53c26243e1ea1eb82"
         />
-        <meta name="application-name" content="Toad Tracker" />
-        <meta name="apple-mobile-web-app-title" content="Toad Tracker" />
+        <meta name="application-name" content="Bushido Toadz" />
+        <meta name="apple-mobile-web-app-title" content="Bushido Toadz" />
         <meta name="theme-color" content="#001F3F" />
         <meta name="mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-capable" content="yes" />

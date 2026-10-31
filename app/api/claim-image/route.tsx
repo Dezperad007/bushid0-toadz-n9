@@ -124,7 +124,7 @@ export async function GET(request: NextRequest) {
       </div>
 
       <div style={{ display: "flex", fontSize: 24, color: "#7f8ea3", marginTop: 30 }}>
-        Claimed on Bushido Toad Tracker
+        Claimed on Bushido Toadz
       </div>
     </div>,
     { width: 1200, height: 800 },
