@@ -2850,7 +2850,7 @@ ${shareUrl}`
                       onClick={promptAddApp}
                       className="w-full bg-blue-700 hover:bg-blue-600 text-amber-300 border border-amber-400/60 mb-2 text-xs"
                     >
-                      Add toad tracker & enable daily reminders
+                      Add Bushido Toadz & enable daily reminders
                     </Button>
                   )}
 
