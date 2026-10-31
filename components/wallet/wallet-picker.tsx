@@ -1,9 +1,9 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import type { WalletOption } from "@/lib/wallet-providers"
-import { hostControlsWallet, isInsideBaseApp, isMobileBrowser } from "@/lib/wallet-providers"
+import { coinbaseIsHost, hostControlsWallet, isMobileBrowser, preloadCoinbaseSdk } from "@/lib/wallet-providers"
 import { AccountChoiceRequired } from "@/hooks/use-wallet"
 
 type Props = {
@@ -57,6 +57,10 @@ export function WalletPicker({ open, onOpenChange, options, current, onSelect, o
   const [error, setError] = useState<string | null>(null)
   const [accountStep, setAccountStep] = useState<AccountStep | null>(null)
 
+  useEffect(() => {
+    if (open) preloadCoinbaseSdk()
+  }, [open])
+
   const keyOf = (o: WalletOption) => `${o.method}:${o.rdns ?? ""}`
   const isCurrent = (o: WalletOption) => !!current && current.method === o.method && (current.rdns ?? "") === (o.rdns ?? "")
   const currentOption = current ? options.find(isCurrent) ?? null : null
@@ -82,7 +86,10 @@ export function WalletPicker({ open, onOpenChange, options, current, onSelect, o
       handleOpenChange(false)
     } catch (err) {
       if (err instanceof AccountChoiceRequired) setAccountStep({ option: o, accounts: err.accounts, walletName: err.walletName })
-      else if ((err as any)?.code === 4001) setError("Request cancelled in the wallet.")
+      else if ((err as any)?.code === 4001 || /reject|denied|cancel/i.test((err as any)?.message ?? ""))
+        setError("Request cancelled in the wallet.")
+      else if (/popup|blocked|window/i.test((err as any)?.message ?? ""))
+        setError("Your browser blocked the wallet popup. Allow popups for this site, then tap the wallet again.")
       else setError(err instanceof Error ? err.message : "Could not connect. Please try again.")
     } finally {
       setBusy(null)
@@ -102,7 +109,7 @@ export function WalletPicker({ open, onOpenChange, options, current, onSelect, o
   const hostNote =
     current?.method === "farcaster"
       ? "Your Farcaster client provides this wallet. To use a different one, change it in your Farcaster client's wallet settings and reopen the app."
-      : hostOwned && isInsideBaseApp()
+      : hostOwned && coinbaseIsHost()
         ? "Base App provides this wallet. Switch accounts in Base App and the app follows automatically."
         : null
 

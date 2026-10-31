@@ -8,6 +8,7 @@ import {
   getActiveProvider,
   listWalletOptions,
   markUserDisconnected,
+  isCoinbaseSdkProvider,
   rdnsForProvider,
   readActiveWallet,
   requestAccountsWithPicker,
@@ -17,7 +18,8 @@ import {
   wasUserDisconnected,
   writeActiveWallet,
 } from "@/lib/wallet-providers"
-import { clearWalletSession, hasWalletSession } from "@/lib/siwe-message"
+import { clearWalletSession } from "@/lib/siwe-message"
+import { walletFetch } from "@/lib/auth-fetch"
 
 type SDK = any
 
@@ -202,8 +204,12 @@ export function useWallet(sdk: SDK | null, isFarcasterEnv = false) {
       const active = readActiveWallet()
       const candidates: Array<{ method: WalletMethod; rdns?: string }> = []
       if (active) candidates.push(active)
+      // Before the Coinbase SDK/extension split, "coinbase" meant the desktop extension.
+      if (active?.method === "coinbase") candidates.push({ method: "injected", rdns: "com.coinbase.wallet" })
       if (isFarcasterEnv) candidates.push({ method: "farcaster" })
-      candidates.push({ method: "injected" })
+      // Only guess "any extension" when we have no record of which wallet was used, so a
+      // returning user never silently lands on a different extension's account.
+      if (!active) candidates.push({ method: "injected" })
 
       for (const c of candidates) {
         // Never open the Coinbase SDK popup on page load.
@@ -261,10 +267,21 @@ export function useWallet(sdk: SDK | null, isFarcasterEnv = false) {
     const prev = prevAddressRef.current
     const next = state.isConnected ? state.address?.toLowerCase() ?? null : null
     prevAddressRef.current = next
-    if (!prev || prev === next) return
+    if (prev === next) return
+    if (!next) {
+      if (prev) void clearWalletSession() // disconnected
+      return
+    }
+    // Covers switches AND a page load where the wallet changed while the app was closed:
+    // only a session that belongs to a different address is dropped (never a re-sign loop).
     void (async () => {
-      if (next && (await hasWalletSession(next))) return // already signed in as the new wallet
-      await clearWalletSession()
+      try {
+        const res = await walletFetch("/api/auth/siwe/session")
+        const s = await res.json()
+        if (s?.authenticated && String(s.wallet).toLowerCase() !== next) await clearWalletSession()
+      } catch {
+        /* offline: the server still binds every action to the session's own address */
+      }
     })()
   }, [state.address, state.isConnected, state.isHydrated])
 
@@ -356,7 +373,8 @@ export function useWallet(sdk: SDK | null, isFarcasterEnv = false) {
       if (!provider) throw new Error("That wallet isn't available here.")
       // "Pick a different account": drop the wallet's grant first so it shows its own
       // account chooser instead of silently handing back the same account.
-      if (fresh) await revokeProvider(provider)
+      // (The SDK path already drops its session inside requestAccountsWithPicker.)
+      if (fresh && !isCoinbaseSdkProvider(provider)) await revokeProvider(provider)
 
       const option = listWalletOptions(sdk, isFarcasterEnv).find(
         (o) => o.method === method && (!rdns || o.rdns === rdns),

@@ -108,6 +108,16 @@ export function isInsideBaseApp(): boolean {
   return !!(eth?.isCoinbaseBrowser || /CoinbaseWallet|Base App/i.test(ua))
 }
 
+/**
+ * The Coinbase/Base wallet is the page's host: inside Base App / Coinbase Wallet's in-app
+ * browser. On mobile there are no extensions, so an injected `isCoinbaseWallet` provider is
+ * always the in-app browser even if its user agent doesn't say so.
+ */
+export function coinbaseIsHost(): boolean {
+  if (typeof window === "undefined") return false
+  return isInsideBaseApp() || (isMobileBrowser() && !!(window as any).ethereum?.isCoinbaseWallet)
+}
+
 export function isMobileBrowser(): boolean {
   if (typeof navigator === "undefined") return false
   return /android|iphone|ipad|ipod/i.test(navigator.userAgent)
@@ -133,6 +143,20 @@ async function getCoinbaseSdkProvider(): Promise<Eip1193Provider> {
   return coinbaseSdkProvider
 }
 
+/** True for the Coinbase SDK popup provider (its own session; no permission RPCs). */
+export function isCoinbaseSdkProvider(p: Eip1193Provider | null): boolean {
+  return !!p && p === coinbaseSdkProvider
+}
+
+/**
+ * Load the Coinbase SDK ahead of the click (picker opened), so the popup opens within the
+ * user gesture. A dynamic import inside the click handler makes Safari block the popup.
+ */
+export function preloadCoinbaseSdk() {
+  if (typeof window === "undefined" || coinbaseIsHost()) return
+  void getCoinbaseSdkProvider().catch(() => {})
+}
+
 /**
  * Coinbase Wallet: the Base App / Coinbase Wallet in-app browser provider when we're inside
  * it, the Coinbase SDK popup (Smart Wallet or Coinbase Wallet app) everywhere else.
@@ -145,7 +169,7 @@ async function getCoinbaseSdkProvider(): Promise<Eip1193Provider> {
 async function getCoinbaseProvider(): Promise<Eip1193Provider | null> {
   if (typeof window === "undefined") return null
   const eth = (window as any).ethereum as Eip1193Provider | undefined
-  if (isInsideBaseApp() && eth) return eth
+  if (coinbaseIsHost() && eth) return eth
   return getCoinbaseSdkProvider()
 }
 
@@ -241,6 +265,7 @@ export function listWalletOptions(sdk: MiniAppSdk, isFarcasterEnv: boolean): Wal
   }
 
   const insideBaseApp = isInsideBaseApp()
+  const cbHost = coinbaseIsHost()
   opts.push({
     method: "coinbase",
     name: insideBaseApp ? "Base App wallet" : "Coinbase Smart Wallet",
@@ -249,7 +274,7 @@ export function listWalletOptions(sdk: MiniAppSdk, isFarcasterEnv: boolean): Wal
 
   for (const inj of listInjectedWallets()) {
     // Inside the Coinbase/Base in-app browser the injected provider IS the coinbase option.
-    if (insideBaseApp && inj.rdns === "com.coinbase.wallet") continue
+    if (cbHost && inj.rdns === "com.coinbase.wallet") continue
     opts.push(inj.rdns === "com.coinbase.wallet" ? { ...inj, name: "Coinbase Wallet extension" } : inj)
   }
 
@@ -309,7 +334,7 @@ export function switchLimitation(method: WalletMethod, walletName: string | null
   if (method === "farcaster") {
     return "Your Farcaster client provides this wallet, so it only exposes one account. Change wallets in your Farcaster client's settings, then reopen the app."
   }
-  if (isInsideBaseApp()) {
+  if (coinbaseIsHost()) {
     return "Base App provides this wallet. Switch accounts in Base App and the app will follow."
   }
   const name = walletName ?? "Your wallet"
@@ -318,7 +343,7 @@ export function switchLimitation(method: WalletMethod, walletName: string | null
 
 /** Can the app offer a different account / wallet from here, or does the host own the wallet? */
 export function hostControlsWallet(method: WalletMethod | null | undefined): boolean {
-  return method === "farcaster" || (method === "coinbase" && isInsideBaseApp())
+  return method === "farcaster" || (method === "coinbase" && coinbaseIsHost())
 }
 
 /** Best-effort: tell the wallet we're done so it won't auto-approve `eth_accounts` next time. */
@@ -327,6 +352,8 @@ export async function revokeProvider(provider: Eip1193Provider | null) {
   if (typeof provider.disconnect === "function") {
     await provider.disconnect().catch(() => {})
   }
+  // The SDK has no permission RPCs; calling one after disconnect can open its popup.
+  if (provider === coinbaseSdkProvider) return
   try {
     await provider.request({ method: "wallet_revokePermissions", params: [{ eth_accounts: {} }] })
   } catch {
