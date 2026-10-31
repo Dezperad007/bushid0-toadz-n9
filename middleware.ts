@@ -42,9 +42,20 @@ function corsHeaders(origin: string): Record<string, string> {
   }
 }
 
+/** Legacy hosts that 308 to the canonical domain (pages only; API, manifest and assets keep serving). */
+const LEGACY_HOSTS = new Set(["toadtracker.vercel.app", "bushid0toadtracker.vercel.app"])
+const STATIC_FILE = /\.[a-z0-9]{2,5}$/i
+
 export async function middleware(request: NextRequest) {
-  const { pathname } = request.nextUrl
-  if (!pathname.startsWith("/api/")) return NextResponse.next()
+  const { pathname, search } = request.nextUrl
+  if (!pathname.startsWith("/api/")) {
+    const host = (request.headers.get("x-forwarded-host") || request.headers.get("host") || "")
+      .split(",")[0].trim().toLowerCase().replace(/:\d+$/, "")
+    if (LEGACY_HOSTS.has(host) && !pathname.startsWith("/.well-known/") && !STATIC_FILE.test(pathname)) {
+      return NextResponse.redirect(`${PROD_ORIGIN}${pathname}${search}`, 308)
+    }
+    return NextResponse.next()
+  }
 
   const origin = request.headers.get("origin")
   const selfOrigin = request.nextUrl.origin
@@ -88,4 +99,4 @@ export async function middleware(request: NextRequest) {
   return res
 }
 
-export const config = { matcher: ["/api/:path*"] }
+export const config = { matcher: ["/api/:path*", "/((?!_next/|\\.well-known/|favicon\\.ico).*)"] }
