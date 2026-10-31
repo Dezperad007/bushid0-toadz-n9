@@ -268,7 +268,7 @@ export default function GamePage() {
   }, [isReady, fetchGameStats])
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-blue-900 via-purple-900 to-indigo-900 text-white p-4">
+    <div className="min-h-screen bg-gradient-to-br from-[#001126] via-[#06224a] to-[#000d1a] text-white p-4">
       <div className="max-w-4xl mx-auto space-y-6">
         {/* Construction Banner */}
         <div className="bg-yellow-500/20 border border-yellow-500/50 rounded-lg p-4 text-center">
@@ -339,7 +339,7 @@ export default function GamePage() {
 
           <Card className="bg-white/10 backdrop-blur-lg border-white/20">
             <CardContent className="p-2 text-center">
-              <Star className="w-5 h-5 mx-auto mb-1 text-purple-400" />
+              <Star className="w-5 h-5 mx-auto mb-1 text-[#e0b23a]" />
               <p className="text-lg font-bold">{Math.round(gameStats.averageScore).toLocaleString()}</p>
               <p className="text-[10px] text-gray-300">Avg Score</p>
             </CardContent>

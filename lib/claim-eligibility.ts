@@ -39,7 +39,7 @@ export const CLAIM_TOKENS = {
   },
   BUSHID0TOADZ7: {
     symbol: "BUSHID0TOADZ7",
-    name: "bushid0toadz7",
+    name: "BUSHID0TOADZ7",
     emoji: "🌀",
     contractAddress: "0x28736234cb2d7b305ce07157f6bc07daca08f3b7",
     weight: 25,
@@ -56,10 +56,8 @@ const FALLBACK_PRICES: Record<string, number> = {
   BUSHID0TOADZ7: 0.000015,
 }
 
-/** USD value paid out per 500 points, by token. */
-export function targetUsdForPoints(symbol: string, points: number): number {
-  return symbol === "BUSHID0TOADZ7" ? (points / 500) * 0.17 : (points / 500) * 0.03
-}
+import { targetUsdForPoints } from "./claim-payout"
+export { targetUsdForPoints }
 
 export async function getCurrentTokenPrice(symbol: string): Promise<number> {
   const token = (CLAIM_TOKENS as Record<string, ClaimToken>)[symbol]

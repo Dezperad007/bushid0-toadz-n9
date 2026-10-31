@@ -1,5 +1,6 @@
 "use client"
 
+import { targetUsdForPoints } from "@/lib/claim-payout"
 import { useState, useEffect, useCallback } from "react"
 import { Button } from "@/components/ui/button"
 import { TobyWorldWordmark } from "@/components/tobyworld-wordmark"
@@ -1203,7 +1204,7 @@ ${shareUrl}`
     wallet.isConnected,
   ])
 
-  // Share elemental claim for +75 points (once per day)
+  // Share elemental claim; +75 points once per UTC day (server-enforced via award_share_points)
   const shareClaimForPoints = useCallback(async () => {
     if (!claimedLoot || sharingClaim) return
     setSharingClaim(true)
@@ -1219,7 +1220,7 @@ ${shareUrl}`
       const usd = Number(claimedLoot.estimatedValueUSD) || 0
       const shareUrl = `${baseUrl}/share/claim?symbol=${encodeURIComponent(visual.symbol)}&amount=${amount}&usd=${usd}`
 
-      const shareText = `ᛟ the elemental runes have spoken.\n\n${visual.symbol === "TOBY" ? "🟦" : visual.symbol === "PATIENCE" ? "🔺" : "🍃"} ${formatTokenAmount(amount)} ${visual.displayName} (${formatUsd(usd)}) gathered from the sacred pond 🐸\n\neasy to claim. difficult to own. ⛩️ roll yours, toadgang.`
+      const shareText = `ᛟ the elemental runes have spoken.\n\n${visual.symbol === "TOBY" ? "🟦" : visual.symbol === "PATIENCE" ? "🔺" : visual.symbol === "BUSHID0TOADZ7" ? "🌀" : "🍃"} ${formatTokenAmount(amount)} ${visual.displayName} (${formatUsd(usd)}) gathered from the sacred pond 🐸\n\neasy to claim. difficult to own. ⛩️ cast yours, toadgang.`
 
       // Share chain: in-app cast composer (Warpcast + Base App) -> native share
       // sheet -> clipboard -> open a web composer. Coinbase Wallet / Base webviews
@@ -1291,6 +1292,31 @@ ${shareUrl}`
       setSharingClaim(false)
     }
   }, [claimedLoot, sharingClaim, sdk, user, fetchUserPoints])
+
+  // Dev-only: ?previewClaim=confirm|success renders the claim modals with sample data for design review.
+  // Stripped from production builds (NODE_ENV is inlined).
+  useEffect(() => {
+    if (process.env.NODE_ENV !== "development") return
+    const mode = new URLSearchParams(window.location.search).get("previewClaim")
+    if (!mode) return
+    setUserPoints((p: any) => ({ ...(p || {}), availablePoints: 525 }))
+    if (mode === "confirm") {
+      setTokenValue({ tokens: 0, pointsRequired: 500, estimatedValueUSD: 0.0525, tokenPrice: 0 })
+      setShowConfirmClaim(true)
+    } else {
+      setClaimedLoot({
+        tokens: 0.00708,
+        tokenInfo: { symbol: "TABOSHI", name: "TABOSHI", emoji: "🍃" },
+        recipientAddress: "0xe5A175fE4127e4B2772046c9928813110701e1Ad",
+        transactionHash: "0x9f2c4be1a0d3c7e8b5a6f1e2d3c4b5a69788a1b2c3d4e5f60718293a4b5c6d7e",
+        baseScanUrl: "https://basescan.org/tx/0x9f2c4be1a0d3c7e8b5a6f1e2d3c4b5a69788a1b2c3d4e5f60718293a4b5c6d7e",
+        live: true,
+        pointsUsed: 525,
+        estimatedValueUSD: 0.0315,
+      })
+      setShowLootModal(true)
+    }
+  }, [])
 
   // Update weekly countdown timer every second
   useEffect(() => {
@@ -1833,7 +1859,7 @@ ${shareUrl}`
             name: result.claimParams.tokenName,
             emoji: result.claimParams.tokenEmoji,
           },
-          recipientAddress: wallet.isConnected ? wallet.address : user?.verifications?.[0] || wallet.address,
+          recipientAddress: result.claimParams.recipientAddress || (wallet.isConnected ? wallet.address : user?.verifications?.[0] || wallet.address),
           transactionHash: txHash,
           baseScanUrl: txHash ? `https://basescan.org/tx/${txHash}` : undefined,
           live: true,
@@ -2242,7 +2268,7 @@ ${shareUrl}`
                       <span className="text-[10px] px-1.5 py-0.5 bg-green-900/50 text-green-300 rounded-full flex-shrink-0">Custom</span>
                     )}
                     {!savedProfile?.hasCustomProfile && user?.fid && (
-                      <span className="text-[10px] px-1.5 py-0.5 bg-purple-900/50 text-purple-300 rounded-full flex-shrink-0">FC</span>
+                      <span className="text-[10px] px-1.5 py-0.5 bg-[#06224a] text-[#e0b23a] rounded-full flex-shrink-0">FC</span>
                     )}
                     {!savedProfile?.hasCustomProfile && !user?.fid && wallet.baseAppProfile?.baseName && (
                       <span className="text-[10px] px-1.5 py-0.5 bg-blue-900/50 text-blue-300 rounded-full flex-shrink-0">Base</span>
@@ -2635,41 +2661,54 @@ ${shareUrl}`
               )}
 
             {/* Enhanced Confirmation Modal - Multi-token with weighted value, NO COUNTDOWN */}
-            {showConfirmClaim && tokenValue && (
-              <div className="fixed inset-0 bg-black bg-opacity-75 flex items-center justify-center z-50 p-4">
-                <div className="bg-[#001F3F] border-2 border-purple-500 rounded-lg p-6 max-w-sm w-full text-center">
-                  <h3 className="text-lg font-serif font-bold mb-4 tracking-wide">Claim Random Elemental Token</h3>
-                  <div className="space-y-2 text-sm mb-4">
-                    <p>
-                      Claim <strong>~${tokenValue.estimatedValueUSD.toFixed(6)} worth</strong> of Random Element
-                    </p>
-                    <p>
-                      Using <strong>{userPoints?.availablePoints} points</strong>
-                    </p>
-                    <div className="text-xs text-purple-400 space-y-1">
-                      <p>Possible tokens (25% each):</p>
-                      <div className="flex flex-wrap justify-center gap-2">
-                        <span>🔵 TOBY</span>
-                        <span>🍃 TABOSHI</span>
-                        <span>🔺 PATIENCE</span>
-                        <span>🌀 BUSHID0TOADZ7</span>
-                      </div>
-                    </div>
-                  </div>
-                  <p className="text-xs text-gray-400 mb-4">
-                    Random elemental token will be sent to your wallet automatically.
+            {showConfirmClaim && tokenValue && (() => {
+              const pts = Number(userPoints?.availablePoints) || 0
+              const stdUsd = targetUsdForPoints("TOBY", pts)
+              const bushUsd = targetUsdForPoints("BUSHID0TOADZ7", pts)
+              return (
+              <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+                <div className="divine-panel w-full max-w-sm rounded-xl p-6 text-center">
+                  <p className="text-[10px] uppercase tracking-[0.35em] text-[#e0b23a]/70">ᛟ elemental claim</p>
+                  <h3 className="mt-1 font-serif text-xl font-bold tracking-wide text-[#e0b23a]">Cast the Elemental Runes</h3>
+                  <div className="mx-auto my-4 h-px w-24 bg-gradient-to-r from-transparent via-[#e0b23a]/70 to-transparent" />
+                  <p className="text-sm text-blue-50">
+                    Spend <strong className="text-[#ffe9a8]">{pts.toLocaleString("en-US")} points</strong> to draw one elemental token.
                   </p>
-                  <div className="flex gap-3">
-                    <Button onClick={() => setShowConfirmClaim(false)} className="flex-1 bg-gray-600 hover:bg-gray-700">
+                  <div className="mt-4 grid grid-cols-2 gap-2 text-xs">
+                    {[
+                      ["TOBY", "🟦", stdUsd],
+                      ["TABOSHI", "🍃", stdUsd],
+                      ["PATIENCE", "🔺", stdUsd],
+                      ["BUSHID0TOADZ7", "🌀", bushUsd],
+                    ].map(([sym, em, usd]) => (
+                      <div key={sym as string} className="rounded-md border border-[#e0b23a]/25 bg-[#000d1a]/70 px-2 py-2">
+                        <div className="font-medium tracking-wide text-blue-50">
+                          <span className="mr-1">{em as string}</span>
+                          {sym as string}
+                        </div>
+                        <div className="mt-0.5 font-mono text-[11px] text-[#e0b23a]">≈ {formatUsd(usd as number)}</div>
+                      </div>
+                    ))}
+                  </div>
+                  <p className="mt-3 text-[11px] leading-relaxed text-blue-200/70">
+                    Each token has an equal 1-in-4 chance (only tokens in stock can be drawn). The amount is sized at the live
+                    DexScreener price when the runes are cast, and sent straight to your wallet.
+                  </p>
+                  <div className="mt-5 flex gap-3">
+                    <Button
+                      onClick={() => setShowConfirmClaim(false)}
+                      className="flex-1 border border-[#e0b23a]/30 bg-transparent text-blue-100 hover:bg-white/5"
+                    >
                       Cancel
                     </Button>
-                    <Button onClick={confirmClaimLoot} className="flex-1 bg-purple-600 hover:bg-purple-700">
+                    <Button onClick={confirmClaimLoot} className="divine-cta flex-1 font-serif tracking-wide">
                       ᛟ Cast the Runes
                     </Button>
                   </div>
                 </div>
               </div>
-            )}
+              )
+            })()}
 
       <WalletPicker
         open={showWalletPicker}
@@ -2689,7 +2728,7 @@ ${shareUrl}`
         {/* Profile source indicator */}
         <div className="mb-4 text-xs">
           {user?.fid ? (
-            <span className="inline-flex items-center gap-1 px-2 py-1 bg-purple-900/50 border border-purple-500/30 rounded-full text-purple-300">
+            <span className="inline-flex items-center gap-1 px-2 py-1 bg-[#06224a] border border-[#e0b23a]/30 rounded-full text-[#e0b23a]">
               <svg className="w-3 h-3" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>
               Farcaster: @{user.username || user.displayName}
             </span>
@@ -2791,72 +2830,88 @@ ${shareUrl}`
 
   {/* Enhanced Claim Success Modal - Multi-token with Live indicator, NO COUNTDOWN */}
   {showLootModal && claimedLoot && (
-              <div className="fixed inset-0 bg-black bg-opacity-75 flex items-center justify-center z-50 p-4">
-                <div
-                  className="bg-[#001F3F] border-2 rounded-lg p-6 max-w-sm w-full text-center"
-                  style={{ borderColor: getTokenVisual(claimedLoot.tokenInfo.symbol).accent }}
-                >
-                  <h3 className="text-lg font-bold mb-2 text-green-400">Elemental Claim Successful!</h3>
+              <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+                <div className="divine-panel w-full max-w-sm rounded-xl p-6 text-center">
+                  <p className="text-[10px] uppercase tracking-[0.35em] text-[#e0b23a]/70">ᛟ claim complete</p>
+                  <h3 className="mt-1 font-serif text-xl font-bold tracking-wide text-[#e0b23a]">The Runes Have Spoken</h3>
 
-                  {/* Per-token animated reveal (artwork, motion, amount + USD) */}
                   <TokenClaimReveal
                     symbol={claimedLoot.tokenInfo.symbol}
                     amount={claimedLoot.tokens}
                     usdValue={claimedLoot.estimatedValueUSD}
                   />
 
-                  <div className="space-y-2 text-sm mb-4 mt-4">
+                  <dl className="mt-4 space-y-1.5 rounded-md border border-[#e0b23a]/20 bg-[#000d1a]/60 px-3 py-2.5 text-left text-xs">
                     {claimedLoot.recipientAddress && (
-                      <p>
-                        Sent to: <span className="font-mono text-xs">{claimedLoot.recipientAddress.slice(0, 10)}...</span>
-                      </p>
-                    )}
-                    <p className={`text-xs ${claimedLoot.live ? "text-green-400" : "text-yellow-400"}`}>
-                      {claimedLoot.live ? "✅ Live Transaction" : "⚠️ Simulation Mode"}
-                    </p>
-                    {claimedLoot.baseScanUrl && (
-                      <div className="mt-4">
-                        <Button
-                          onClick={() => handleExternalLink(claimedLoot.baseScanUrl)}
-                          className="w-full bg-blue-600 hover:bg-blue-700 text-white text-xs py-2"
-                        >
-                          🔗 View on BaseScan
-                        </Button>
+                      <div className="flex justify-between gap-3">
+                        <dt className="text-blue-200/70">Sent to</dt>
+                        <dd className="font-mono text-blue-50" title={claimedLoot.recipientAddress}>
+                          {claimedLoot.recipientAddress.slice(0, 6)}…{claimedLoot.recipientAddress.slice(-4)}
+                        </dd>
                       </div>
                     )}
+                    {claimedLoot.pointsUsed ? (
+                      <div className="flex justify-between gap-3">
+                        <dt className="text-blue-200/70">Points spent</dt>
+                        <dd className="text-blue-50">{Number(claimedLoot.pointsUsed).toLocaleString("en-US")}</dd>
+                      </div>
+                    ) : null}
+                    {claimedLoot.transactionHash && (
+                      <div className="flex justify-between gap-3">
+                        <dt className="text-blue-200/70">Transaction</dt>
+                        <dd className="font-mono text-blue-50">
+                          {claimedLoot.transactionHash.slice(0, 6)}…{claimedLoot.transactionHash.slice(-4)}
+                        </dd>
+                      </div>
+                    )}
+                    {!claimedLoot.live && <p className="pt-1 text-[11px] text-amber-300">Simulation only — no tokens were sent.</p>}
+                  </dl>
+
+                  <div className="mt-4 space-y-2">
+                    {claimedLoot.baseScanUrl && (
+                      <Button
+                        onClick={() => handleExternalLink(claimedLoot.baseScanUrl)}
+                        className="w-full border border-[#e0b23a]/40 bg-[#06224a] text-xs text-blue-50 hover:bg-[#0a2d5e]"
+                      >
+                        View transaction on BaseScan
+                      </Button>
+                    )}
+
+                    {user?.fid ? (
+                      !hasSharedClaim ? (
+                        <Button onClick={shareClaimForPoints} disabled={sharingClaim} className="divine-cta w-full font-serif tracking-wide">
+                          {sharingClaim ? "Sharing..." : "Share your claim · +75 points"}
+                        </Button>
+                      ) : (
+                        <p className="py-1 text-xs text-[#e0b23a]">+75 points earned for sharing — once per day.</p>
+                      )
+                    ) : (
+                      <Button onClick={shareClaimForPoints} disabled={sharingClaim} className="divine-cta w-full font-serif tracking-wide">
+                        {sharingClaim ? "Sharing..." : "Share your claim"}
+                      </Button>
+                    )}
+
+                    {isFarcasterEnvironment && !hasAddedApp && (
+                      <Button
+                        onClick={promptAddApp}
+                        className="w-full border border-[#e0b23a]/50 bg-transparent text-xs text-[#ffe9a8] hover:bg-[#e0b23a]/10"
+                      >
+                        Add Bushido Toadz & enable daily reminders
+                      </Button>
+                    )}
+
+                    <Button
+                      onClick={() => {
+                        setShowLootModal(false)
+                        setClaimedLoot(null)
+                        setHasSharedClaim(false)
+                        setSharingClaim(false)
+                      }}
+                      className="w-full bg-transparent text-blue-200 hover:bg-white/5"
+                    >
+                      Close
+                    </Button>
                   </div>
-                  {claimedLoot.transactionHash && (
-                    <p className="text-xs text-gray-400 mb-3">
-                      Transaction: {claimedLoot.transactionHash.slice(0, 10)}...
-                    </p>
-                  )}
-
-                  {/* Share for +75 points */}
-                  {!hasSharedClaim ? (
-                    <Button
-                      onClick={shareClaimForPoints}
-                      disabled={sharingClaim}
-                      className="w-full bg-purple-600 hover:bg-purple-700 text-white mb-2"
-                    >
-                      {sharingClaim ? "Sharing..." : "Share Claim for +75 Points"}
-                    </Button>
-                  ) : (
-                    <p className="text-xs text-purple-400 mb-2">+75 points earned for sharing!</p>
-                  )}
-
-                  {/* Add App + Notifications prompt */}
-                  {isFarcasterEnvironment && !hasAddedApp && (
-                    <Button
-                      onClick={promptAddApp}
-                      className="w-full bg-blue-700 hover:bg-blue-600 text-amber-300 border border-amber-400/60 mb-2 text-xs"
-                    >
-                      Add Bushido Toadz & enable daily reminders
-                    </Button>
-                  )}
-
-                  <Button onClick={() => setShowLootModal(false)} className="w-full bg-green-600 hover:bg-green-700">
-                    Close
-                  </Button>
                 </div>
               </div>
             )}

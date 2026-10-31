@@ -8,6 +8,7 @@ import { ethers } from "ethers"
 import { isWalletBlocked } from "@/lib/wallet-blocklist"
 import { walletToFid } from "@/lib/wallet-fid"
 import { track } from "@/lib/activity-tracker"
+import { targetUsdForPoints } from "@/lib/claim-payout"
 import {
   checkClaimEligibility,
   getCurrentTokenPrice,
@@ -838,12 +839,7 @@ async function handleClaim(request: NextRequest) {
 
     const currentTokenPrice = stock.find((s) => s.symbol === selectedToken.symbol)?.priceUsd ?? (await getCurrentTokenPrice(selectedToken.symbol))
 
-    let targetDollarValue: number
-    if (selectedToken.symbol === "BUSHID0TOADZ7") {
-      targetDollarValue = (pointsToUse / 500) * 0.17
-    } else {
-      targetDollarValue = (pointsToUse / 500) * 0.03
-    }
+    const targetDollarValue = targetUsdForPoints(selectedToken.symbol, pointsToUse)
 
     const tokensToDistributeRaw = targetDollarValue / currentTokenPrice
     // CRITICAL: Truncate to 8 decimal places to prevent NUMERIC_FAULT errors in ethers.js
@@ -1150,6 +1146,7 @@ async function handleClaim(request: NextRequest) {
             tokenEmoji: selectedToken.emoji,
             estimatedValueUSD: targetDollarValue,
             currentMarketPrice: currentTokenPrice,
+            recipientAddress,
             userFid,
           },
         })
@@ -1253,7 +1250,7 @@ export async function GET(request: NextRequest) {
       },
       {
         symbol: "BUSHID0TOADZ7",
-        name: "bushid0toadz7",
+        name: "BUSHID0TOADZ7",
         emoji: "🌀",
         weight: 25,
         currentPrice: bushidoPrice,

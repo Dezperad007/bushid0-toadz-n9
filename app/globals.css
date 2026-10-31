@@ -490,3 +490,18 @@ button[style*="position: absolute"][style*="bottom"] {
     radial-gradient(ellipse 60% 30% at 50% 100%, rgba(22, 82, 240, 0.12), transparent 70%);
   background-size: 420px 520px, 420px 520px, 420px 520px, 420px 520px, 420px 520px, 420px 520px, 420px 520px, 420px 520px, 100% 100%;
 }
+
+/* Divine blue/gold modal shell (Shinsei Fukashin look) */
+.divine-panel {
+  background: radial-gradient(120% 80% at 50% 0%, #06224a 0%, #001126 55%, #000d1a 100%);
+  border: 1px solid rgba(224, 178, 58, 0.55);
+  box-shadow: 0 0 0 1px rgba(224, 178, 58, 0.12) inset, 0 0 32px rgba(224, 178, 58, 0.18), 0 20px 50px rgba(0, 0, 0, 0.6);
+}
+.divine-cta {
+  background: linear-gradient(180deg, #f0c75a 0%, #e0b23a 55%, #b8891f 100%);
+  color: #000d1a;
+  border: 1px solid rgba(255, 233, 168, 0.6);
+  box-shadow: 0 0 14px rgba(224, 178, 58, 0.35);
+}
+.divine-cta:hover { filter: brightness(1.07); }
+.divine-cta:disabled { opacity: 0.6; }

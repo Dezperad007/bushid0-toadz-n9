@@ -117,7 +117,7 @@ export function TokenClaimReveal({ symbol, amount, usdValue, size = "lg" }: Prop
 
       {/* Token name + tagline */}
       <div className="reveal-rise mt-1 text-center" style={{ animationDelay: "0.5s" }}>
-        <p className="text-base font-bold tracking-wide" style={{ color: visual.accent }}>
+        <p className="font-serif text-base font-bold tracking-wide" style={{ color: "#e0b23a" }}>
           {visual.displayName}
         </p>
         <p className="text-[11px] italic text-gray-400">{visual.tagline}</p>
@@ -128,7 +128,7 @@ export function TokenClaimReveal({ symbol, amount, usdValue, size = "lg" }: Prop
         <p className="font-mono text-xl font-bold text-white">
           {formatTokenAmount(amount)} <span className="text-sm text-gray-300">{visual.displayName}</span>
         </p>
-        <p className="font-mono text-sm" style={{ color: visual.accentSoft }}>
+        <p className="font-mono text-sm" style={{ color: "#ffe9a8" }}>
           {formatUsd(usdValue)}
         </p>
       </div>
