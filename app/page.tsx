@@ -1,7 +1,7 @@
 "use client"
 
 import { targetUsdForPoints } from "@/lib/claim-payout"
-import { useState, useEffect, useCallback } from "react"
+import { useState, useEffect, useCallback, useRef } from "react"
 import { Button } from "@/components/ui/button"
 import { TobyWorldWordmark } from "@/components/tobyworld-wordmark"
 import { SafeAreaWrapper } from "@/components/safe-area-wrapper"
@@ -239,6 +239,11 @@ export default function ToadTracker() {
   const [sharingClaim, setSharingClaim] = useState(false) // Loading state for share
   const [hasAddedApp, setHasAddedApp] = useState(false) // Track if user added mini app
   const [hasPromptedNotifications, setHasPromptedNotifications] = useState(false) // Only prompt once per session
+  const [hasNotifications, setHasNotifications] = useState(true) // false when added but notifications are off
+  const [contextFid, setContextFid] = useState<number | null>(null) // context.user.fid fallback (Base app)
+  const [showReminderBanner, setShowReminderBanner] = useState(false)
+  const [reminderHint, setReminderHint] = useState(false)
+  const pendingNotificationRef = useRef<any>(null)
   const [weeklyCountdown, setWeeklyCountdown] = useState("") // Live countdown display
   const [showNotificationShare, setShowNotificationShare] = useState(false) // Notification share modal
   const [notificationShareSeed, setNotificationShareSeed] = useState<number | null>(null)
@@ -1349,7 +1354,13 @@ ${shareUrl}`
       try {
         const token = details?.token
         const url = details?.url
-        if (!token || !url || !user?.fid) return
+        if (!token || !url) return
+        const fid = user?.fid ?? contextFid
+        if (!fid) {
+          pendingNotificationRef.current = details // retry once a FID loads
+          return
+        }
+        pendingNotificationRef.current = null
         await authFetch(sdk, "/api/save-notification-token", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -1363,8 +1374,15 @@ ${shareUrl}`
         console.error("[v0] Failed to save notification token:", err)
       }
     },
-    [user?.fid, isBaseApp, sdk],
+    [user?.fid, contextFid, isBaseApp, sdk],
   )
+
+  // Retry saving a notification token captured before the FID was known.
+  useEffect(() => {
+    if ((user?.fid || contextFid) && pendingNotificationRef.current) {
+      void captureNotificationToken(pendingNotificationRef.current)
+    }
+  }, [user?.fid, contextFid, captureNotificationToken])
 
   // Auto-prompt to add the mini app on open (Farcaster + Base app) when it isn't added yet.
   // Throttled: once per session, and a 3-day snooze after the user dismisses it.
@@ -1392,11 +1410,22 @@ ${shareUrl}`
         else if (sdk.context?.then) context = await sdk.context
         else context = sdk.context
         if (!context?.client) return // no host client => not a mini app
+        if (context.user?.fid && !contextFid) setContextFid(Number(context.user.fid))
 
         // Already added: mark it and capture any existing notification token (Base App needs it stored here).
         if (context.client.added) {
           setHasAddedApp(true)
-          if (context.client.notificationDetails) await captureNotificationToken(context.client.notificationDetails)
+          if (context.client.notificationDetails) {
+            setHasNotifications(true)
+            await captureNotificationToken(context.client.notificationDetails)
+          } else {
+            setHasNotifications(false)
+            const BANNER_KEY = "toad_reminder_banner_until"
+            if (Number(safe(() => localStorage.getItem(BANNER_KEY), null) ?? 0) <= Date.now()) {
+              safe(() => localStorage.setItem(BANNER_KEY, String(Date.now() + 7 * 24 * 60 * 60 * 1000)), undefined)
+              setShowReminderBanner(true)
+            }
+          }
           return
         }
 
@@ -1445,23 +1474,62 @@ ${shareUrl}`
       // Neynar webhook handles token storage automatically via farcaster.json webhookUrl
       const result = await addFn.call(actions)
 
-      if (result?.added !== false) {
+      if (result != null && result.added !== false) {
         setHasAddedApp(true)
-        setStatus("App added! Mystical reminders are now active.")
         await triggerHaptic("heavy")
         if (result?.notificationDetails) {
+          setHasNotifications(true)
+          setShowReminderBanner(false)
+          setStatus("App added! Mystical reminders are now active.")
           await captureNotificationToken(result.notificationDetails)
+        } else {
+          setStatus("App added! Turn on notifications from the app menu for daily reminders.")
         }
+        return true
       }
+      // Declined (added:false or no result)
+      setStatus("No worries, add anytime from the menu")
+      try {
+        localStorage.setItem("toad_add_snooze_until", String(Date.now() + 3 * 24 * 60 * 60 * 1000))
+      } catch {}
+      return false
     } catch (err: any) {
       // RejectedByUser is normal -- user just declined
       if (err?.message?.includes("Rejected") || err?.message?.includes("rejected")) {
-        setStatus("No worries. You can add the app anytime from the menu.")
+        setStatus("No worries, add anytime from the menu")
+        try {
+          localStorage.setItem("toad_add_snooze_until", String(Date.now() + 3 * 24 * 60 * 60 * 1000))
+        } catch {}
       } else {
         console.error("Add app error:", err)
       }
     }
+    return false
   }, [sdk, triggerHaptic, captureNotificationToken])
+
+  const showAddAppItem = (isMiniAppEnvironment || isFarcasterEnvironment) && (!hasAddedApp || !hasNotifications)
+
+  const handleReminderBanner = useCallback(async () => {
+    const actions = sdk?.actions
+    const addFn = actions?.addMiniApp ?? actions?.addFrame
+    let gotNotifications = false
+    if (typeof addFn === "function") {
+      try {
+        const result = await addFn.call(actions)
+        if (result?.notificationDetails) {
+          gotNotifications = true
+          setHasNotifications(true)
+          await captureNotificationToken(result.notificationDetails)
+        }
+      } catch {}
+    }
+    if (gotNotifications) {
+      setShowReminderBanner(false)
+      setStatus("Daily reminders are on.")
+    } else {
+      setReminderHint(true)
+    }
+  }, [sdk, captureNotificationToken])
 
   // ENHANCED claim loot function - FIXED for all environments
   const handleClaimLoot = useCallback(async () => {
@@ -1988,6 +2056,21 @@ ${shareUrl}`
           <div className="fixed inset-0 bg-[#001F3F]/80" aria-hidden="true" />
           {/* Mobile browsers work standalone now; Base App / Farcaster are a small optional chip */}
           {isMobileEnvironment && !isFarcasterEnvironment && !isCoinbaseEnvironment && <OpenInAppChip />}
+          {showReminderBanner && (
+            <div className="mx-auto my-2 flex max-w-md items-start gap-2 rounded-lg border border-[#e0b23a]/60 bg-[#001F3F]/90 px-3 py-2 text-sm text-[#ffe9a8]">
+              <button onClick={handleReminderBanner} className="flex-1 text-left font-serif tracking-wide">
+                Turn on daily reminders
+                {reminderHint && (
+                  <span className="mt-1 block text-xs text-blue-100">
+                    Open the app menu in Farcaster or the Base app and turn notifications on for Bushido Toadz.
+                  </span>
+                )}
+              </button>
+              <button aria-label="Dismiss" onClick={() => setShowReminderBanner(false)} className="text-[#e0b23a] hover:text-white">
+                ×
+              </button>
+            </div>
+          )}
           <WalletCorner
             address={wallet.address}
             walletName={wallet.walletName}
@@ -2416,6 +2499,17 @@ ${shareUrl}`
                       {isClaimingLoot
                         ? "ᛟ Casting runes..."
                         : `ᛟ Cast the Runes (~$${tokenValue?.estimatedValueUSD?.toFixed(4) || "0.00"})`}
+                    </span>
+                  </Button>
+                )}
+
+                {showAddAppItem && (
+                  <Button
+                    onClick={promptAddApp}
+                    className="w-full metal-gold font-semibold transform hover:scale-[1.02] active:scale-95 py-2 sm:py-3 px-2 text-sm sm:text-base"
+                  >
+                    <span className="truncate font-serif tracking-wide">
+                      {hasAddedApp ? "Enable notifications" : "Add Bushido Toadz"}
                     </span>
                   </Button>
                 )}
@@ -2913,7 +3007,7 @@ ${shareUrl}`
                       </Button>
                     )}
 
-                    {isFarcasterEnvironment && !hasAddedApp && (
+                    {showAddAppItem && (
                       <Button
                         onClick={promptAddApp}
                         className="w-full border border-[#e0b23a]/50 bg-transparent text-xs text-[#ffe9a8] hover:bg-[#e0b23a]/10"
