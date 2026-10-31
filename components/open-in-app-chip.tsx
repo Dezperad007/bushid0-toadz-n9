@@ -3,23 +3,45 @@
 import { useState } from "react"
 import { ChevronDown, ExternalLink } from "lucide-react"
 
-const APP_DOMAIN = "bushidotoadz.world"
+import { PRIMARY_URL, PRIMARY_HOST } from "@/lib/app-domains"
 
-// Coinbase Wallet (briefly branded "Base App"; Android package org.toshi).
-// iOS: go.cb-w.com universal link opens the in-app browser at cb_url (store if not installed).
-// Android: that link often isn't claimed as an App Link, so Chrome lands on Play Store and the
-// cb_url is lost. Use an intent:// URL targeting org.toshi with the cbwallet://miniapp?url=
-// scheme (what Reown AppKit uses for EVM), falling back to the universal link.
-function coinbaseWalletLink(target: string): string {
-  const enc = encodeURIComponent(target)
-  const universal = `https://go.cb-w.com/dapp?cb_url=${enc}`
-  if (typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent)) {
-    return `intent://miniapp?url=${enc}#Intent;scheme=cbwallet;package=org.toshi;S.browser_fallback_url=${encodeURIComponent(universal)};end`
-  }
-  return universal
+const APP_DOMAIN = PRIMARY_HOST
+
+// Coinbase Wallet (briefly branded "Base App"). Always target the canonical domain + current
+// path, never window.location.origin, so taps from the old *.vercel.app hosts land on the new one.
+function canonicalTarget(): string {
+  if (typeof window === "undefined") return `${PRIMARY_URL}/`
+  return `${PRIMARY_URL}${window.location.pathname}${window.location.search}`
 }
+function universalLink(target: string): string {
+  return `https://go.cb-w.com/dapp?cb_url=${encodeURIComponent(target)}`
+}
+// iOS: the universal link works. Android: go.cb-w.com isn't reliably claimed as an App Link,
+// and an intent:// pinned to package org.toshi fell through to its fallback on a real device.
+// So on Android fire the app's own custom scheme directly (package-agnostic: whichever installed
+// Coinbase/Base Wallet build registers cbwallet:// handles it); if the page is still visible
+// after 1.6s the app didn't open, so fall back to the universal link (store if not installed).
 // farcaster.xyz is the current domain; warpcast.com only 301s here.
 const FARCASTER_URL = `https://farcaster.xyz/~/frames/launch?domain=${APP_DOMAIN}`
+
+function openInCoinbaseWallet() {
+  const target = canonicalTarget()
+  const universal = universalLink(target)
+  if (!/Android/i.test(navigator.userAgent)) {
+    window.location.href = universal
+    return
+  }
+  let left = false
+  const onHide = () => { if (document.visibilityState === "hidden") left = true }
+  document.addEventListener("visibilitychange", onHide)
+  window.addEventListener("pagehide", onHide)
+  window.location.href = `cbwallet://miniapp?url=${encodeURIComponent(target)}`
+  window.setTimeout(() => {
+    document.removeEventListener("visibilitychange", onHide)
+    window.removeEventListener("pagehide", onHide)
+    if (!left && document.visibilityState === "visible") window.location.href = universal
+  }, 1600)
+}
 
 /**
  * Small, out-of-the-way alternative to the old full-width banner. The app works in a
@@ -51,11 +73,10 @@ export function OpenInAppChip() {
           className="flex flex-col overflow-hidden rounded-lg border border-white/15 bg-zinc-950/95 text-xs shadow-xl backdrop-blur-sm"
         >
           <a
-            href={coinbaseWalletLink(`https://${APP_DOMAIN}/`)}
+            href={universalLink(`${PRIMARY_URL}/`)}
             onClick={(e) => {
-              // Use the exact current page (path + query), fully encoded, at tap time.
               e.preventDefault()
-              window.location.href = coinbaseWalletLink(window.location.href.split("#")[0])
+              openInCoinbaseWallet()
             }}
             className="flex items-center gap-2 px-3 py-2 text-blue-200 transition-colors hover:bg-blue-600/20">
             <span className="h-2 w-2 rounded-full bg-blue-500" aria-hidden />
