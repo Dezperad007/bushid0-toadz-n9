@@ -46,9 +46,9 @@ export function OpenInAppChip() {
           </a>
           <a
             href={FARCASTER_URL}
-            className="flex items-center gap-2 border-t border-white/10 px-3 py-2 text-purple-200 transition-colors hover:bg-purple-600/20"
+            className="flex items-center gap-2 border-t border-white/10 px-3 py-2 text-[#ffe9a8] transition-colors hover:bg-[#e0b23a]/10"
           >
-            <span className="h-2 w-2 rounded-full bg-purple-500" aria-hidden />
+            <span className="h-2 w-2 rounded-full bg-[#e0b23a]" aria-hidden />
             Farcaster
           </a>
         </div>

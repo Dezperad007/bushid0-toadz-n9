@@ -135,7 +135,7 @@ export default function NotificationsPage() {
 
           {/* Navigation */}
           <div className="flex gap-3">
-            <Button onClick={() => (window.location.href = "/")} className="bg-purple-600 hover:bg-purple-700">
+            <Button onClick={() => (window.location.href = "/")} className="bg-[#06224a] border border-[#e0b23a]/50 hover:bg-[#0a2d5e]">
               Back to Main App
             </Button>
           </div>

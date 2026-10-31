@@ -27,7 +27,7 @@ function WalletGlyph({ option }: { option: WalletOption }) {
   const letter = option.method === "farcaster" ? "F" : option.method === "coinbase" ? "C" : option.name.charAt(0)
   const tone =
     option.method === "farcaster"
-      ? "bg-purple-600/30 text-purple-200 border-purple-500/40"
+      ? "bg-[#06224a] text-[#ffe9a8] border-[#e0b23a]/40"
       : option.method === "coinbase"
         ? "bg-blue-600/30 text-blue-200 border-blue-500/40"
         : "bg-gray-700/50 text-gray-200 border-gray-500/40"
