@@ -156,7 +156,7 @@ export function NftDetailSheet({ nft, walletNames, onClose, onOpenExternal }: Nf
             <div className="flex flex-wrap gap-2 border-t border-[#1652F0]/20 pt-4">
               {basescanUrl && <ExternalButton label="BaseScan" onClick={() => onOpenExternal(basescanUrl)} />}
               {openseaUrl && <ExternalButton label="OpenSea" onClick={() => onOpenExternal(openseaUrl)} />}
-              {zoraUrl && nft.standard === "ERC-1155" && (
+              {zoraUrl && nft.standard === "ERC-1155" && collection?.key !== "SEED" && (
                 <ExternalButton label="Zora" onClick={() => onOpenExternal(zoraUrl)} />
               )}
             </div>
