@@ -325,7 +325,7 @@ function LeaderboardContent() {
       <SafeAreaWrapper>
         <div className="min-h-screen bg-[#000d1a] flex justify-center items-center p-4" role="alert">
           <div className="bg-[#001F3F] border border-red-500/60 rounded-xl p-8 text-white text-center max-w-md">
-            <div className="text-red-300 font-semibold mb-2">🌫️ the mist rolled in</div>
+            <div className="text-red-300 font-semibold mb-2">🌫️ the mist drifted in</div>
             <div className="text-white mb-3">The leaderboard could not load.</div>
             <div className="text-sm text-gray-400 mb-4">{error}</div>
             <Button
