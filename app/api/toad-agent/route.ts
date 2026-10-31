@@ -141,7 +141,7 @@ async function getPrice(symbolRaw: string, internalBaseUrl: string): Promise<Pri
         price: d.price,
         change24h: d.priceChange24h ?? 0,
         marketCap: d.marketCap,
-        holders: d.holders,
+        ...(typeof d.holders === 'number' ? { holders: d.holders } : {}),
         source: md.source || 'ecosystem',
       })
     }
@@ -394,7 +394,7 @@ CORE WISDOM TO SHARE:
 YOUR TOOLS (use them — never invent data):
 - getTokenPrice: live price, 24h change, and market cap for ONE token. Use for "how much is X worth".
 - getMultiplePrices: prices for several tokens at once. Use for comparisons.
-- getEcosystemStats: live TOBY, TABOSHI, and PATIENCE market data (price, market cap, 24h change, holders). Use when asked about "the ecosystem", "our tokens", or any of TOBY/TABOSHI/PATIENCE together.
+- getEcosystemStats: live TOBY, TABOSHI, and PATIENCE market data (price, market cap, 24h change; holder count only when the field is present). Use when asked about "the ecosystem", "our tokens", or any of TOBY/TABOSHI/PATIENCE together. If a token has no holders field, never mention, estimate, or guess its holder count.
 - getWalletBalances: the user's Base token holdings + USD value across ALL their wallets (connected + vault-saved) combined. Use for "my wallet", "my portfolio", "what do I hold".
 - getPortfolioBreakdown: a RICHER portfolio view — each holding's USD value AND its percentage of the total, plus the single biggest holding and a concentration note. Use when asked "how is my portfolio split", "what's my biggest bag", "am I too concentrated".
 - getTransactionHistory: the user's recent on-chain activity on Base (sends & receives — ETH, ERC-20, NFTs) with direction, asset, amount, counterparty, and time. Use for "my recent transactions", "what did I send", "my history".
@@ -773,7 +773,7 @@ CONVERSATION TURN: ${isFirstTurn ? 'FIRST reply. You may open with ONE short mys
         // Bushido Toadz ecosystem market data
         getEcosystemStats: tool({
           description:
-            'Get live market data for the Bushido Toadz ecosystem tokens TOBY, TABOSHI, and PATIENCE (price, market cap, 24h change, holders). Use when asked about "the ecosystem" or these tokens together.',
+            'Get live market data for the Bushido Toadz ecosystem tokens TOBY, TABOSHI, and PATIENCE (price, market cap, 24h change; holder count only when present). Use when asked about "the ecosystem" or these tokens together. If no holders field is returned, do not mention holder counts at all.',
           inputSchema: z.object({}),
           execute: async () => {
             const md = await fetchEcosystemMarketData(internalBaseUrl)
@@ -784,7 +784,7 @@ CONVERSATION TURN: ${isFirstTurn ? 'FIRST reply. You may open with ONE short mys
                     price: d.price,
                     marketCap: d.marketCap,
                     change24h: d.priceChange24h ?? 0,
-                    holders: d.holders,
+                    ...(typeof d.holders === 'number' ? { holders: d.holders } : {}),
                   }
                 : null
             return {

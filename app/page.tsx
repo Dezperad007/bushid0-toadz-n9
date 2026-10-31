@@ -100,6 +100,10 @@ function formatMarketCap(marketCap: number | null | undefined): string {
 }
 
 // Stats shown when live market data can't be reached. Dashes, never estimates.
+// Holder counts + holder-change figures are hidden in the UI while no reliable free
+// holder source is available. The data path is untouched; flip to true to bring them back.
+const SHOW_HOLDER_COUNTS = false
+
 const UNAVAILABLE_HOLDER_COUNTS: HolderCounts = {
   tobyHolders: "—",
   taboshiHolders: "—",
@@ -2092,7 +2096,7 @@ ${shareUrl}`
                           <span>
                             <strong>{row.label}:</strong> {row.mc} MC
                           </span>
-                          {row.holders && row.holders !== "—" ? (
+                          {SHOW_HOLDER_COUNTS && row.holders && row.holders !== "—" ? (
                             <span
                               className="text-xs sm:text-sm font-sans text-zinc-300"
                               title={
