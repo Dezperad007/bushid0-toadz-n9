@@ -84,7 +84,7 @@ type Quote = {
 
 const ListingsCtx = createContext<Record<string, Listing>>({})
 const trustWith = (m: Record<string, Listing>, t: TradeToken) =>
-  tokenTrust({ address: t.address, listing: lk(m, t.address), ...t.risk })
+  tokenTrust({ address: t.address, symbol: t.symbol, listing: lk(m, t.address), ...t.risk })
 function useTrustFor() {
   const m = useContext(ListingsCtx)
   return (t: TradeToken) => trustWith(m, t)

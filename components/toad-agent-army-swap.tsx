@@ -539,7 +539,7 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
                     <p className="flex items-center gap-1 truncate text-xs font-medium text-white">
                       {t.symbol}
                       <TokenTrustBadge
-                        trust={tokenTrust({ address: t.address, listing: lk(listings, t.address), suspicious: t.suspicious })}
+                        trust={tokenTrust({ address: t.address, listing: lk(listings, t.address), suspicious: t.suspicious, symbol: t.symbol })}
                         compact
                       />
                       {t.suspicious && (

@@ -553,7 +553,7 @@ function formatTokenForModel(t: {
     riskLevel: t.riskLevel,
     warnings: t.warnings,
     verification: listing ? `${tokenTrust({ address: t.address, listing }).level} (${listingSummary(listing)})` : 'not checked',
-    trust: tokenTrust({ address: t.address, listing, riskLevel: t.riskLevel, warnings: t.warnings }),
+    trust: tokenTrust({ address: t.address, symbol: t.symbol, listing, riskLevel: t.riskLevel, warnings: t.warnings }),
   }
 }
 
@@ -1212,7 +1212,7 @@ CONVERSATION TURN: ${isFirstTurn ? 'FIRST reply. You may open with ONE short mys
                 address: resolved.address,
                 riskLevel: 'unknown',
                 warnings: ['No market data available. Cannot assess liquidity or trading history.'],
-                trust: tokenTrust({ address: resolved.address, riskLevel: 'unknown', listing: await getListing(resolved.address) }),
+                trust: tokenTrust({ address: resolved.address, symbol: resolved.symbol, riskLevel: 'unknown', listing: await getListing(resolved.address) }),
               }
             }
             return {
@@ -1227,7 +1227,7 @@ CONVERSATION TURN: ${isFirstTurn ? 'FIRST reply. You may open with ONE short mys
               warnings: info.warnings,
               ...(await (async () => {
                 const listing = await getListing(info.address)
-                const trust = tokenTrust({ address: info.address, listing, riskLevel: info.riskLevel, warnings: info.warnings })
+                const trust = tokenTrust({ address: info.address, symbol: info.symbol, listing, riskLevel: info.riskLevel, warnings: info.warnings })
                 return { verification: `${trust.level} (${listingSummary(listing)})`, trust }
               })()),
               disclaimer:

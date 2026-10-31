@@ -7,6 +7,22 @@
  * Partially listed = exactly 1 source. Unverified = 0. Listing data comes from
  * lib/token-verification.ts (server) or /api/tokens/verify (client).
  */
+import { BASE_TOKENS, NATIVE_ETH } from './base-tokens'
+
+// Official contract per curated symbol, to catch look-alikes (e.g. a 2nd "TABOSHI").
+const OFFICIAL_BY_SYMBOL = new Map<string, string>(
+  Object.values(BASE_TOKENS).map((t) => [t.symbol.toUpperCase(), t.address.toLowerCase()]),
+)
+
+/** If `symbol` is a curated symbol but `address` isn't its official contract, returns the official address. */
+export function lookalikeOf(symbol?: string | null, address?: string | null): string | null {
+  if (!symbol || !address) return null
+  const official = OFFICIAL_BY_SYMBOL.get(symbol.replace(/^\$/, '').trim().toUpperCase())
+  const a = address.toLowerCase()
+  if (!official || official === a || a === NATIVE_ETH.toLowerCase()) return null
+  return official
+}
+
 export type Listing = {
   coinbase: boolean | null
   coingecko: boolean | null
@@ -46,7 +62,7 @@ export type TokenTrust = {
 }
 
 const DANGER_RE = /honeypot|cannot sell|high (sell |buy )?tax|extremely low liquidity|scam|fake valuation/i
-const CAUTION_RE = /low liquidity|no liquidity|new tokens?|days? old|less than a day|price swung|no 24h|almost no 24h|single point|not listed|listed on only|possible spam|stale/i
+const CAUTION_RE = /low liquidity|no liquidity|new tokens?|days? old|less than a day|price swung|no 24h|almost no 24h|single point|not listed|not the official|listed on only|possible spam|stale/i
 
 /**
  * Tier a token from the existing safety signals (risk level, safety-check
@@ -72,6 +88,13 @@ export function tokenTrust(input: {
     if (t === 'danger' || (t === 'caution' && tier === 'none')) tier = t
   }
 
+  const official = lookalikeOf(input.symbol, input.address)
+  if (official) {
+    reasons.push(
+      `Not the official ${input.symbol!.toUpperCase()} — look-alike token. Official contract is ${official.slice(0, 6)}…${official.slice(-4)}.`,
+    )
+    bump('caution')
+  }
   if (input.suspicious) {
     reasons.push('Flagged as possible spam / honeypot (airdropped, no real price, or fake valuation).')
     bump('danger')
