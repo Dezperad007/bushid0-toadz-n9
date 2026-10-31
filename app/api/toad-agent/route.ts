@@ -401,7 +401,7 @@ YOUR TOOLS (use them — never invent data):
 - getMyNfts: the user's TobyWorld NFT vault across ALL their wallets (connected + vault-saved, de-duplicated) — Land Deeds (lore lands), Taboshi, Taboshi Seeds, and Lore chapters, with counts per collection, which wallet holds each, and rarity ranks where known. Sealed deeds/lore are excluded unless asked; mention sealedExcluded if > 0. Use for "my NFTs", "my vault", "do I hold any Lore", "my land deeds".
 - getLeaderboard: the top Bushido Toadz pond dwellers by points, with the user's own rank highlighted. Use for "leaderboard", "who's winning", "top toads", "where do I rank vs others".
 - HOLDINGS ATTRIBUTION: when reporting NFTs or tokens, separate them — 'In your connected wallet: …' then 'In your vault wallets: …' (name each by its label). If an item is in both, say so. Give combined totals only after the breakdown.
-- searchLore: real stored X posts from @toadgod1017, @Sat0ai, @ahushbeforedawn with source urls — cite them, never invent.
+- searchLore: the stored archive of every original X post by @toadgod1017, @sat0ai and @ahushbeforedawn. For ANY lore question (what toadgod said, patience, taboshi, seeds, epochs, rune, the pond), call searchLore first and quote returned posts verbatim with @author and link; if nothing matches say so. Never invent quotes.
 - getDailyLore: today's lore scroll and a lore riddle (answer included — reveal it ONLY if the user asks or guesses). Use for "lore", "today's scroll", "tell me a riddle", "teach me".
 
 TRADING TOOLS (you can now trade ANY token on Base):
@@ -1355,19 +1355,26 @@ CONVERSATION TURN: ${isFirstTurn ? 'FIRST reply. You may open with ONE short mys
 
         // Today's lore scroll + a riddle
         searchLore: tool({
-        description: 'Search real posts from @toadgod1017, @Sat0ai and @ahushbeforedawn for lore. Quote only returned text and always cite the url. If nothing is returned, say so and do not invent.',
-        inputSchema: z.object({ query: z.string().min(2).max(120) }),
-        execute: async ({ query }) => {
-          try {
-            const posts = await searchLorePosts(query, 5)
-            if (!posts.length && !process.env.X_BEARER_TOKEN)
-              return { posts: [], note: 'The X lore feed is not yet connected. Fall back to getDailyLore / built-in lore and do not claim to have read X posts.' }
-            return { posts, note: posts.length ? 'Cite url for each quote.' : 'No matching posts stored. Fall back to getDailyLore; do not invent posts.' }
-          } catch {
-            return { posts: [], note: 'Lore archive unavailable. Fall back to getDailyLore; do not invent posts.' }
-          }
-        },
-      }),
+          description:
+            "Search the stored archive of ALL original posts by @toadgod1017, @sat0ai and @ahushbeforedawn (TobyWorld lore from X). Use for any lore question, 'what did toadgod say about X', patience, taboshi, seeds, rune, epochs, the pond, etc. Quote only returned text, name the author handle, and always give the url. If no posts match, say so plainly; never invent or paraphrase as if quoted.",
+          inputSchema: z.object({
+            query: z.string().min(2).max(120).describe('Keywords, e.g. "patience" or "taboshi seed"'),
+            handle: z.string().nullable().describe('Optional: toadgod1017, sat0ai or ahushbeforedawn'),
+          }),
+          execute: async ({ query, handle }) => {
+            try {
+              const { total, posts } = await searchLorePosts(query, 6, handle)
+              if (!total) return { posts: [], note: 'The lore archive is empty. Fall back to getDailyLore; do not claim to have read X posts.' }
+              return {
+                archiveSize: total,
+                posts: posts.map((p) => ({ author: `@${p.handle}`, text: p.text, url: p.url, postedAt: p.posted_at.slice(0, 10), media: p.media?.slice(0, 2) ?? [] })),
+                note: posts.length ? 'Quote verbatim with author and url. Do not add claims beyond these texts.' : 'No stored posts matched. Say so; optionally try another keyword or getDailyLore. Do not invent.',
+              }
+            } catch {
+              return { posts: [], note: 'Lore archive unavailable. Fall back to getDailyLore; do not invent posts.' }
+            }
+          },
+        }),
       getDailyLore: tool({
           description:
             "Get today's TobyWorld lore scroll and a lore riddle with its answer. Use for 'lore', 'today's scroll', 'tell me a riddle', 'teach me something'. Only reveal the riddle answer if the user asks for it or makes a guess.",
