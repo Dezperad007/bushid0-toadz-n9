@@ -67,7 +67,7 @@ export function RarityIndexPanel({ collection, onComplete }: RarityIndexPanelPro
   const stale = complete && Date.now() - new Date(run!.updatedAt).getTime() > 6 * 60 * 60 * 1000
 
   return (
-    <div className="flex flex-col gap-2 rounded-lg border border-[#1652F0]/25 bg-[#001F3F] px-4 py-3 text-xs">
+    <div className="flex flex-col gap-2 rounded-sm border border-[#e0b23a]/25 bg-[#000d1a]/85 px-4 py-3 text-xs">
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-2 text-gray-300">
           <Sparkles className="h-3.5 w-3.5 text-[#e0b23a]" aria-hidden="true" />

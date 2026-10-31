@@ -6,7 +6,7 @@ import { useSearchParams } from "next/navigation"
 import { ArrowLeft } from "lucide-react"
 import { SafeAreaWrapper } from "@/components/safe-area-wrapper"
 import { TobyWorldWordmark } from "@/components/tobyworld-wordmark"
-import { VaultGallery, useVaultHoldings } from "@/components/vault/vault-gallery"
+import { CornerOrnaments, VaultGallery, revealedCollections, useVaultHoldings, walletArtifactCounts } from "@/components/vault/vault-gallery"
 import {
   WalletManager,
   buildWalletList,
@@ -67,7 +67,8 @@ function VaultContent() {
 
   const holdings = useVaultHoldings(addresses)
   const counts = useMemo(
-    () => (holdings.data ? Object.fromEntries(holdings.data.wallets.map((w) => [w.address, w.uniqueCount])) : undefined),
+    // Revealed artifacts only; "ALL" is de-duplicated across wallets.
+    () => (holdings.data ? walletArtifactCounts(revealedCollections(holdings.data.collections)) : undefined),
     [holdings.data],
   )
 
@@ -81,7 +82,15 @@ function VaultContent() {
 
   return (
     <SafeAreaWrapper>
-      <main className="min-h-screen bg-[#000d1a] text-white">
+      <main className="relative isolate min-h-screen overflow-x-hidden bg-[radial-gradient(ellipse_at_50%_-10%,#06224a_0%,#001126_40%,#000308_100%)] text-white">
+        <div aria-hidden className="vault-stars pointer-events-none absolute inset-0 -z-10" />
+        <div
+          aria-hidden
+          lang="ja"
+          className="pointer-events-none absolute right-3 top-40 -z-10 select-none text-[11rem] leading-none text-[#e0b23a]/[0.035] [font-family:var(--font-kanji),serif] [writing-mode:vertical-rl]"
+        >
+          神聖深秘
+        </div>
         <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 pb-16 pt-4 sm:px-6 lg:px-8">
           <header className="flex flex-col gap-4">
             <div className="flex items-center justify-between">
@@ -101,7 +110,8 @@ function VaultContent() {
               </span>
             </div>
 
-            <div className="relative isolate overflow-hidden rounded-xl border border-[#e0b23a]/40 bg-[#001F3F]">
+            <div className="relative isolate overflow-hidden rounded-sm border border-[#e0b23a]/45 bg-[#001F3F] shadow-[0_0_60px_-30px_rgba(224,178,58,0.6)]">
+              <CornerOrnaments className="z-10" />
               <Image
                 src="/images/tobyworld-floating-shrines.jpg"
                 alt=""
@@ -119,8 +129,7 @@ function VaultContent() {
                   <TobyWorldWordmark subtitle="Shinsei Fukashin" />
                 </h1>
                 <p className="max-w-xl text-sm leading-relaxed text-gray-200 text-pretty [text-shadow:0_1px_6px_rgba(0,0,0,0.9)] sm:text-base">
-                  Your Land Deeds, TABOSHI, and Seeds across every wallet, catalogued with traits and rarity. Sealed
-                  deeds wait on their own shelf until they reveal.
+                  Land Deeds, Taboshi, Seeds and Lore, gathered from every wallet. Kept with their traits and rank.
                 </p>
               </div>
             </div>
@@ -151,7 +160,7 @@ function VaultContent() {
               ) : (
                 <section className="grid gap-3 sm:grid-cols-2">
                   {COLLECTION_DISPLAY_ORDER.map((k) => TOBYWORLD_NFT_COLLECTIONS[k]).map((c) => (
-                    <div key={c.key} className="rounded-xl border border-[#1652F0]/25 bg-[#001F3F] p-4 transition-colors hover:border-[#e0b23a]/50">
+                    <div key={c.key} className="rounded-sm border border-[#e0b23a]/20 bg-[#000d1a]/80 p-4 transition-colors hover:border-[#e0b23a]/50">
                       <div className="text-[10px] uppercase tracking-[0.2em] text-[#e0b23a]">{c.standard}</div>
                       <div className="mt-1 font-serif text-base tracking-wide">{c.shortName}</div>
                       <p className="mt-2 text-xs leading-relaxed text-gray-400 text-pretty">{c.tagline}</p>

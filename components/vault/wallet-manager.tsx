@@ -139,10 +139,10 @@ export function WalletManager({
     await request("PATCH", "/api/vault/wallets", { id: w.id, label })
   }
 
-  const total = wallets.reduce((s, w) => s + (counts?.[w.address] ?? 0), 0)
+  const total = counts?.ALL ?? wallets.reduce((s, w) => s + (counts?.[w.address.toLowerCase()] ?? 0), 0)
 
   return (
-    <section className="rounded-lg border border-[#e0b23a]/40 bg-[#001F3F] p-4 sm:p-5" aria-labelledby="wallets-heading">
+    <section className="rounded-sm border border-[#e0b23a]/30 bg-[#000d1a]/85 p-4 sm:p-5" aria-labelledby="wallets-heading">
       <div className="flex items-center justify-between gap-3">
         <h2 id="wallets-heading" className="flex items-center gap-2 font-serif text-sm tracking-[0.2em] text-[#e0b23a]">
           <Wallet className="h-4 w-4" aria-hidden="true" />
@@ -194,7 +194,7 @@ export function WalletManager({
                 onClick={() => onFocusChange(focus === w.address ? null : w.address)}
                 title={walletDisplayName(w, w.address)}
                 subtitle={w.label ? shortAddress(w.address) : undefined}
-                count={counts?.[w.address]}
+                count={counts?.[w.address.toLowerCase()]}
                 kind={w.kind}
                 managing={managing}
                 busy={busy}

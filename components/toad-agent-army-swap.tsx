@@ -1,5 +1,6 @@
 "use client"
 
+import { TokenLogo } from "@/components/token-logo"
 import { useEffect, useMemo, useState } from "react"
 import useSWR from "swr"
 import {
@@ -400,14 +401,14 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
       <div className="flex flex-shrink-0 items-center justify-between gap-2 text-[10px]">
         <div className="flex items-center gap-1">
           <span className="text-zinc-500">Under</span>
-          <div className="flex rounded-md bg-zinc-800 p-0.5">
+          <div className="flex rounded-md bg-[#001F3F] p-0.5">
             {THRESHOLDS.map((v) => (
               <button
                 key={v}
                 onClick={() => step === "pick" && setThreshold(v)}
                 disabled={step !== "pick"}
                 className={`rounded px-1.5 py-0.5 transition-colors ${
-                  threshold === v ? "bg-zinc-600 text-white" : "text-zinc-400 hover:text-white"
+                  threshold === v ? "bg-[#123d70] text-white" : "text-zinc-400 hover:text-white"
                 }`}
               >
                 ${v}
@@ -417,14 +418,14 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
         </div>
         <div className="flex items-center gap-1">
           <span className="text-zinc-500">Into</span>
-          <div className="flex rounded-md bg-zinc-800 p-0.5">
+          <div className="flex rounded-md bg-[#001F3F] p-0.5">
             {(Object.keys(TARGETS) as TargetKey[]).map((k) => (
               <button
                 key={k}
                 onClick={() => step === "pick" && setTarget(k)}
                 disabled={step !== "pick"}
                 className={`rounded px-1.5 py-0.5 transition-colors ${
-                  target === k ? "bg-emerald-600 text-white" : "text-zinc-400 hover:text-white"
+                  target === k ? "bg-[#1652F0] text-white" : "text-zinc-400 hover:text-white"
                 }`}
               >
                 {k}
@@ -484,29 +485,23 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
                   className={`flex w-full items-center gap-2 rounded-lg border p-2 text-left transition-all ${
                     isSel
                       ? "border-emerald-700/50 bg-emerald-900/30"
-                      : "border-transparent bg-zinc-800/50 hover:border-zinc-700"
+                      : "border-transparent bg-[#001F3F]/50 hover:border-[#1652F0]/30"
                   } ${st.kind === "no-route" || st.kind === "skipped" ? "opacity-50" : ""}`}
                 >
                   <div
                     className={`flex h-4 w-4 flex-shrink-0 items-center justify-center rounded transition-colors ${
-                      isSel ? "bg-emerald-600" : "border border-zinc-600"
+                      isSel ? "bg-[#1652F0]" : "border border-[#1652F0]/40"
                     }`}
                   >
                     {isSel && <Check className="h-2.5 w-2.5 text-white" />}
                   </div>
 
-                  <div className="flex h-6 w-6 flex-shrink-0 items-center justify-center overflow-hidden rounded-full bg-zinc-700">
-                    {t.logo ? (
-                      <img src={t.logo} alt="" className="h-full w-full object-cover" />
-                    ) : (
-                      <span className="text-[10px] text-zinc-400">{t.symbol.slice(0, 2)}</span>
-                    )}
-                  </div>
+                  <TokenLogo address={t.address} logo={t.logo} symbol={t.symbol} size={24} />
 
                   <div className="min-w-0 flex-1">
                     <p className="flex items-center gap-1 truncate text-xs font-medium text-white">
                       {t.symbol}
-                      {t.verified && <ShieldCheck className="h-3 w-3 shrink-0 text-emerald-500" />}
+                      {t.verified && <ShieldCheck className="h-3 w-3 shrink-0 text-[#e0b23a]" />}
                     </p>
                     <p className="truncate text-[10px] text-zinc-500">
                       <RowDetail status={st} balance={t.balance} target={target} />
@@ -548,7 +543,7 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
 
       {/* Footer actions */}
       {visible.length > 0 && (
-        <div className="flex-shrink-0 space-y-2 border-t border-zinc-800 pt-2">
+        <div className="flex-shrink-0 space-y-2 border-t border-[#1652F0]/20 pt-2">
           {step === "pick" && (
             <>
               <div className="flex justify-between text-xs">
@@ -558,7 +553,7 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
               <Button
                 onClick={reviewSweep}
                 disabled={selectedTokens.length === 0 || canSign === false}
-                className="w-full rounded-lg bg-emerald-600 py-2.5 text-xs font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
+                className="w-full rounded-lg bg-[#1652F0] py-2.5 text-xs font-medium text-white hover:bg-[#1652F0] disabled:opacity-50"
               >
                 Review sweep
               </Button>
@@ -579,14 +574,14 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
                 <Button
                   onClick={reset}
                   variant="outline"
-                  className="flex-1 rounded-lg border-zinc-700 bg-transparent py-2.5 text-xs text-zinc-300 hover:bg-zinc-800"
+                  className="flex-1 rounded-lg border-[#1652F0]/30 bg-transparent py-2.5 text-xs text-zinc-300 hover:bg-[#001F3F]"
                 >
                   Back
                 </Button>
                 <Button
                   onClick={executeSweep}
                   disabled={quoting || quotedCount === 0}
-                  className="flex-[2] rounded-lg bg-emerald-600 py-2.5 text-xs font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
+                  className="flex-[2] rounded-lg bg-[#1652F0] py-2.5 text-xs font-medium text-white hover:bg-[#1652F0] disabled:opacity-50"
                 >
                   {quoting ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
@@ -628,7 +623,7 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
                   reset()
                   rescanWallet()
                 }}
-                className="w-full rounded-lg bg-zinc-800 py-2.5 text-xs font-medium text-white hover:bg-zinc-700"
+                className="w-full rounded-lg bg-[#001F3F] py-2.5 text-xs font-medium text-white hover:bg-[#0b2d57]"
               >
                 Rescan wallet
               </Button>
@@ -683,7 +678,7 @@ function RowBadge({ status }: { status: RowStatus }) {
     case "quoted":
       return <span className={`${cls} bg-emerald-900/60 text-emerald-300`}>ready</span>
     case "no-route":
-      return <span className={`${cls} bg-zinc-800 text-zinc-500`}>no route</span>
+      return <span className={`${cls} bg-[#001F3F] text-zinc-500`}>no route</span>
     case "building":
       return <span className={`${cls} bg-blue-900/60 text-blue-300`}>routing…</span>
     case "approving":
@@ -693,11 +688,11 @@ function RowBadge({ status }: { status: RowStatus }) {
     case "pending":
       return <span className={`${cls} bg-blue-900/60 text-blue-300`}>landing…</span>
     case "done":
-      return <span className={`${cls} bg-emerald-600 text-white`}>done</span>
+      return <span className={`${cls} bg-[#1652F0] text-white`}>done</span>
     case "failed":
       return <span className={`${cls} bg-red-900/60 text-red-300`}>failed</span>
     case "skipped":
-      return <span className={`${cls} bg-zinc-800 text-zinc-500`}>skipped</span>
+      return <span className={`${cls} bg-[#001F3F] text-zinc-500`}>skipped</span>
     default:
       return null
   }

@@ -467,3 +467,26 @@ button[style*="position: absolute"][style*="bottom"] {
   filter: saturate(0.25) brightness(0.7);
   cursor: not-allowed;
 }
+
+@keyframes vault-shimmer {
+  0%, 60% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+
+@keyframes vault-halo {
+  0%, 100% { opacity: 0.55; scale: 0.92; }
+  50% { opacity: 1; scale: 1.08; }
+}
+.vault-stars {
+  background-image:
+    radial-gradient(1px 1px at 12% 18%, rgba(255, 241, 184, 0.5), transparent 60%),
+    radial-gradient(1px 1px at 78% 9%, rgba(255, 255, 255, 0.35), transparent 60%),
+    radial-gradient(1px 1px at 41% 33%, rgba(255, 241, 184, 0.3), transparent 60%),
+    radial-gradient(1px 1px at 88% 47%, rgba(255, 255, 255, 0.3), transparent 60%),
+    radial-gradient(1px 1px at 23% 62%, rgba(255, 241, 184, 0.35), transparent 60%),
+    radial-gradient(1px 1px at 63% 74%, rgba(255, 255, 255, 0.25), transparent 60%),
+    radial-gradient(1px 1px at 7% 88%, rgba(255, 241, 184, 0.3), transparent 60%),
+    radial-gradient(1px 1px at 52% 93%, rgba(255, 255, 255, 0.25), transparent 60%),
+    radial-gradient(ellipse 60% 30% at 50% 100%, rgba(22, 82, 240, 0.12), transparent 70%);
+  background-size: 420px 520px, 420px 520px, 420px 520px, 420px 520px, 420px 520px, 420px 520px, 420px 520px, 420px 520px, 100% 100%;
+}
