@@ -1219,7 +1219,7 @@ ${shareUrl}`
       const usd = Number(claimedLoot.estimatedValueUSD) || 0
       const shareUrl = `${baseUrl}/share/claim?symbol=${encodeURIComponent(visual.symbol)}&amount=${amount}&usd=${usd}`
 
-      const shareText = `🎲 the elemental dice have spoken.\n\n${visual.symbol === "TOBY" ? "🟦" : visual.symbol === "PATIENCE" ? "🔺" : "🍃"} ${formatTokenAmount(amount)} ${visual.displayName} (${formatUsd(usd)}) gathered from the sacred pond 🐸\n\neasy to claim. difficult to own. ⛩️ roll yours, toadgang.`
+      const shareText = `ᛟ the elemental runes have spoken.\n\n${visual.symbol === "TOBY" ? "🟦" : visual.symbol === "PATIENCE" ? "🔺" : "🍃"} ${formatTokenAmount(amount)} ${visual.displayName} (${formatUsd(usd)}) gathered from the sacred pond 🐸\n\neasy to claim. difficult to own. ⛩️ roll yours, toadgang.`
 
       // Share chain: in-app cast composer (Warpcast + Base App) -> native share
       // sheet -> clipboard -> open a web composer. Coinbase Wallet / Base webviews
@@ -1237,7 +1237,7 @@ ${shareUrl}`
 
       if (!shared && typeof navigator !== "undefined" && typeof navigator.share === "function") {
         try {
-          await navigator.share({ title: "🎲 elemental claim · bushidØ toadz", text: shareText, url: shareUrl })
+          await navigator.share({ title: "ᛟ elemental claim · bushidØ toadz", text: shareText, url: shareUrl })
           shared = true
         } catch (err) {
           if ((err as DOMException)?.name === "AbortError") {
@@ -1721,7 +1721,7 @@ ${shareUrl}`
         throw feeError
       }
 
-      setStatus("Fee confirmed! Rolling the elemental dice...")
+      setStatus("Fee confirmed! Casting the elemental runes...")
 
       // Step 2: Call claim API with fee tx hash for verification
       let response: Response
@@ -2371,8 +2371,8 @@ ${shareUrl}`
                   >
                     <span className="truncate">
                       {isClaimingLoot
-                        ? "🎲 Rolling..."
-                        : `🎲 Claim Random Element (~$${tokenValue?.estimatedValueUSD?.toFixed(4) || "0.00"})`}
+                        ? "ᛟ Casting runes..."
+                        : `ᛟ Cast the Runes (~$${tokenValue?.estimatedValueUSD?.toFixed(4) || "0.00"})`}
                     </span>
                   </Button>
                 )}
@@ -2664,7 +2664,7 @@ ${shareUrl}`
                       Cancel
                     </Button>
                     <Button onClick={confirmClaimLoot} className="flex-1 bg-purple-600 hover:bg-purple-700">
-                      🎲 Roll Dice
+                      ᛟ Cast the Runes
                     </Button>
                   </div>
                 </div>
