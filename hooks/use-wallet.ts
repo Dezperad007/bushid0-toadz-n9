@@ -8,6 +8,7 @@ import {
   getActiveProvider,
   listWalletOptions,
   markUserDisconnected,
+  rdnsForProvider,
   readActiveWallet,
   requestAccountsWithPicker,
   resolveProvider,
@@ -16,6 +17,7 @@ import {
   wasUserDisconnected,
   writeActiveWallet,
 } from "@/lib/wallet-providers"
+import { clearWalletSession, hasWalletSession } from "@/lib/siwe-message"
 
 type SDK = any
 
@@ -39,6 +41,8 @@ export type ConnectOptions = {
   rdns?: string
   /** Force the wallet's account picker even if an account is already authorized. */
   picker?: boolean
+  /** Revoke the wallet's current grant first so it shows its own account chooser. */
+  fresh?: boolean
   /** Use this specific account (must be one the wallet has exposed to the site). */
   address?: string
 }
@@ -215,8 +219,9 @@ export function useWallet(sdk: SDK | null, isFarcasterEnv = false) {
           if (!accounts?.length || !mounted) continue
           const chainId = parseChainId(await provider.request({ method: "eth_chainId" }))
           const option = listWalletOptions(sdk, isFarcasterEnv).find(
-            (o) => o.method === c.method && (!c.rdns || o.rdns === c.rdns),
+            (o) => o.method === c.method && (!(c.rdns ?? rdnsForProvider(provider)) || o.rdns === (c.rdns ?? rdnsForProvider(provider))),
           )
+          const remembered = c.method === "injected" && !c.rdns ? { ...c, rdns: rdnsForProvider(provider) } : c
           setState((prev) => ({
             ...prev,
             address: accounts[0],
@@ -226,7 +231,7 @@ export function useWallet(sdk: SDK | null, isFarcasterEnv = false) {
             walletName: option?.name ?? prev.walletName,
             isHydrated: true,
           }))
-          writeActiveWallet(c)
+          writeActiveWallet(remembered)
           if (chainId !== BASE_CHAIN_ID) await switchProviderToBase(provider)
           return
         } catch {
@@ -245,6 +250,23 @@ export function useWallet(sdk: SDK | null, isFarcasterEnv = false) {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sdk, isFarcasterEnv, isHydrated])
+
+  // The 7-day sign-in session belongs to one address. When the active address changes (switch,
+  // in-wallet account change, disconnect) drop a session that belongs to the previous one so
+  // the agent/claims can never act as the old wallet. The new wallet signs once, lazily, the
+  // first time a signed action needs it (agent chat, claim), not on every switch.
+  const prevAddressRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (!state.isHydrated) return
+    const prev = prevAddressRef.current
+    const next = state.isConnected ? state.address?.toLowerCase() ?? null : null
+    prevAddressRef.current = next
+    if (!prev || prev === next) return
+    void (async () => {
+      if (next && (await hasWalletSession(next))) return // already signed in as the new wallet
+      await clearWalletSession()
+    })()
+  }, [state.address, state.isConnected, state.isHydrated])
 
   // Persist wallet state to localStorage and notify sibling instances.
   // Wait for hydration so a freshly-mounted instance's empty default state
@@ -329,9 +351,12 @@ export function useWallet(sdk: SDK | null, isFarcasterEnv = false) {
   }, [sdk, state.isConnected, state.walletType, state.walletName])
 
   const connectWith = useCallback(
-    async (method: WalletMethod, rdns: string | undefined, picker: boolean, chosen?: string) => {
+    async (method: WalletMethod, rdns: string | undefined, picker: boolean, chosen?: string, fresh = false) => {
       const provider = await resolveProvider(method, sdk, rdns)
       if (!provider) throw new Error("That wallet isn't available here.")
+      // "Pick a different account": drop the wallet's grant first so it shows its own
+      // account chooser instead of silently handing back the same account.
+      if (fresh) await revokeProvider(provider)
 
       const option = listWalletOptions(sdk, isFarcasterEnv).find(
         (o) => o.method === method && (!rdns || o.rdns === rdns),
@@ -374,7 +399,7 @@ export function useWallet(sdk: SDK | null, isFarcasterEnv = false) {
       if (chainId !== BASE_CHAIN_ID && (await switchProviderToBase(provider))) chainId = BASE_CHAIN_ID
 
       markUserDisconnected(false)
-      writeActiveWallet({ method, rdns })
+      writeActiveWallet({ method, rdns: rdns ?? (method === "injected" ? rdnsForProvider(provider) : undefined) })
       setState((prev) => ({
         ...prev,
         address,
@@ -399,7 +424,7 @@ export function useWallet(sdk: SDK | null, isFarcasterEnv = false) {
     async (options: ConnectOptions = {}) => {
       setState((prev) => ({ ...prev, isLoading: true }))
       try {
-        if (options.method) return await connectWith(options.method, options.rdns, !!options.picker, options.address)
+        if (options.method) return await connectWith(options.method, options.rdns, !!options.picker, options.address, !!options.fresh)
 
         const order: WalletMethod[] = isFarcasterEnv ? ["farcaster", "injected", "coinbase"] : ["injected", "farcaster", "coinbase"]
         let lastError: unknown = null
@@ -431,7 +456,7 @@ export function useWallet(sdk: SDK | null, isFarcasterEnv = false) {
     localStorage.removeItem(WALLET_STORAGE_KEY)
     window.dispatchEvent(new Event(WALLET_SYNC_EVENT))
     setState({ ...DEFAULT_STATE, isHydrated: true })
-    await revokeProvider(provider)
+    await Promise.all([revokeProvider(provider), clearWalletSession()])
   }, [sdk])
 
   /**

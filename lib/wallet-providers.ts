@@ -81,6 +81,13 @@ export function listInjectedWallets(): WalletOption[] {
   return out
 }
 
+/** Which discovered wallet owns this provider object (so a no-rdns connect is remembered precisely). */
+export function rdnsForProvider(provider: Eip1193Provider | null): string | undefined {
+  if (!provider) return undefined
+  for (const d of discovered.values()) if (d.provider === provider) return d.info.rdns
+  return undefined
+}
+
 function getInjectedProvider(rdns?: string): Eip1193Provider | null {
   startDiscovery()
   if (rdns && discovered.has(rdns)) return discovered.get(rdns)!.provider
@@ -126,13 +133,19 @@ async function getCoinbaseSdkProvider(): Promise<Eip1193Provider> {
   return coinbaseSdkProvider
 }
 
-/** Coinbase Wallet: Base App injected provider when inside Base App, SDK popup otherwise. */
+/**
+ * Coinbase Wallet: the Base App / Coinbase Wallet in-app browser provider when we're inside
+ * it, the Coinbase SDK popup (Smart Wallet or Coinbase Wallet app) everywhere else.
+ *
+ * The desktop Coinbase Wallet *extension* also sets `window.ethereum.isCoinbaseWallet`, but
+ * it is listed as its own injected option. Routing the "Coinbase Wallet" option to the
+ * extension is what made switching dead-end on desktop/PWA: the extension treats
+ * `wallet_requestPermissions` as a no-op and only ever exposes one account.
+ */
 async function getCoinbaseProvider(): Promise<Eip1193Provider | null> {
   if (typeof window === "undefined") return null
   const eth = (window as any).ethereum as Eip1193Provider | undefined
-  if (eth?.isCoinbaseWallet) return eth
-  const ext = discovered.get("com.coinbase.wallet")
-  if (ext) return ext.provider
+  if (isInsideBaseApp() && eth) return eth
   return getCoinbaseSdkProvider()
 }
 
@@ -230,14 +243,14 @@ export function listWalletOptions(sdk: MiniAppSdk, isFarcasterEnv: boolean): Wal
   const insideBaseApp = isInsideBaseApp()
   opts.push({
     method: "coinbase",
-    name: insideBaseApp ? "Base App wallet" : "Coinbase Wallet",
+    name: insideBaseApp ? "Base App wallet" : "Coinbase Smart Wallet",
     ready: true, // SDK popup means Coinbase Wallet is always reachable on the web
   })
 
   for (const inj of listInjectedWallets()) {
-    // Coinbase's extension is already covered by the coinbase option.
-    if (inj.rdns === "com.coinbase.wallet") continue
-    opts.push(inj)
+    // Inside the Coinbase/Base in-app browser the injected provider IS the coinbase option.
+    if (insideBaseApp && inj.rdns === "com.coinbase.wallet") continue
+    opts.push(inj.rdns === "com.coinbase.wallet" ? { ...inj, name: "Coinbase Wallet extension" } : inj)
   }
 
   return opts
@@ -294,13 +307,18 @@ export async function requestAccountsWithPicker(provider: Eip1193Provider): Prom
 /** Why this wallet can't offer another account from inside the app, if it can't. */
 export function switchLimitation(method: WalletMethod, walletName: string | null): string {
   if (method === "farcaster") {
-    return "Your Farcaster client controls this wallet, so it only exposes one account. Switch accounts in Warpcast, then reopen the app."
+    return "Your Farcaster client provides this wallet, so it only exposes one account. Change wallets in your Farcaster client's settings, then reopen the app."
   }
   if (isInsideBaseApp()) {
-    return "Base App controls this wallet, so it only exposes one account. Switch accounts in Base App, then reopen the mini app."
+    return "Base App provides this wallet. Switch accounts in Base App and the app will follow."
   }
-  const name = walletName ?? "your wallet"
-  return `${name} only shared one account with this site. Switch accounts inside ${name} and the app will follow automatically, or pick a different wallet below.`
+  const name = walletName ?? "Your wallet"
+  return `${name} only exposes its active account. Switch accounts inside ${name} (the app follows automatically), choose "Pick a different account", or use another wallet.`
+}
+
+/** Can the app offer a different account / wallet from here, or does the host own the wallet? */
+export function hostControlsWallet(method: WalletMethod | null | undefined): boolean {
+  return method === "farcaster" || (method === "coinbase" && isInsideBaseApp())
 }
 
 /** Best-effort: tell the wallet we're done so it won't auto-approve `eth_accounts` next time. */

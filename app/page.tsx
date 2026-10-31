@@ -807,13 +807,13 @@ export default function ToadTracker() {
   )
 
   const handleConnectWallet = useCallback(
-    async (chosen?: WalletOption, switching = false, address?: string) => {
+    async (chosen?: WalletOption, switching = false, address?: string, fresh = false) => {
       try {
         await triggerHaptic("light")
         setStatus(chosen ? `Connecting to ${chosen.name}...` : "Connecting wallet...")
 
         const result = chosen
-          ? await wallet.connectWallet({ method: chosen.method, rdns: chosen.rdns, picker: switching && !address, address })
+          ? await wallet.connectWallet({ method: chosen.method, rdns: chosen.rdns, picker: switching && !address, address, fresh })
           : await wallet.connectWallet()
         if (result) {
           setShowWalletPicker(false)
@@ -821,9 +821,12 @@ export default function ToadTracker() {
           void loadConnectedWallet(result)
         }
       } catch (error) {
+        // Picker flows show their error inside the modal; only report on the page when
+        // there was no picker (direct connect), so the message never appears twice.
         if (!(error instanceof AccountChoiceRequired)) {
           console.error("Wallet connection error:", error)
-          setStatus(error instanceof Error ? error.message : "Failed to connect wallet.")
+          if (!chosen) setStatus(error instanceof Error ? error.message : "Failed to connect wallet.")
+          else setStatus("")
         }
         throw error
       }
@@ -2728,9 +2731,14 @@ ${shareUrl}`
         open={showWalletPicker}
         onOpenChange={setShowWalletPicker}
         options={wallet.walletOptions}
-        current={wallet.isConnected ? { ...(readActiveWallet() ?? { method: "" }), address: wallet.address } : null}
+        current={
+          wallet.isConnected
+            ? { ...(readActiveWallet() ?? { method: wallet.walletType ?? "" }), address: wallet.address, name: wallet.walletName }
+            : null
+        }
+        onDisconnect={handleDisconnectWallet}
         title={wallet.isConnected ? "Switch wallet" : "Enter the Swamp"}
-        onSelect={(option, address) => handleConnectWallet(option, wallet.isConnected, address)}
+        onSelect={(option, address, fresh) => handleConnectWallet(option, wallet.isConnected, address, fresh)}
       />
 
       {/* Edit Profile Modal */}
