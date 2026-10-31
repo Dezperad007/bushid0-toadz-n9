@@ -16,36 +16,21 @@ function canonicalTarget(): string {
 function universalLink(target: string): string {
   return `https://go.cb-w.com/dapp?cb_url=${encodeURIComponent(target)}`
 }
-// iOS: the universal link works.
-// Android: the old flow fired cbwallet://miniapp and, if the page was still "visible" after
-// 1.6s, navigated to go.cb-w.com. Chrome often keeps the page visible while it shows its
-// external-app prompt (or while the app cold-starts), so the timer fired and go.cb-w.com sent
-// the user to the Play Store, even with the app installed. The Coinbase Wallet app (package
-// org.toshi) registers cbwallet://dapp?url= (the documented host; "miniapp" is not), so use an
-// intent:// URL for that host. Chrome then opens the app directly when it is installed, and
-// only uses S.browser_fallback_url (the store/universal link) when it is not. There is no JS timer.
+// iOS and Android both use the go.cb-w.com universal / App Link (see note below).
 // farcaster.xyz is the current domain; warpcast.com only 301s here.
 const FARCASTER_URL = `https://farcaster.xyz/~/frames/launch?domain=${APP_DOMAIN}`
 
-function androidIntent(target: string): string {
-  return (
-    `intent://dapp?url=${encodeURIComponent(target)}` +
-    `#Intent;scheme=cbwallet;package=org.toshi;` +
-    `S.browser_fallback_url=${encodeURIComponent(universalLink(target))};end`
-  )
-}
-
-function openInCoinbaseWallet() {
-  const target = canonicalTarget()
-  window.location.href = /Android/i.test(navigator.userAgent) ? androidIntent(target) : universalLink(target)
-}
-
+// Android: go.cb-w.com is a verified App Link for org.toshi (its assetlinks.json lists it).
+// Android only honors App Links on a real user tap of an https link, so the Coinbase Wallet row is a
+// plain <a href> with no preventDefault/JS redirect. JS or fallback redirects land on Coinbase's Branch
+// page, whose own intent falls back to the Play Store, which is what users were seeing.
 /**
  * Small, out-of-the-way alternative to the old full-width banner. The app works in a
  * plain mobile browser now, so opening in Coinbase Wallet / Farcaster is an option, not a nudge.
  */
 export function OpenInAppChip() {
   const [open, setOpen] = useState(false)
+  const [copied, setCopied] = useState(false)
 
   return (
     <div
@@ -72,8 +57,8 @@ export function OpenInAppChip() {
           <a
             href={universalLink(`${PRIMARY_URL}/`)}
             onClick={(e) => {
-              e.preventDefault()
-              openInCoinbaseWallet()
+              // Point the native tap at the current page; never preventDefault (App Links need the tap).
+              e.currentTarget.href = universalLink(canonicalTarget())
             }}
             className="flex items-center gap-2 px-3 py-2 text-blue-200 transition-colors hover:bg-blue-600/20">
             <span className="h-2 w-2 rounded-full bg-blue-500" aria-hidden />
@@ -86,6 +71,20 @@ export function OpenInAppChip() {
             <span className="h-2 w-2 rounded-full bg-[#8A63D2]" aria-hidden />
             Farcaster
           </a>
+          <button
+            type="button"
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(canonicalTarget())
+                setCopied(true)
+                setTimeout(() => setCopied(false), 2500)
+              } catch {}
+            }}
+            className="flex items-center gap-2 border-t border-white/10 px-3 py-2 text-left text-blue-100 transition-colors hover:bg-blue-600/20"
+          >
+            <span className="h-2 w-2 rounded-full bg-yellow-400" aria-hidden />
+            {copied ? "Copied! Paste in your wallet browser" : "Copy link"}
+          </button>
         </div>
       )}
     </div>

@@ -19,28 +19,23 @@ export async function GET(request: NextRequest) {
   const isIOS = /iphone|ipad|ipod/i.test(userAgent)
 
   if (isAndroid) {
-    // Android: the go.cb-w.com universal link reliably opens the dapp inside the
-    // Base/Coinbase app's browser. intent:// with a package name is unreliable
-    // (it depends on the app's intent filters and exact package), which is why the
-    // previous approach failed to open the app.
-    // intent:// for cbwallet://dapp (package org.toshi): Chrome opens the installed app directly
-    // and only uses the store/universal-link fallback when it isn't installed.
-    const universal = `https://go.cb-w.com/dapp?cb_url=${encodedUrl}`
-    const baseAppUrl = `intent://dapp?url=${encodedUrl}#Intent;scheme=cbwallet;package=org.toshi;S.browser_fallback_url=${encodeURIComponent(universal)};end`
+    // Android: go.cb-w.com is a verified App Link for org.toshi, but Android only honors it on a
+    // real user tap. An auto JS redirect lands on Coinbase's Branch page, which falls back to the
+    // Play Store. So no auto-redirect: show a tap target.
+    const baseAppUrl = `https://go.cb-w.com/dapp?cb_url=${encodedUrl}`
     // Serve an HTML page that triggers it, with manual fallback links.
     return new NextResponse(
       `<!DOCTYPE html><html><head>
         <meta charset="utf-8">
-        <title>Opening in Base App...</title>
+        <title>Open in Coinbase Wallet</title>
         <meta name="viewport" content="width=device-width,initial-scale=1">
         <style>body{background:#001F3F;color:#fff;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;text-align:center}a{color:#60a5fa;display:inline-block;margin:8px;padding:10px 20px;border:1px solid #60a5fa;border-radius:8px;text-decoration:none}</style>
       </head><body>
         <div>
-          <p>Opening Bushido Toadz in Base App...</p>
-          <p style="margin-top:16px"><a href="${baseAppUrl}">Tap here if it didn't open</a></p>
+          <p>Open Bushido Toadz in Coinbase Wallet</p>
+          <p style="margin-top:16px"><a href="${baseAppUrl}">Open in Coinbase Wallet</a></p>
           <p><a href="${appUrl}">Continue in browser instead</a></p>
         </div>
-        <script>window.location.href="${baseAppUrl}";</script>
       </body></html>`,
       { status: 200, headers: { "Content-Type": "text/html" } }
     )
