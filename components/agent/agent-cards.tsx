@@ -20,7 +20,7 @@ import { tokenTrust } from "@/lib/token-trust"
 
 const trustOf = (t: any) =>
   t?.trust ??
-  tokenTrust({ address: t?.address, verified: t?.verified ?? t?.isCurated ?? t?.inVerifiedRegistry, riskLevel: t?.riskLevel, warnings: t?.warnings })
+  tokenTrust({ address: t?.address, listing: t?.listing, riskLevel: t?.riskLevel, warnings: t?.warnings })
 
 /* ---------------------------------- shell --------------------------------- */
 
@@ -216,9 +216,9 @@ export function TokenDetailCard({ data }: { data: any }) {
       <div className="px-3 py-2.5">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
               <span className="truncate text-sm font-semibold text-zinc-100">{t.name ?? t.symbol}</span>
-              <TokenTrustBadge trust={trustOf(t)} />
+              <TokenTrustBadge trust={trustOf(t)} showSources />
               <RiskBadge level={t.riskLevel} />
             </div>
             <a

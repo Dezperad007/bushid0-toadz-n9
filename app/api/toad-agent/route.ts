@@ -13,7 +13,8 @@ import { createClient } from '@supabase/supabase-js'
 import { walletToFid } from '@/lib/wallet-fid'
 import { track } from '@/lib/activity-tracker'
 import { internalOrigin } from '@/lib/internal-url'
-import { tokenTrust, type TokenTrust } from '@/lib/token-trust'
+import { tokenTrust, listingSummary, type TokenTrust, type Listing } from '@/lib/token-trust'
+import { getListings, getListing } from '@/lib/token-verification'
 import { quoteSwap as quoteSwapService, resolveTradeToken, validateBalance } from '@/lib/swap-service'
 import { getTokenInfo, searchTokens, getTrendingTokens as fetchTrending } from '@/lib/token-data'
 import { parseUnits } from '@/lib/base-tokens'
@@ -431,8 +432,9 @@ SWAP RULES (critical):
 - You NEVER sign or broadcast a transaction yourself. executeSwap only produces a confirmation card; the user signs in their own wallet.
 - NEVER say a swap is "done", "complete", "sent", or "executed". After executeSwap, say the card awaits their confirmation and seal.
 - Do NOT tell the user to go to the Trade tab for a swap — the confirm card appears right there in the chat.
-- Before trading a token that is NOT in the verified registry, call checkTokenSafety first and state the risk plainly.
-- Every quote/simulation/swap result carries sellTrust/buyTrust (verified + tier caution/danger + reasons). ALWAYS say whether each token is verified, and if a tier is caution or danger, name the reasons. Danger = strongly advise against.
+- "Verified" means externally recognized: listed on Coinbase, or on 2+ of Coinbase / CoinMarketCap / CoinGecko / DexScreener (token profile). One source = partially listed; none = unverified. Our app's curated list is NOT verification. CMC shows '–' when not checked (no API key) — never claim a CMC listing you weren't given.
+- Before trading a token that is not verified, call checkTokenSafety first and state the risk plainly, naming which sources list it.
+- Every quote/simulation/swap result carries sellTrust/buyTrust (level verified/partial/unverified, per-source listing, tier caution/danger + reasons). ALWAYS say each token's level and which sources list it (e.g. "Coinbase ✓ CoinGecko ✓ DexScreener ✓"), and if a tier is caution or danger, name the reasons. Danger = strongly advise against.
 - If executeSwap returns warnings (low liquidity, high price impact, unverified token), surface EVERY warning before encouraging anything. The pond does not hide currents.
 - If the balance check fails, say so plainly and suggest a smaller amount. Never tell them to proceed anyway.
 - Agent swaps carry NO platform fee — the only costs are Base network gas and the DEX route itself. If asked, say so plainly.
@@ -509,11 +511,11 @@ function formatQuoteForModel(q: {
     routeHops: q.hops,
     platformFee: q.feeBps > 0 ? `${q.feeBps / 100}% (${q.feeAmount} ${q.sell.symbol})` : 'none',
     warnings: q.warnings,
-    sellVerified: q.sellTrust?.verified ?? null,
-    buyVerified: q.buyTrust?.verified ?? null,
+    sellVerification: q.sellTrust ? `${q.sellTrust.level} (${listingSummary(q.sellTrust.listing)})` : null,
+    buyVerification: q.buyTrust ? `${q.buyTrust.level} (${listingSummary(q.buyTrust.listing)})` : null,
     sellTrust: q.sellTrust,
     buyTrust: q.buyTrust,
-    trustNote: 'State verified/unverified for BOTH tokens and any caution/danger reasons in your reply.',
+    trustNote: 'State the verification level for BOTH tokens and name the sources (Coinbase, CMC, CoinGecko, DexScreener) plus any caution/danger reasons in your reply.',
   }
 }
 
@@ -533,7 +535,8 @@ function formatTokenForModel(t: {
   isEcosystem: boolean
   riskLevel: string
   warnings: string[]
-}) {
+}, listings: Record<string, Listing> = {}) {
+  const listing = listings[t.address.toLowerCase()]
   return {
     symbol: t.symbol,
     name: t.name,
@@ -545,11 +548,12 @@ function formatTokenForModel(t: {
     fdvUSD: t.fdvUsd,
     pairCount: t.pairCount,
     topDex: t.dexId ?? null,
-    verified: t.isCurated,
+    inAppCuratedList: t.isCurated,
     ecosystemToken: t.isEcosystem,
     riskLevel: t.riskLevel,
     warnings: t.warnings,
-    trust: tokenTrust({ address: t.address, verified: t.isCurated, riskLevel: t.riskLevel, warnings: t.warnings }),
+    verification: listing ? `${tokenTrust({ address: t.address, listing }).level} (${listingSummary(listing)})` : 'not checked',
+    trust: tokenTrust({ address: t.address, listing, riskLevel: t.riskLevel, warnings: t.warnings }),
   }
 }
 
@@ -1131,7 +1135,7 @@ CONVERSATION TURN: ${isFirstTurn ? 'FIRST reply. You may open with ONE short mys
         // Find ANY Base token by symbol, name, or contract address
         searchBaseToken: tool({
           description:
-            'Search for ANY token on Base by symbol, name, or contract address. Returns the contract, price, liquidity, 24h volume, FDV, 24h change, and a risk rating with warnings. Use to discover tokens, resolve an unknown ticker, or verify a contract address before trading. Verified ecosystem tokens are always returned first so scam clones cannot impersonate them.',
+            'Search for ANY token on Base by symbol, name, or contract address. Returns the contract, price, liquidity, 24h volume, FDV, 24h change, and a risk rating with warnings. Use to discover tokens, resolve an unknown ticker, or verify a contract address before trading. Curated ecosystem tokens are always returned first so scam clones cannot impersonate them.',
           inputSchema: z.object({
             query: z.string().describe('Symbol, name, or 0x contract address, e.g. "BRETT", "aerodrome", "0x532f...".'),
             limit: z.number().nullable().describe('Max results, default 5, max 10.'),
@@ -1142,7 +1146,7 @@ CONVERSATION TURN: ${isFirstTurn ? 'FIRST reply. You may open with ONE short mys
             if (tokens.length === 0) {
               return { error: `No Base token found matching "${query}".` }
             }
-            return { count: tokens.length, tokens: tokens.map(formatTokenForModel) }
+            return { count: tokens.length, tokens: await (async () => { const L = await getListings(tokens.map((x) => x.address)); return tokens.map((x) => formatTokenForModel(x, L)) })() }
           },
         }),
 
@@ -1165,7 +1169,7 @@ CONVERSATION TURN: ${isFirstTurn ? 'FIRST reply. You may open with ONE short mys
                 note: 'This token is a valid contract but has no indexed market data on Base.',
               }
             }
-            return formatTokenForModel(info)
+            return formatTokenForModel(info, await getListings([info.address]))
           },
         }),
 
@@ -1181,7 +1185,7 @@ CONVERSATION TURN: ${isFirstTurn ? 'FIRST reply. You may open with ONE short mys
             const tokens = await fetchTrending(n)
             return {
               count: tokens.length,
-              tokens: tokens.map(formatTokenForModel),
+              tokens: await (async () => { const L = await getListings(tokens.map((x) => x.address)); return tokens.map((x) => formatTokenForModel(x, L)) })(),
               disclaimer: 'High volume reflects activity, not quality. Not financial advice.',
             }
           },
@@ -1190,7 +1194,7 @@ CONVERSATION TURN: ${isFirstTurn ? 'FIRST reply. You may open with ONE short mys
         // Safety assessment before trading something unknown
         checkTokenSafety: tool({
           description:
-            'Assess how risky a Base token is before trading: liquidity depth, 24h volume, pair count, pair age, and whether it is in the verified registry. Returns a risk level (safe/moderate/risky/dangerous/unknown) plus specific warnings. Use whenever the user wants to trade an unfamiliar token, or asks "is X safe" or "is this a scam".',
+            'Assess how risky a Base token is before trading: liquidity depth, 24h volume, pair count, pair age, and external listings (Coinbase, CMC, CoinGecko, DexScreener). Returns a risk level (safe/moderate/risky/dangerous/unknown) plus specific warnings. Use whenever the user wants to trade an unfamiliar token, or asks "is X safe" or "is this a scam".',
           inputSchema: z.object({
             token: z.string().describe('Token symbol or 0x contract address to check.'),
           }),
@@ -1208,20 +1212,24 @@ CONVERSATION TURN: ${isFirstTurn ? 'FIRST reply. You may open with ONE short mys
                 address: resolved.address,
                 riskLevel: 'unknown',
                 warnings: ['No market data available. Cannot assess liquidity or trading history.'],
-                trust: tokenTrust({ address: resolved.address, riskLevel: 'unknown' }),
+                trust: tokenTrust({ address: resolved.address, riskLevel: 'unknown', listing: await getListing(resolved.address) }),
               }
             }
             return {
               symbol: info.symbol,
               address: info.address,
               riskLevel: info.riskLevel,
-              inVerifiedRegistry: info.isCurated,
+              inAppCuratedList: info.isCurated,
               isEcosystemToken: info.isEcosystem,
               liquidityUSD: info.liquidityUsd,
               volume24hUSD: info.volume24hUsd,
               pairCount: info.pairCount,
               warnings: info.warnings,
-              trust: tokenTrust({ address: info.address, verified: info.isCurated, riskLevel: info.riskLevel, warnings: info.warnings }),
+              ...(await (async () => {
+                const listing = await getListing(info.address)
+                const trust = tokenTrust({ address: info.address, listing, riskLevel: info.riskLevel, warnings: info.warnings })
+                return { verification: `${trust.level} (${listingSummary(listing)})`, trust }
+              })()),
               disclaimer:
                 'This is a liquidity/market-structure heuristic only. It cannot detect every honeypot, mint function, or malicious transfer tax. Always verify the contract yourself.',
             }

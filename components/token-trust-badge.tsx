@@ -1,38 +1,52 @@
 "use client"
 
 import { BadgeCheck, ShieldAlert, TriangleAlert } from "lucide-react"
-import type { TokenTrust } from "@/lib/token-trust"
+import { SOURCE_LABELS, listingSummary, type Listing, type TokenTrust } from "@/lib/token-trust"
 
 /**
  * Consistent verified / unverified + warning indicator.
- * Gold check = verified registry. Neutral "Unverified" pill otherwise.
+ * Gold check = verified (Coinbase, or 2+ of Coinbase/CMC/CoinGecko/DexScreener).
+ * Blue "Partial" = one source. Neutral "Unverified" = none. Pulse dot = still checking.
  * Amber triangle = caution, red shield = danger; hover/tap shows reasons.
  */
 export function TokenTrustBadge({
   trust,
   compact = false,
+  showSources = false,
   className = "",
 }: {
   trust: TokenTrust | null | undefined
   compact?: boolean
+  showSources?: boolean
   className?: string
 }) {
   if (!trust) return null
   const why = trust.reasons.join("\n")
+  const src = listingSummary(trust.listing)
   return (
     <span className={`inline-flex shrink-0 items-center gap-1 ${className}`}>
-      {trust.verified ? (
-        <span title="Verified — in the curated Bushido/Base registry" aria-label="Verified token" className="inline-flex">
+      {trust.level === "verified" ? (
+        <span title={`Verified — ${src}`} aria-label={`Verified token. ${src}`} className="inline-flex">
           <BadgeCheck className="h-3 w-3 text-[#e0b23a]" />
         </span>
-      ) : (
+      ) : trust.level === "partial" ? (
         <span
-          title="Unverified — not in the curated registry"
+          title={`Partially listed — ${src}`}
+          className="rounded border border-[#1652F0]/40 bg-[#1652F0]/10 px-1 text-[8px] uppercase leading-[14px] tracking-wide text-[#7fa3ff]"
+        >
+          {compact ? "1 src" : "Partial"}
+        </span>
+      ) : trust.level === "unverified" ? (
+        <span
+          title={`Unverified — ${src}`}
           className="rounded border border-zinc-600/40 bg-zinc-800/40 px-1 text-[8px] uppercase leading-[14px] tracking-wide text-zinc-400"
         >
           Unverified
         </span>
+      ) : (
+        <span title="Checking listings…" className="h-1.5 w-1.5 animate-pulse rounded-full bg-zinc-500" />
       )}
+      {showSources && trust.listing && <SourceChips listing={trust.listing} />}
       {trust.tier !== "none" && (
         <span
           title={why}
@@ -78,7 +92,7 @@ export function TrustAcknowledge({
         aria-label="I understand the token risks"
       />
       <span>
-        <span className="font-semibold">I understand this swap includes an unverified or flagged token</span> and I
+        <span className="font-semibold">I understand this swap includes a token that is not fully verified or is flagged</span> and I
         have checked the contract myself.
         {reasons.length > 0 && (
           <ul className="mt-1 list-disc pl-3.5 opacity-90">
@@ -89,5 +103,31 @@ export function TrustAcknowledge({
         )}
       </span>
     </label>
+  )
+}
+
+/** Per-source chips: "Coinbase ✓ CMC – CoinGecko ✓ DexScreener ✓". */
+export function SourceChips({ listing }: { listing: Listing }) {
+  return (
+    <span className="inline-flex flex-wrap gap-0.5" title={listingSummary(listing)}>
+      {(Object.keys(SOURCE_LABELS) as (keyof Listing)[]).map((k) => {
+        const v = listing[k]
+        return (
+          <span
+            key={k}
+            title={`${SOURCE_LABELS[k]}: ${v === true ? "listed" : v === false ? "not listed" : "not checked"}`}
+            className={`rounded px-1 text-[8px] leading-[14px] ${
+              v === true
+                ? "bg-[#e0b23a]/10 text-[#e0b23a]"
+                : v === false
+                  ? "bg-zinc-800/50 text-zinc-500"
+                  : "bg-zinc-800/30 text-zinc-600"
+            }`}
+          >
+            {SOURCE_LABELS[k]} {v === true ? "✓" : v === false ? "✗" : "–"}
+          </span>
+        )
+      })}
+    </span>
   )
 }

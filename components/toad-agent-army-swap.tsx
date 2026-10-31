@@ -3,6 +3,7 @@
 import { TokenLogo } from "@/components/token-logo"
 import { TokenTrustBadge, TrustAcknowledge } from "@/components/token-trust-badge"
 import { tokenTrust, needsAcknowledge } from "@/lib/token-trust"
+import { useListings, lk } from "@/lib/use-listings"
 import { useEffect, useMemo, useState } from "react"
 import useSWR from "swr"
 import {
@@ -150,9 +151,10 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
   }, [dustKey, threshold, target])
 
   const visible = [...dust, ...(showFlagged ? flagged : []), ...(showUnpriced ? unpriced : [])].slice(0, MAX_ROWS)
+  const listings = useListings(visible.map((t) => t.address))
   const selectedTokens = visible.filter((t) => selected.has(t.address.toLowerCase()))
   const selectedTrusts = selectedTokens.map((t) =>
-    tokenTrust({ address: t.address, verified: t.verified, suspicious: t.suspicious, symbol: t.symbol }),
+    tokenTrust({ address: t.address, listing: lk(listings, t.address), suspicious: t.suspicious, symbol: t.symbol }),
   )
   const riskyCount = selectedTrusts.filter((x) => needsAcknowledge(x)).length
   const flaggedSelected = selectedTrusts.filter((x) => x.tier === "danger").length
@@ -537,7 +539,7 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
                     <p className="flex items-center gap-1 truncate text-xs font-medium text-white">
                       {t.symbol}
                       <TokenTrustBadge
-                        trust={tokenTrust({ address: t.address, verified: t.verified, suspicious: t.suspicious })}
+                        trust={tokenTrust({ address: t.address, listing: lk(listings, t.address), suspicious: t.suspicious })}
                         compact
                       />
                       {t.suspicious && (
@@ -619,10 +621,11 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
                   trusts={[
                     {
                       verified: false,
+                      level: "unverified",
                       tier: flaggedSelected > 0 ? "danger" : "caution",
                       reasons: [
-                        `${riskyCount} of ${selectedTokens.length} selected tokens are unverified${flaggedSelected ? `, ${flaggedSelected} flagged as possible spam/honeypot` : ""}.`,
-                        "Unverified dust can carry transfer taxes or block sells; failed routes are skipped.",
+                        `${riskyCount} of ${selectedTokens.length} selected tokens are not fully verified (Coinbase / CMC / CoinGecko / DexScreener)${flaggedSelected ? `, ${flaggedSelected} flagged as possible spam/honeypot` : ""}.`,
+                        "Unlisted dust can carry transfer taxes or block sells; failed routes are skipped.",
                       ],
                     },
                   ]}

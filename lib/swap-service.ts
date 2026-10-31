@@ -15,7 +15,8 @@ import {
   type TokenMeta,
 } from './base-tokens'
 import { getTokenInfo, searchTokens, LOW_LIQUIDITY_USD, type TokenInfo } from './token-data'
-import { tokenTrust, type TokenTrust } from './token-trust'
+import { tokenTrust, type TokenTrust, type Listing } from './token-trust'
+import { getListings } from './token-verification'
 import { getRoute, buildSwap, type QuoteResult, type RouteSummary } from './kyberswap'
 
 /** Keep this much ETH back so a swap can't leave the wallet unable to pay gas. */
@@ -98,7 +99,7 @@ function collectWarnings(sellTok: ResolvedToken, buyTok: ResolvedToken, quote: Q
       requiresConfirmation = true
     }
     if (!info.isCurated) {
-      warnings.push(`${info.symbol} is not in the verified registry. Confirm the address is the token you intend to trade.`)
+      warnings.push(`${info.symbol} is not in the app's curated list. Confirm the address is the token you intend to trade.`)
     }
   }
 
@@ -110,9 +111,10 @@ function collectWarnings(sellTok: ResolvedToken, buyTok: ResolvedToken, quote: Q
   return { warnings, requiresConfirmation }
 }
 
-function trustOf(t: ResolvedToken): TokenTrust {
+function trustOf(t: ResolvedToken, L: Record<string, Listing>): TokenTrust {
   return tokenTrust({
     address: t.address,
+    listing: L[t.address.toLowerCase()],
     symbol: t.symbol,
     riskLevel: t.isNative ? null : t.info?.riskLevel ?? null,
     warnings: t.info?.warnings ?? [],
@@ -145,12 +147,15 @@ export async function quoteSwap(params: {
   if (amountRaw <= 0n) return { ok: false, error: 'Amount must be greater than zero.' }
 
   try {
-    const quote = await getRoute({
-      tokenIn: toRouterAddress(sellTok),
-      tokenOut: toRouterAddress(buyTok),
-      amountIn: amountRaw.toString(),
-      applyFee: params.applyFee ?? true,
-    })
+    const [quote, listings] = await Promise.all([
+      getRoute({
+        tokenIn: toRouterAddress(sellTok),
+        tokenOut: toRouterAddress(buyTok),
+        amountIn: amountRaw.toString(),
+        applyFee: params.applyFee ?? true,
+      }),
+      getListings([sellTok.address, buyTok.address]).catch(() => ({}) as Record<string, Listing>),
+    ])
 
     const sellAmount = formatUnits(quote.amountIn, sellTok.decimals)
     const buyAmount = formatUnits(quote.amountOut, buyTok.decimals)
@@ -185,8 +190,8 @@ export async function quoteSwap(params: {
         routeSummary: quote.routeSummary,
         warnings,
         requiresConfirmation,
-        sellTrust: trustOf(sellTok),
-        buyTrust: trustOf(buyTok),
+        sellTrust: trustOf(sellTok, listings),
+        buyTrust: trustOf(buyTok, listings),
       },
     }
   } catch (err) {

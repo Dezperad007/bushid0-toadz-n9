@@ -1,9 +1,10 @@
 "use client"
 
 import { TokenLogo } from "@/components/token-logo"
-import { TokenTrustBadge, TrustAcknowledge } from "@/components/token-trust-badge"
-import { tokenTrust, needsAcknowledge, type TokenTrust } from "@/lib/token-trust"
-import { useEffect, useMemo, useState } from "react"
+import { TokenTrustBadge, TrustAcknowledge, SourceChips } from "@/components/token-trust-badge"
+import { tokenTrust, needsAcknowledge, type TokenTrust, type Listing } from "@/lib/token-trust"
+import { useListings, lk } from "@/lib/use-listings"
+import { createContext, useContext, useEffect, useMemo, useState } from "react"
 import useSWR from "swr"
 import {
   ArrowDownUp,
@@ -40,7 +41,7 @@ export type TradeToken = {
   decimals: number
   logo: string | null
   verified: boolean
-  trust?: TokenTrust
+  risk?: { riskLevel?: string | null; warnings?: string[] | null; suspicious?: boolean }
   balance?: string
   balanceUSD?: number
   source: "wallet" | "curated" | "search"
@@ -81,7 +82,13 @@ type Quote = {
   buyTrust?: TokenTrust
 }
 
-const trustFor = (t: TradeToken) => t.trust ?? tokenTrust({ address: t.address, verified: t.verified, symbol: t.symbol })
+const ListingsCtx = createContext<Record<string, Listing>>({})
+const trustWith = (m: Record<string, Listing>, t: TradeToken) =>
+  tokenTrust({ address: t.address, listing: lk(m, t.address), ...t.risk })
+function useTrustFor() {
+  const m = useContext(ListingsCtx)
+  return (t: TradeToken) => trustWith(m, t)
+}
 
 type Phase = "idle" | "building" | "approving" | "signing" | "pending" | "done" | "submitted" | "error"
 
@@ -135,7 +142,7 @@ export function ToadAgentTrade({ walletAddress }: ToadAgentTradeProps) {
         decimals: t.decimals,
         logo: t.logo ?? CURATED.find((c) => sameAddr(c.address, t.address))?.logo ?? null,
         verified: t.verified,
-        trust: tokenTrust({ address: t.address, verified: t.verified, suspicious: t.suspicious }),
+        risk: { suspicious: t.suspicious },
         balance: t.balance,
         balanceUSD: t.balanceUSD,
         source: "wallet",
@@ -274,11 +281,13 @@ export function ToadAgentTrade({ walletAddress }: ToadAgentTradeProps) {
   const minReceived = quote ? Number(quote.buy.amount) * (1 - slippageBps / 10_000) : null
   const busy = phase === "building" || phase === "approving" || phase === "signing" || phase === "pending"
   const fromBal = balanceOf(fromToken)
-  const tradeTrusts = [quote?.sellTrust ?? trustFor(fromToken), quote?.buyTrust ?? trustFor(toToken)]
+  const listings = useListings([...tokenList.map((t) => t.address), fromToken.address, toToken.address])
+  const tradeTrusts = [trustWith(listings, fromToken), trustWith(listings, toToken)]
   const mustAck = !!quote && needsAcknowledge(...tradeTrusts)
   const insufficient = !!fromBal?.balance && Number(fromAmount || 0) > Number(fromBal.balance)
 
   return (
+    <ListingsCtx.Provider value={listings}>
     <div className="relative h-[440px]">
       {openPicker && (
         <TokenSheet
@@ -501,10 +510,12 @@ export function ToadAgentTrade({ walletAddress }: ToadAgentTradeProps) {
       </p>
     </div>
     </div>
+    </ListingsCtx.Provider>
   )
 }
 
 function TokenTrigger({ token, onOpen }: { token: TradeToken; onOpen: () => void }) {
+  const trustFor = useTrustFor()
   return (
     <button
       onClick={onOpen}
@@ -540,7 +551,8 @@ function TokenSheet({
       sameAddr(t.address, q),
   )
   // Live search once the local list runs thin, so any Base token is tradeable.
-  const shouldSearch = q.length >= 2 && local.length < 4
+  // Always hit live search for 2+ chars so any Base token (incl. Zora coins) shows up.
+  const shouldSearch = q.length >= 2
   const { data: remote, isLoading: searching } = useSWR<{ tokens?: any[] }>(
     shouldSearch ? `/api/tokens/search?q=${encodeURIComponent(q)}&limit=8` : null,
     fetcher,
@@ -555,14 +567,19 @@ function TokenSheet({
       decimals: r.decimals,
       logo: r.imageUrl ?? null,
       verified: !!r.isCurated,
-      trust: tokenTrust({ address: r.address, verified: !!r.isCurated, riskLevel: r.riskLevel, warnings: r.warnings }),
+      risk: { riskLevel: r.riskLevel, warnings: r.warnings },
       source: "search" as const,
     }))
+
+  const parent = useContext(ListingsCtx)
+  const searchListings = useListings(remoteTokens.map((t) => t.address))
+  const merged = useMemo(() => ({ ...parent, ...searchListings }), [parent, searchListings])
 
   const held = local.filter((t) => t.source === "wallet")
   const others = local.filter((t) => t.source !== "wallet")
 
   return (
+    <ListingsCtx.Provider value={merged}>
     <div className="absolute inset-0 z-20 flex flex-col bg-[#001126]">
       <div className="flex items-center justify-between border-b border-[#1652F0]/20 px-3 py-2">
         <span className="text-xs font-medium text-white">{side === "from" ? "You pay" : "You receive"}</span>
@@ -602,6 +619,7 @@ function TokenSheet({
         )}
       </div>
     </div>
+    </ListingsCtx.Provider>
   )
 }
 
@@ -610,6 +628,8 @@ function SheetLabel({ children }: { children: React.ReactNode }) {
 }
 
 function SheetRow({ t, onSelect }: { t: TradeToken; onSelect: (t: TradeToken) => void }) {
+  const trustFor = useTrustFor()
+  const trust = trustFor(t)
   return (
     <button
       onClick={() => onSelect(t)}
@@ -619,9 +639,10 @@ function SheetRow({ t, onSelect }: { t: TradeToken; onSelect: (t: TradeToken) =>
       <div className="min-w-0 flex-1 text-left">
         <span className="flex items-center gap-1 text-xs text-white">
           <span className="truncate">{t.symbol}</span>
-          <TokenTrustBadge trust={trustFor(t)} />
+          <TokenTrustBadge trust={trust} />
         </span>
         <span className="block truncate text-[10px] text-zinc-500">{t.name}</span>
+        {trust.listing && <SourceChips listing={trust.listing} />}
       </div>
       {t.balance && Number(t.balance) > 0 && (
         <div className="shrink-0 text-right">
