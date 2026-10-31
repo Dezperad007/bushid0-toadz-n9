@@ -2145,9 +2145,17 @@ ${shareUrl}`
                 <div className="space-y-2 text-xs">
                   <div className="flex justify-between">
                     <span>Network:</span>
-                    <span className={isOnBase ? "text-green-400" : "text-yellow-400"}>
-                      {isOnBase ? "Base ✅" : "Wrong Network"}
-                    </span>
+                    {isOnBase ? (
+                      <span className="inline-flex items-center gap-1 font-medium text-[#3B82F6]">
+                        Base
+                        <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" aria-hidden fill="none">
+                          <circle cx="8" cy="8" r="7.25" stroke="currentColor" strokeWidth="1.5" />
+                          <path d="M4.75 8.25l2.1 2.1 4.4-4.6" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
+                        </svg>
+                      </span>
+                    ) : (
+                      <span className="text-yellow-400">Wrong Network</span>
+                    )}
                   </div>
                   {isOnBase && currentBalances.userAddress && (
                     <>
