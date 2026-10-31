@@ -370,7 +370,28 @@ async function hasLeaderboardView(): Promise<boolean> {
   return !error
 }
 
+// Warm-instance cache: repeat loads within 60s skip Supabase + profile enrichment.
+const LB_CACHE_TTL_MS = 60_000
+const lbCache = new Map<string, { at: number; body: any; status: number; headers: Record<string, string> }>()
+
 export async function GET(request: NextRequest): Promise<NextResponse<LeaderboardResponse>> {
+  const u = new URL(request.url)
+  const key = [...u.searchParams.entries()].sort().map(([k, v]) => `${k}=${v}`).join("&")
+  const hit = lbCache.get(key)
+  if (hit && Date.now() - hit.at < LB_CACHE_TTL_MS) {
+    return NextResponse.json(hit.body, { status: hit.status, headers: { ...hit.headers, "X-Leaderboard-Cache": "HIT" } })
+  }
+  const res = await computeLeaderboard(request)
+  if (res.status === 200) {
+    const body = await res.clone().json()
+    if (lbCache.size > 500) lbCache.clear()
+    lbCache.set(key, { at: Date.now(), body, status: 200, headers: Object.fromEntries(res.headers.entries()) })
+  }
+  res.headers.set("X-Leaderboard-Cache", "MISS")
+  return res
+}
+
+async function computeLeaderboard(request: NextRequest): Promise<NextResponse<LeaderboardResponse>> {
   try {
     const { searchParams } = new URL(request.url)
     const page = Math.max(1, Number.parseInt(searchParams.get("page") || "1") || 1)
@@ -561,7 +582,7 @@ export async function GET(request: NextRequest): Promise<NextResponse<Leaderboar
     return NextResponse.json(response, {
       headers: personal
         ? { "Cache-Control": "no-cache, no-store, must-revalidate", Pragma: "no-cache", Expires: "0" }
-        : { "Cache-Control": "public, max-age=0, s-maxage=30, stale-while-revalidate=120" },
+        : { "Cache-Control": "public, max-age=0, s-maxage=60, stale-while-revalidate=300" },
     })
   } catch (error) {
     console.error("🏆 Leaderboard error:", error)

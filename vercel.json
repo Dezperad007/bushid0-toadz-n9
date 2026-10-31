@@ -10,7 +10,7 @@
   "crons": [
     {
       "path": "/api/daily-notifications",
-      "schedule": "0 15 * * *"
+      "schedule": "0 14 * * *"
     },
     {
       "path": "/api/weekly-reset",
