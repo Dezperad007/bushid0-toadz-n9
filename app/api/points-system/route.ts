@@ -292,6 +292,10 @@ export async function POST(request: NextRequest) {
 
 // PATCH endpoint to handle post-claim point deductions
 export async function PATCH(request: NextRequest) {
+  // Only reachable via /api/auth/points, which verifies the caller and pins fid to them.
+  if (!isInternalRequest(request)) {
+    return NextResponse.json({ error: "Unauthorized. Use /api/auth/points." }, { status: 401 })
+  }
   try {
     const __jb292 = await parseJsonBody(request)
     if (!__jb292.ok) return badJsonResponse()

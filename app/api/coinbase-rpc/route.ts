@@ -2,8 +2,10 @@ import { parseJsonBody, badJsonResponse } from "@/lib/json-body"
 import { type NextRequest, NextResponse } from "next/server"
 
 // Coinbase Developer Platform configuration
-const COINBASE_API_URL = process.env.COINBASE_RPC_URL || ""
-const COINBASE_API_KEY = process.env.COINBASE_API_KEY || ""
+// CDP Node RPC embeds the client key in the URL; COINBASE_RPC_URL overrides it if set.
+const CDP_CLIENT_KEY = process.env.COINBASE_CLIENT_KEY || process.env.NEXT_PUBLIC_COINBASE_CLIENT_KEY || ""
+const COINBASE_API_URL =
+  process.env.COINBASE_RPC_URL || (CDP_CLIENT_KEY ? `https://api.developer.coinbase.com/rpc/v1/base/${CDP_CLIENT_KEY}` : "")
 
 interface CoinbaseRPCRequest {
   jsonrpc: string
@@ -23,7 +25,7 @@ interface CoinbaseRPCResponse {
 }
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
-  if (!COINBASE_API_URL || !COINBASE_API_KEY) {
+  if (!COINBASE_API_URL) {
     return NextResponse.json({ error: "Coinbase RPC not configured" }, { status: 503 })
   }
   try {
@@ -36,8 +38,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${COINBASE_API_KEY}`,
-        "User-Agent": "ToadTracker/1.0",
+        "User-Agent": "BushidoToadz/1.0",
       },
       body: JSON.stringify(body),
     })
@@ -68,7 +69,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
 // Helper function for common RPC calls
 export async function GET(request: NextRequest): Promise<NextResponse> {
-  if (!COINBASE_API_URL || !COINBASE_API_KEY) {
+  if (!COINBASE_API_URL) {
     return NextResponse.json({ error: "Coinbase RPC not configured" }, { status: 503 })
   }
   const { searchParams } = new URL(request.url)
@@ -118,8 +119,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${COINBASE_API_KEY}`,
-        "User-Agent": "ToadTracker/1.0",
+        "User-Agent": "BushidoToadz/1.0",
       },
       body: JSON.stringify(rpcRequest),
     })

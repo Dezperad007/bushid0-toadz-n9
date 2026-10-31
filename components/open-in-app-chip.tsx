@@ -16,31 +16,28 @@ function canonicalTarget(): string {
 function universalLink(target: string): string {
   return `https://go.cb-w.com/dapp?cb_url=${encodeURIComponent(target)}`
 }
-// iOS: the universal link works. Android: go.cb-w.com isn't reliably claimed as an App Link,
-// and an intent:// pinned to package org.toshi fell through to its fallback on a real device.
-// So on Android fire the app's own custom scheme directly (package-agnostic: whichever installed
-// Coinbase/Base Wallet build registers cbwallet:// handles it); if the page is still visible
-// after 1.6s the app didn't open, so fall back to the universal link (store if not installed).
+// iOS: the universal link works.
+// Android: the old flow fired cbwallet://miniapp and, if the page was still "visible" after
+// 1.6s, navigated to go.cb-w.com. Chrome often keeps the page visible while it shows its
+// external-app prompt (or while the app cold-starts), so the timer fired and go.cb-w.com sent
+// the user to the Play Store, even with the app installed. The Coinbase Wallet app (package
+// org.toshi) registers cbwallet://dapp?url= (the documented host; "miniapp" is not), so use an
+// intent:// URL for that host. Chrome then opens the app directly when it is installed, and
+// only uses S.browser_fallback_url (the store/universal link) when it is not. There is no JS timer.
 // farcaster.xyz is the current domain; warpcast.com only 301s here.
 const FARCASTER_URL = `https://farcaster.xyz/~/frames/launch?domain=${APP_DOMAIN}`
 
+function androidIntent(target: string): string {
+  return (
+    `intent://dapp?url=${encodeURIComponent(target)}` +
+    `#Intent;scheme=cbwallet;package=org.toshi;` +
+    `S.browser_fallback_url=${encodeURIComponent(universalLink(target))};end`
+  )
+}
+
 function openInCoinbaseWallet() {
   const target = canonicalTarget()
-  const universal = universalLink(target)
-  if (!/Android/i.test(navigator.userAgent)) {
-    window.location.href = universal
-    return
-  }
-  let left = false
-  const onHide = () => { if (document.visibilityState === "hidden") left = true }
-  document.addEventListener("visibilitychange", onHide)
-  window.addEventListener("pagehide", onHide)
-  window.location.href = `cbwallet://miniapp?url=${encodeURIComponent(target)}`
-  window.setTimeout(() => {
-    document.removeEventListener("visibilitychange", onHide)
-    window.removeEventListener("pagehide", onHide)
-    if (!left && document.visibilityState === "visible") window.location.href = universal
-  }, 1600)
+  window.location.href = /Android/i.test(navigator.userAgent) ? androidIntent(target) : universalLink(target)
 }
 
 /**

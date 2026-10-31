@@ -4,7 +4,7 @@ import { NextResponse, type NextRequest } from "next/server"
  * Deep link redirect for opening the mini app in Farcaster/Base clients.
  * 
  * Usage: Share https://bushidotoadz.world/api/open  
- * Or link from bushidotoadtracker.world -> /api/open
+ * 
  * 
  * - Android Base app: uses go.cb-w.com universal link to open dapp browser
  * - iOS: uses Warpcast universal link  
@@ -23,7 +23,10 @@ export async function GET(request: NextRequest) {
     // Base/Coinbase app's browser. intent:// with a package name is unreliable
     // (it depends on the app's intent filters and exact package), which is why the
     // previous approach failed to open the app.
-    const baseAppUrl = `https://go.cb-w.com/dapp?cb_url=${encodedUrl}`
+    // intent:// for cbwallet://dapp (package org.toshi): Chrome opens the installed app directly
+    // and only uses the store/universal-link fallback when it isn't installed.
+    const universal = `https://go.cb-w.com/dapp?cb_url=${encodedUrl}`
+    const baseAppUrl = `intent://dapp?url=${encodedUrl}#Intent;scheme=cbwallet;package=org.toshi;S.browser_fallback_url=${encodeURIComponent(universal)};end`
     // Serve an HTML page that triggers it, with manual fallback links.
     return new NextResponse(
       `<!DOCTYPE html><html><head>

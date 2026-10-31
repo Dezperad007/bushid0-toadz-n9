@@ -1343,11 +1343,10 @@ ${shareUrl}`
         const token = details?.token
         const url = details?.url
         if (!token || !url || !user?.fid) return
-        await fetch("/api/save-notification-token", {
+        await authFetch(sdk, "/api/save-notification-token", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            fid: user.fid,
             token,
             url,
             appFid: isBaseApp ? 309857 : 9152,
@@ -1357,7 +1356,7 @@ ${shareUrl}`
         console.error("[v0] Failed to save notification token:", err)
       }
     },
-    [user?.fid, isBaseApp],
+    [user?.fid, isBaseApp, sdk],
   )
 
   // Auto-prompt to add the mini app on open (Farcaster + Base app) when it isn't added yet.

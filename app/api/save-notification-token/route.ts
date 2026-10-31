@@ -1,6 +1,7 @@
 import { parseJsonBody, badJsonResponse } from "@/lib/json-body"
 import { type NextRequest, NextResponse } from "next/server"
 import { createClient } from "@supabase/supabase-js"
+import { getVerifiedIdentity } from "@/lib/verified-identity"
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -12,12 +13,15 @@ const supabase = createClient(
 // even if the webhook verification fails or is delayed
 export async function POST(request: NextRequest) {
   try {
+    const identity = await getVerifiedIdentity(request)
+    if (!identity) return NextResponse.json({ error: "Authentication required" }, { status: 401 })
     const __jb13 = await parseJsonBody(request)
     if (!__jb13.ok) return badJsonResponse()
-    const { fid, token, url, appFid } = __jb13.data
+    const { token, url, appFid } = __jb13.data
+    const fid = identity.fid
 
-    if (!fid || !token || !url) {
-      return NextResponse.json({ error: "Missing fid, token, or url" }, { status: 400 })
+    if (!token || !url) {
+      return NextResponse.json({ error: "Missing token or url" }, { status: 400 })
     }
 
     // app_fid distinguishes the host: 9152 = Farcaster/Warpcast, 309857 = Base App.

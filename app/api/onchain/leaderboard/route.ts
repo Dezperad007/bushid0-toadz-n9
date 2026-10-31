@@ -142,6 +142,16 @@ export async function GET(request: NextRequest) {
       },
     )
   } catch (error) {
+    if (error instanceof Error && error.message.includes("TOAD_POINTS_ADDRESS not set")) {
+      // On-chain points contract not configured: empty board, not a server error.
+      return NextResponse.json<LeaderboardResponse>({
+        users: [],
+        totalUsers: 0,
+        lastUpdated: new Date().toISOString(),
+        source: "onchain-not-configured",
+        pagination: { currentPage: 1, totalPages: 0, hasNextPage: false, hasPreviousPage: false },
+      })
+    }
     console.error("onchain leaderboard error:", error)
     return NextResponse.json<LeaderboardResponse>(
       {

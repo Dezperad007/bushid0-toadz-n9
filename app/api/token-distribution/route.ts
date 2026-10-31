@@ -354,6 +354,10 @@ export async function POST(request: NextRequest): Promise<NextResponse<TokenDist
 }
 
 export async function GET(request: NextRequest) {
+  // Wallet address and balances are operator-only.
+  if (!isInternalRequest(request)) {
+    return NextResponse.json({ configured: !!DISTRIBUTION_CONFIG.distributionWalletPrivateKey })
+  }
   try {
     if (!DISTRIBUTION_CONFIG.distributionWalletPrivateKey) {
       return NextResponse.json({

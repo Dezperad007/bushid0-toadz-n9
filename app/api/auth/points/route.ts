@@ -171,6 +171,7 @@ export async function PATCH(request: NextRequest) {
         method: "PATCH",
         headers: {
           "Content-Type": "application/json",
+          ...internalAuthHeaders(),
         },
         body: JSON.stringify({
           fid: userFid,
@@ -202,6 +203,7 @@ export async function PATCH(request: NextRequest) {
         method: "PATCH",
         headers: {
           "Content-Type": "application/json",
+          ...internalAuthHeaders(),
         },
         body: JSON.stringify({
           fid: userFid,
