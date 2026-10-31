@@ -1,3 +1,4 @@
+import { isInternalRequest } from "@/lib/internal-auth"
 import { type NextRequest, NextResponse } from "next/server"
 import { supabase } from "@/lib/database"
 
@@ -5,6 +6,8 @@ import { supabase } from "@/lib/database"
 // Returns totals by category, by event_type, and a recent-events feed.
 // Optional ?days=7 window (default 30, max 365) and ?limit=20 for the feed.
 export async function GET(req: NextRequest) {
+  // Per-event fid/wallet data: operators only (internal secret). No app page calls this.
+  if (!isInternalRequest(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   try {
     const { searchParams } = new URL(req.url)
     const days = Math.min(Math.max(Number.parseInt(searchParams.get("days") || "30", 10) || 30, 1), 365)

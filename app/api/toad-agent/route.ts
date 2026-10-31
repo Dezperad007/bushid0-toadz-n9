@@ -19,7 +19,8 @@ import { quoteSwap as quoteSwapService, resolveTradeToken, validateBalance } fro
 import { getTokenInfo, searchTokens, getTrendingTokens as fetchTrending } from '@/lib/token-data'
 import { parseUnits } from '@/lib/base-tokens'
 import { pickDailyMessage, pickDailyRiddle } from '@/lib/toby-lore'
-import { rateLimit, clientIp } from '@/lib/rate-limit'
+import { rateLimit, sharedRateLimit, clientIp, type RateLimitResult } from '@/lib/rate-limit'
+import { getVerifiedIdentity } from '@/lib/verified-identity'
 import { searchLorePosts } from '@/lib/lore-x'
 import { getVaultOwnerKey } from '@/lib/vault-identity'
 import { isSealedNft, MAX_SAVED_WALLETS } from '@/lib/tobyworld-nfts'
@@ -659,9 +660,19 @@ export async function POST(req: NextRequest) {
     const { messages, walletAddress: bodyWalletAddress }: { messages: UIMessage[]; walletAddress?: string } = body
 
 
-    // Get wallet address from body (preferred) or header (fallback)
-    const walletAddress = bodyWalletAddress || req.headers.get('x-wallet-address')
+    // Signed-in visitors only (Farcaster Quick Auth JWT or SIWE wallet session):
+    // the model costs money per message, so anonymous callers are turned away.
+    const identity = await getVerifiedIdentity(req)
+    if (!identity) {
+      return NextResponse.json(
+        { error: 'sign_in_required', message: 'The toad only speaks with known travellers. Sign in to chat.' },
+        { status: 401 },
+      )
+    }
 
+    // Wallet-session users chat as their signed wallet; Farcaster users may pick any connected wallet.
+    const walletAddress =
+      identity.kind === 'wallet' ? identity.wallet : bodyWalletAddress || req.headers.get('x-wallet-address')
 
     if (!walletAddress) {
       return NextResponse.json({ error: 'Wallet address required' }, { status: 400 })
@@ -673,15 +684,26 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'No message to answer' }, { status: 400 })
     }
 
-    // Per-wallet and per-IP burst guard (in-memory, per instance). The model
-    // provider also enforces a team-wide limit; this keeps one client from
-    // draining it for everyone.
-    const rlWallet = rateLimit(`toad-agent:w:${walletAddress.toLowerCase()}`, 6, 60_000)
-    const rlIp = rateLimit(`toad-agent:ip:${clientIp(req.headers)}`, 12, 60_000)
-    if (!rlWallet.ok || !rlIp.ok) {
-      const retryAfter = Math.max(1, Math.ceil((Math.max(rlWallet.resetAt, rlIp.resetAt) - Date.now()) / 1000))
+    // Limits: 20 messages/hour per signed-in user and 60/hour per IP (shared across
+    // instances via Supabase, falling back to in-memory), plus a short burst guard.
+    const HOUR = 3_600_000
+    const ip = clientIp(req.headers)
+    const userKey = `toad-agent:u:${identity.fid}`
+    const ipKey = `toad-agent:ip:${ip}`
+    const [hourUser, hourIp] = await Promise.all([
+      sharedRateLimit(userKey, 20, HOUR),
+      sharedRateLimit(ipKey, 60, HOUR),
+    ])
+    const checks: RateLimitResult[] = [
+      hourUser ?? rateLimit(userKey, 20, HOUR),
+      hourIp ?? rateLimit(ipKey, 60, HOUR),
+      rateLimit(`toad-agent:burst:${identity.fid}`, 6, 60_000),
+    ]
+    const blocked = checks.filter((c) => !c.ok)
+    if (blocked.length) {
+      const retryAfter = Math.max(1, Math.ceil((Math.max(...blocked.map((c) => c.resetAt)) - Date.now()) / 1000))
       return NextResponse.json(
-        { error: 'rate_limited', message: 'The toad needs a breath. Try again in a moment.', retryAfter },
+        { error: 'rate_limited', message: 'The toad needs a breath. Try again a little later.', retryAfter },
         { status: 429, headers: { 'Retry-After': String(retryAfter) } },
       )
     }
@@ -689,7 +711,7 @@ export async function POST(req: NextRequest) {
     const recentMessages = messages.slice(-24)
 
     // toad agent∅07 is free for every connected wallet.
-    const actorFid: number | null = null
+    const actorFid: number | null = identity.kind === 'farcaster' ? identity.fid : null
     void track.agentMessage(actorFid, walletAddress, { messageCount: messages?.length ?? 0 })
 
   // Get base URL for internal API calls - use the request's origin, corrected

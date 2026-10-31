@@ -139,8 +139,10 @@ function LeaderboardContent() {
   const data = await response.json()
   setLeaderboard(data)
   // Set current user position if returned (for users not in top 50)
-  if (data.currentUser) {
-    setCurrentUserPosition(data.currentUser)
+  // Own rank stays pinned: API sends it when off this page; otherwise use the flagged row.
+  const ownRow = data.currentUser || (data.users || []).find((u: LeaderboardUser) => u.isCurrentUser)
+  if (ownRow) {
+    setCurrentUserPosition(ownRow)
   } else {
     setCurrentUserPosition(null)
   }

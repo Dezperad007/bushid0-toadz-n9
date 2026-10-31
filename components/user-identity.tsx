@@ -38,6 +38,8 @@ export function UserIdentity({ address, fid, username, displayName, pfpUrl, size
             src={pfpUrl || "/placeholder.svg"}
             alt={displayedName}
             className="w-full h-full object-cover"
+            loading="lazy"
+            decoding="async"
             onError={(e) => {
               const target = e.target as HTMLImageElement
               target.style.display = "none"

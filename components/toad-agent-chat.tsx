@@ -1,6 +1,8 @@
 "use client"
 
 import { vaultOwnerHeaders } from "@/lib/vault-owner-client"
+import { authFetch } from "@/lib/auth-fetch"
+import { ensureWalletSession } from "@/lib/siwe-message"
 import { useState, useRef, useEffect } from "react"
 import Image from "next/image"
 import { useChat } from "@ai-sdk/react"
@@ -66,7 +68,7 @@ export function ToadAgentChat() {
   const scrollRef = useRef<HTMLDivElement>(null)
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
-  const { address: wagmiAddress } = useAccount()
+  const { address: wagmiAddress, connector } = useAccount()
   const { sdk, isFarcasterEnvironment } = useFarcasterSDK()
   // Same persisted wallet source the rest of the app uses (localStorage + auto-connect).
   const appWallet = useWallet(sdk, isFarcasterEnvironment)
@@ -135,11 +137,55 @@ export function ToadAgentChat() {
     }
   }, [sdk, wagmiAddress, appWallet.address, appWallet.userDisconnected, isFarcasterEnvironment])
 
+  // Fade the floating bubble while the page scrolls so it never sits on top of card text.
+  const [scrolling, setScrolling] = useState(false)
+  useEffect(() => {
+    let t: ReturnType<typeof setTimeout> | undefined
+    const onScroll = () => {
+      setScrolling(true)
+      clearTimeout(t)
+      t = setTimeout(() => setScrolling(false), 900)
+    }
+    window.addEventListener("scroll", onScroll, { passive: true })
+    return () => {
+      window.removeEventListener("scroll", onScroll)
+      clearTimeout(t)
+    }
+  }, [])
+
+  // Latest auth context for the chat transport (created once by useChat).
+  const authRef = useRef<{ sdk: any; inFarcaster: boolean; address: string | null; connector: any }>({
+    sdk: null,
+    inFarcaster: false,
+    address: null,
+    connector: null,
+  })
+  authRef.current = { sdk, inFarcaster: !!isFarcasterEnvironment, address: userAddress || null, connector }
+
+  /** Signed request: Quick Auth in Farcaster, SIWE session elsewhere (asks the wallet to sign once if needed). */
+  const agentFetch = async (url: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const a = authRef.current
+    const target = String(url)
+    const res = await authFetch(a.inFarcaster ? a.sdk : null, target, init ?? {})
+    if (res.status !== 401 || a.inFarcaster || !a.address) return res
+    try {
+      const provider =
+        (await a.connector?.getProvider?.()) || (typeof window !== "undefined" ? (window as any).ethereum : null)
+      if (!provider?.request) return res
+      await ensureWalletSession(provider, a.address)
+    } catch (e) {
+      console.warn("[toad-agent] wallet sign-in skipped:", e instanceof Error ? e.message : e)
+      return res
+    }
+    return authFetch(null, target, init ?? {})
+  }
+
   const { messages, sendMessage, status, stop, setMessages, error, regenerate } = useChat({
     transport: new DefaultChatTransport({
       api: "/api/toad-agent",
       // Lets the agent see the same saved-wallet list as the vault.
       headers: () => vaultOwnerHeaders(),
+      fetch: agentFetch as typeof fetch,
     }),
     onError: (err) => {
       console.error("[v0] Chat onError:", err)
@@ -204,7 +250,7 @@ export function ToadAgentChat() {
     <>
       {/* Floating bubble: agent portrait with the orbiting label */}
       <div
-        className={`fixed z-[9990] select-none transition-[left,right,bottom] duration-300 ${bubble.dragging ? "cursor-grabbing" : "cursor-grab"}`}
+        className={`fixed z-[9990] select-none transition-[left,right,bottom,opacity] duration-300 ${scrolling && !isOpen && !bubble.dragging ? "opacity-30" : "opacity-100"} ${bubble.dragging ? "cursor-grabbing" : "cursor-grab"}`}
         style={bubble.style}
         {...bubble.handlers}
         onDragStart={(e) => e.preventDefault()}
@@ -479,8 +525,10 @@ export function ToadAgentChat() {
                       <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
                       <div className="flex-1 text-[11px] leading-relaxed text-amber-200/90">
                         {/rate_limited|rate limit|429|too many/i.test(error.message)
-                          ? "The pond is crowded, so the toad needs a breath. Wait a minute. "
-                          : "The mist swallowed that reply. "}
+                          ? "The toad has spoken much this hour and needs a breath. Return a little later. "
+                          : /sign_in_required|401|unauthorized/i.test(error.message)
+                            ? "The toad only speaks with known travellers. Sign the message in your wallet to begin. "
+                            : "The mist swallowed that reply. "}
                         <button
                           type="button"
                           onClick={() => regenerate()}

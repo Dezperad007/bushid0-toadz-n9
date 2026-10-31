@@ -173,50 +173,50 @@ async function enrichUserDataLive(users: any[], currentFid: number | null = null
   const farcasterUsers = users.filter(user => user.fid && user.fid > 0)
   const walletUsers = users.filter(user => !user.fid && user.wallet_address)
 
-  // Batch fetch Farcaster profiles (single API call for all users)
-  let farcasterProfiles = new Map()
-  if (farcasterUsers.length > 0) {
-    const fids = farcasterUsers.map(u => u.fid)
-    farcasterProfiles = await batchFetchFarcasterUsers(fids)
-  }
+  // The three profile lookups are independent: run them together, each capped so
+  // one slow upstream (Neynar, Base profiles) can't stall the whole board.
+  const withTimeout = <T,>(p: Promise<T>, ms: number, fallback: T): Promise<T> =>
+    Promise.race([p.catch(() => fallback), new Promise<T>((r) => setTimeout(() => r(fallback), ms))])
 
-  // Batch fetch Base App profiles (use lowercase addresses for consistent lookups)
-  let baseAppProfiles = new Map()
-  if (walletUsers.length > 0) {
-    const addresses = walletUsers.map(user => user.wallet_address?.toLowerCase()).filter(Boolean) as string[]
-    baseAppProfiles = await baseAppProfileService.batchFetchProfiles(addresses)
-  }
+  const allWalletAddresses = [...new Set(users.map((u) => u.wallet_address?.toLowerCase()).filter(Boolean) as string[])]
+  const walletAddresses = [
+    ...new Set(walletUsers.map((user) => user.wallet_address?.toLowerCase()).filter(Boolean) as string[]),
+  ]
 
-  // Batch fetch custom profiles from user_profiles by wallet_address
-  // This handles cases where custom profile was saved with a different FID
-  const allWalletAddresses = users
-    .map(u => u.wallet_address?.toLowerCase())
-    .filter(Boolean) as string[]
-  
-  let customProfilesByWallet = new Map<string, { custom_display_name?: string; custom_pfp_url?: string }>()
-  if (allWalletAddresses.length > 0) {
-    // Use .in() with lowercase addresses for batch lookup
-    const { data: customProfiles, error: customError } = await supabase
-      .from("user_profiles")
-      .select("wallet_address, custom_display_name, custom_pfp_url")
-      .not("custom_display_name", "is", null)
-    
-    if (customError) {
-    }
-    
-    if (customProfiles && customProfiles.length > 0) {
-      for (const profile of customProfiles) {
-        if (profile.wallet_address) {
-          const lowerAddr = profile.wallet_address.toLowerCase()
-          // Only add if this wallet is in our current batch
-          if (allWalletAddresses.includes(lowerAddr)) {
-            customProfilesByWallet.set(lowerAddr, {
-              custom_display_name: profile.custom_display_name,
-              custom_pfp_url: profile.custom_pfp_url,
-            })
-          }
-        }
-      }
+  const [farcasterProfiles, baseAppProfiles, customRows] = await Promise.all([
+    farcasterUsers.length > 0
+      ? withTimeout(batchFetchFarcasterUsers(farcasterUsers.map((u) => u.fid)), 2500, new Map())
+      : Promise.resolve(new Map()),
+    walletAddresses.length > 0
+      ? withTimeout(baseAppProfileService.batchFetchProfiles(walletAddresses), 2000, new Map() as any)
+      : Promise.resolve(new Map() as any),
+    allWalletAddresses.length > 0
+      ? withTimeout(
+          (async () => {
+            const { data } = await supabase
+              .from("user_profiles")
+              .select("wallet_address, custom_display_name, custom_pfp_url")
+              .not("custom_display_name", "is", null)
+              .in("wallet_address", [
+                ...new Set([...allWalletAddresses, ...(users.map((u) => u.wallet_address).filter(Boolean) as string[])]),
+              ])
+            return data ?? []
+          })(),
+          2500,
+          [] as any[],
+        )
+      : Promise.resolve([] as any[]),
+  ])
+
+  // Custom profile may be stored under a different FID; keyed by wallet (lower-case).
+  const customProfilesByWallet = new Map<string, { custom_display_name?: string; custom_pfp_url?: string }>()
+  for (const profile of customRows) {
+    const lowerAddr = profile.wallet_address?.toLowerCase()
+    if (lowerAddr && allWalletAddresses.includes(lowerAddr)) {
+      customProfilesByWallet.set(lowerAddr, {
+        custom_display_name: profile.custom_display_name,
+        custom_pfp_url: profile.custom_pfp_url,
+      })
     }
   }
 
@@ -373,8 +373,8 @@ async function hasLeaderboardView(): Promise<boolean> {
 export async function GET(request: NextRequest): Promise<NextResponse<LeaderboardResponse>> {
   try {
     const { searchParams } = new URL(request.url)
-    const page = Number.parseInt(searchParams.get("page") || "1")
-    const limit = Number.parseInt(searchParams.get("limit") || "50")
+    const page = Math.max(1, Number.parseInt(searchParams.get("page") || "1") || 1)
+    const limit = Math.min(100, Math.max(1, Number.parseInt(searchParams.get("limit") || "50") || 50))
     const search = searchParams.get("search") || ""
     const currentFid = searchParams.get("currentFid") ? Number(searchParams.get("currentFid")) : null
     const currentWallet = searchParams.get("currentWallet")?.toLowerCase() || null
@@ -556,12 +556,12 @@ export async function GET(request: NextRequest): Promise<NextResponse<Leaderboar
     }
 
 
+    // Anonymous pages are identical for everyone: let the CDN serve them for 30s.
+    const personal = !!(currentFid || normalizedCurrentWallet)
     return NextResponse.json(response, {
-      headers: {
-        "Cache-Control": "no-cache, no-store, must-revalidate",
-        Pragma: "no-cache",
-        Expires: "0",
-      },
+      headers: personal
+        ? { "Cache-Control": "no-cache, no-store, must-revalidate", Pragma: "no-cache", Expires: "0" }
+        : { "Cache-Control": "public, max-age=0, s-maxage=30, stale-while-revalidate=120" },
     })
   } catch (error) {
     console.error("🏆 Leaderboard error:", error)

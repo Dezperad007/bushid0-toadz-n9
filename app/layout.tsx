@@ -1,6 +1,5 @@
 import type React from "react"
 import type { Metadata } from "next"
-import Script from "next/script"
 import { Raleway, Cinzel } from 'next/font/google'
 import "./globals.css"
 import { ThemeProvider } from "@/components/theme-provider"
@@ -190,12 +189,7 @@ export default function RootLayout({
         <link rel="dns-prefetch" href="//basescan.org" />
       </head>
       <body className="font-sans" suppressHydrationWarning>
-        {/* Base Builder tracking - loaded via next/script to avoid raw <script> render errors */}
-        <Script
-          src="https://www.base.org/js/base-builder.js"
-          data-base-builder-id="bc_t3g7mv1a"
-          strategy="afterInteractive"
-        />
+        {/* Base Builder script removed: base.org/js/base-builder.js now 404s (console error on every page). */}
         {/* app shell */}
         <ErrorBoundary>
           <MobileErrorBoundary>

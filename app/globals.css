@@ -505,3 +505,10 @@ button[style*="position: absolute"][style*="bottom"] {
 }
 .divine-cta:hover { filter: brightness(1.07); }
 .divine-cta:disabled { opacity: 0.6; }
+
+/* Room below the last card for the floating toad agent bubble (56px + margins). */
+@media (max-width: 640px) {
+  body {
+    padding-bottom: calc(88px + env(safe-area-inset-bottom));
+  }
+}
