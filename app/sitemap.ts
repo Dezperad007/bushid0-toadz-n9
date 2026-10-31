@@ -4,7 +4,7 @@ const BASE = process.env.NEXT_PUBLIC_BASE_URL || "https://bushidotoadz.world"
 
 export default function sitemap(): MetadataRoute.Sitemap {
   const now = new Date()
-  return ["", "/leaderboard", "/game", "/vault", "/notifications"].map((path) => ({
+  return ["", "/leaderboard", "/game", "/vault"].map((path) => ({
     url: `${BASE}${path}`,
     lastModified: now,
     changeFrequency: path === "/leaderboard" ? "hourly" : "weekly",

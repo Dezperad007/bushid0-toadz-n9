@@ -40,7 +40,7 @@ export class MobileErrorBoundary extends React.Component<Props, State> {
 
             <button
               onClick={() => window.location.reload()}
-              className="w-full bg-[#7B61FF] hover:bg-[#1652F0] text-white py-2 px-4 rounded transition-colors duration-200"
+              className="w-full bg-[#3B82F6] hover:bg-[#1652F0] text-white py-2 px-4 rounded transition-colors duration-200"
             >
               Refresh Page
             </button>

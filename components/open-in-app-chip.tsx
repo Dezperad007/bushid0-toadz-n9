@@ -30,7 +30,6 @@ const FARCASTER_URL = `https://farcaster.xyz/~/frames/launch?domain=${APP_DOMAIN
  */
 export function OpenInAppChip() {
   const [open, setOpen] = useState(false)
-  const [copied, setCopied] = useState(false)
 
   return (
     <div
@@ -66,25 +65,11 @@ export function OpenInAppChip() {
           </a>
           <a
             href={FARCASTER_URL}
-            className="flex items-center gap-2 border-t border-white/10 px-3 py-2 text-[#c4b0ef] transition-colors hover:bg-[#8A63D2]/20"
+            className="flex items-center gap-2 border-t border-white/10 px-3 py-2 text-blue-100 transition-colors hover:bg-[#8A63D2]/20"
           >
             <span className="h-2 w-2 rounded-full bg-[#8A63D2]" aria-hidden />
             Farcaster
           </a>
-          <button
-            type="button"
-            onClick={async () => {
-              try {
-                await navigator.clipboard.writeText(canonicalTarget())
-                setCopied(true)
-                setTimeout(() => setCopied(false), 2500)
-              } catch {}
-            }}
-            className="flex items-center gap-2 border-t border-white/10 px-3 py-2 text-left text-blue-100 transition-colors hover:bg-blue-600/20"
-          >
-            <span className="h-2 w-2 rounded-full bg-yellow-400" aria-hidden />
-            {copied ? "Copied! Paste in your wallet browser" : "Copy link"}
-          </button>
         </div>
       )}
     </div>

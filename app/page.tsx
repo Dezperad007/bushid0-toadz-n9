@@ -1946,8 +1946,8 @@ ${shareUrl}`
       <MobileOptimizedWrapper>
         <SafeAreaWrapper>
           <div className="min-h-screen bg-black flex justify-center items-center p-4" suppressHydrationWarning>
-            <div className="bg-[#001F3F] border-2 border-[#7B61FF] rounded-lg p-6 text-white text-center max-w-md w-full">
-              <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-[#7B61FF] mx-auto mb-4"></div>
+            <div className="bg-[#001F3F] border-2 border-[#3B82F6] rounded-lg p-6 text-white text-center max-w-md w-full">
+              <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-[#3B82F6] mx-auto mb-4"></div>
               <div className="mb-2 text-lg font-serif tracking-wide">Loading BushidØ Toadz...</div>
               <div className="text-sm text-gray-400">{status}</div>
               {(isFarcasterEnvironment || isCoinbaseEnvironment) && (
@@ -2009,7 +2009,7 @@ ${shareUrl}`
 
             <section
               aria-label="Market ticker"
-              className="flex flex-col gap-2 rounded-lg border border-[#7B61FF]/60 bg-[#001F3F]/70 p-3 font-serif tracking-wide backdrop-blur-sm sm:p-4 lg:flex-row lg:flex-wrap lg:items-center lg:justify-between lg:gap-x-6 lg:px-6 lg:py-3 lg:[grid-area:ticker] xl:flex-nowrap"
+              className="flex flex-col gap-2 rounded-lg border border-[#3B82F6]/60 bg-[#001F3F]/70 p-3 font-serif tracking-wide backdrop-blur-sm sm:p-4 lg:flex-row lg:flex-wrap lg:items-center lg:justify-between lg:gap-x-6 lg:px-6 lg:py-3 lg:[grid-area:ticker] xl:flex-nowrap"
             >
               {(() => {
                 // Pick the price % and holder delta for the currently-cycling timeframe.
@@ -2128,7 +2128,7 @@ ${shareUrl}`
             {/* Your Will: wallet, profile, points, and claim history in one module. */}
             <section
               aria-label="Your Will"
-              className="flex flex-col gap-4 rounded-lg border border-[#7B61FF]/60 bg-[#001F3F]/70 p-4 backdrop-blur-sm sm:p-5 lg:[grid-area:will]"
+              className="flex flex-col gap-4 rounded-lg border border-[#3B82F6]/60 bg-[#001F3F]/70 p-4 backdrop-blur-sm sm:p-5 lg:[grid-area:will]"
             >
             <div className="flex flex-col gap-3">
               <div className="text-sm font-serif font-semibold tracking-wide lg:text-base">Test Your Will</div>
@@ -2229,7 +2229,7 @@ ${shareUrl}`
               )}
             </div>
 
-            <div className="h-px w-full bg-[#7B61FF]/30" aria-hidden="true" />
+            <div className="h-px w-full bg-[#3B82F6]/30" aria-hidden="true" />
 
               <div className="flex items-center gap-3">
                 {/* Profile Picture - clickable to edit */}
@@ -2242,7 +2242,7 @@ ${shareUrl}`
                     <img
                       src={savedProfile?.pfpUrl || user?.pfpUrl || wallet.baseAppProfile?.pfpUrl || `https://api.dicebear.com/7.x/identicon/svg?seed=${user?.fid || wallet.address}`}
                       alt="Profile"
-                      className="w-10 h-10 sm:w-12 sm:h-12 rounded-full object-cover border-2 border-gray-600 group-hover:border-[#7B61FF] transition-colors"
+                      className="w-10 h-10 sm:w-12 sm:h-12 rounded-full object-cover border-2 border-gray-600 group-hover:border-[#3B82F6] transition-colors"
                       onError={(e) => {
                         (e.target as HTMLImageElement).src = `https://api.dicebear.com/7.x/identicon/svg?seed=${user?.fid || wallet.address}`
                       }}
@@ -2269,7 +2269,7 @@ ${shareUrl}`
                               ? wallet.baseAppProfile.baseName
                               : wallet.isConnected && wallet.address
                                 ? `${wallet.address.slice(0, 6)}...${wallet.address.slice(-4)}`
-                                : "[Connect Wallet]")}
+                                : "Toad")}
                       </span>
                       !
                     </h3>
@@ -2300,7 +2300,7 @@ ${shareUrl}`
                 <div className="font-semibold text-green-400">
                   Available Points: {!pointsRevealed && (wallet.isConnected || isAuthenticated)
                     ? "?"
-                    : userPoints?.availablePoints?.toLocaleString() || (wallet.isConnected || isAuthenticated ? "0" : "---")}
+                    : userPoints?.availablePoints?.toLocaleString() || (wallet.isConnected || isAuthenticated ? "0" : "Connect to see")}
                 </div>
                 <div className="text-right">
                   Streak: {userPoints?.streakDays || "0"} days
@@ -2319,7 +2319,7 @@ ${shareUrl}`
 
               {/* Claims History Dropdown */}
               {showClaimsHistory && userPoints?.claimsHistory && (
-                <div className="p-3 bg-[#00152b]/80 border border-[#7B61FF]/30 rounded-lg max-h-48 overflow-y-auto">
+                <div className="p-3 bg-[#00152b]/80 border border-[#3B82F6]/30 rounded-lg max-h-48 overflow-y-auto">
                   <div className="text-sm font-semibold mb-2">🏆 Elemental Claims History</div>
                   {userPoints.claimsHistory.length === 0 ? (
                     <div className="text-xs text-gray-400">
@@ -2367,7 +2367,7 @@ ${shareUrl}`
             {/* Pathways: every destination in one module. Two columns on desktop; banner and dropdowns span both. */}
             <section
               aria-label="Pathways"
-              className="grid grid-cols-1 gap-2 rounded-lg border border-[#7B61FF]/60 bg-[#001F3F]/70 p-4 backdrop-blur-sm sm:gap-3 sm:p-5 lg:grid-cols-2 lg:items-start lg:[grid-area:paths]"
+              className="grid grid-cols-1 gap-2 rounded-lg border border-[#3B82F6]/60 bg-[#001F3F]/70 p-4 backdrop-blur-sm sm:gap-3 sm:p-5 lg:grid-cols-2 lg:items-start lg:[grid-area:paths]"
             >
                 {/* ENHANCED REVEAL BUTTON - With REAL LIVE data indicator */}
                 <Button
@@ -2429,7 +2429,7 @@ ${shareUrl}`
 
                 <Button
                   onClick={() => navigateToPage("/vault")}
-                  className="group relative isolate w-full h-auto overflow-hidden bg-[#001F3F] border border-[#7B61FF] hover:bg-[#001F3F] text-white transition-all duration-200 transform hover:scale-[1.02] active:scale-95 py-2.5 sm:py-3 px-2 text-sm sm:text-base lg:col-span-2 lg:py-4"
+                  className="group relative isolate w-full h-auto overflow-hidden bg-[#001F3F] border border-[#3B82F6] hover:bg-[#001F3F] text-white transition-all duration-200 transform hover:scale-[1.02] active:scale-95 py-2.5 sm:py-3 px-2 text-sm sm:text-base lg:col-span-2 lg:py-4"
                 >
                   <img
                     src="/images/tobyworld-island.png"
@@ -2769,7 +2769,7 @@ ${shareUrl}`
           onChange={(e) => setEditName(e.target.value)}
           placeholder={user?.username || wallet.baseAppProfile?.username || "Enter your name"}
           maxLength={50}
-          className="w-full bg-gray-800 border border-gray-600 rounded-lg px-3 py-2 text-white placeholder-gray-500 focus:outline-none focus:border-[#7B61FF] mb-4"
+          className="w-full bg-gray-800 border border-gray-600 rounded-lg px-3 py-2 text-white placeholder-gray-500 focus:outline-none focus:border-[#3B82F6] mb-4"
         />
 
         <label className="block text-xs text-gray-400 mb-1">Profile Picture</label>
@@ -2779,11 +2779,11 @@ ${shareUrl}`
             value={editPfpUrl}
             onChange={(e) => setEditPfpUrl(e.target.value)}
             placeholder="Paste image URL or upload below"
-            className="flex-1 bg-gray-800 border border-gray-600 rounded-lg px-3 py-2 text-white placeholder-gray-500 focus:outline-none focus:border-[#7B61FF] text-sm"
+            className="flex-1 bg-gray-800 border border-gray-600 rounded-lg px-3 py-2 text-white placeholder-gray-500 focus:outline-none focus:border-[#3B82F6] text-sm"
           />
         </div>
         <label className="block w-full cursor-pointer mb-2">
-          <div className={`flex items-center justify-center gap-2 bg-gray-800 border border-dashed border-gray-500 rounded-lg px-3 py-2.5 text-sm hover:border-[#7B61FF] hover:bg-gray-750 transition-colors ${isUploadingPfp ? "opacity-50 pointer-events-none" : ""}`}>
+          <div className={`flex items-center justify-center gap-2 bg-gray-800 border border-dashed border-gray-500 rounded-lg px-3 py-2.5 text-sm hover:border-[#3B82F6] hover:bg-gray-750 transition-colors ${isUploadingPfp ? "opacity-50 pointer-events-none" : ""}`}>
             <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg>
             <span className="text-gray-400">{isUploadingPfp ? "Uploading..." : "Upload from photos"}</span>
           </div>
@@ -2822,7 +2822,7 @@ ${shareUrl}`
           <Button
             onClick={handleSaveProfile}
             disabled={isSavingProfile || !editName.trim()}
-            className="flex-1 bg-[#7B61FF] hover:bg-[#6B51EF] disabled:opacity-50"
+            className="flex-1 bg-[#3B82F6] hover:bg-[#2563EB] disabled:opacity-50"
           >
             {isSavingProfile ? "Saving..." : "Save Profile"}
           </Button>

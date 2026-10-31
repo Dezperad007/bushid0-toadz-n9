@@ -50,7 +50,7 @@ export default async function ShareClaimPage({ searchParams }: { searchParams: S
     <main className="flex min-h-screen flex-col items-center justify-center gap-8 bg-[#001126] px-6 py-12">
       <header className="text-center">
         <p className="text-xs uppercase tracking-[0.3em] text-gray-500">Elemental Claim</p>
-        <h1 className="mt-2 text-balance text-2xl font-bold text-white">The runes have spoken</h1>
+        <h1 className="mt-2 text-balance text-2xl font-bold text-white">{amount > 0 ? "The runes have spoken" : "The runes await"}</h1>
       </header>
 
       <section
@@ -58,7 +58,14 @@ export default async function ShareClaimPage({ searchParams }: { searchParams: S
         style={{ borderColor: visual.accent, background: "rgba(255,255,255,0.03)" }}
         aria-label={`${visual.displayName} claim reveal`}
       >
-        <TokenClaimReveal symbol={visual.symbol} amount={amount} usdValue={usd} />
+        {amount > 0 ? (
+          <TokenClaimReveal symbol={visual.symbol} amount={amount} usdValue={usd} />
+        ) : (
+          // Opened without claim details (e.g. a bare link): no "0.000 TOBY" card.
+          <p className="text-center text-sm text-blue-100/80">
+            Earn points with your toads, then cast the elemental runes to claim TOBY, TABOSHI or PATIENCE.
+          </p>
+        )}
       </section>
 
       <Link

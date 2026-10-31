@@ -107,9 +107,13 @@ type MoralisHolderResponse = {
 }
 
 /** Basescan-equivalent holder count (current non-zero balances) plus net change windows. */
+// When Moralis rejects the key, skip it for a while instead of calling (and logging) on every request.
+let moralisDisabledUntil = 0
+const MORALIS_BACKOFF_MS = 30 * 60 * 1000
+
 async function fetchMoralisHolders(address: string): Promise<HolderStats | null> {
   const apiKey = readSecret("MORALIS_API_KEY")
-  if (!apiKey) return null
+  if (!apiKey || Date.now() < moralisDisabledUntil) return null
   try {
     const res = await fetch(`https://deep-index.moralis.io/api/v2.2/erc20/${address}/holders?chain=base`, {
       headers: { Accept: "application/json", "X-API-Key": apiKey },
@@ -120,7 +124,8 @@ async function fetchMoralisHolders(address: string): Promise<HolderStats | null>
       // Surface account-level problems (paused plan, bad key) once per call so
       // they show up in server logs instead of silently falling back.
       if (res.status === 401 || res.status === 403) {
-        console.warn(`[market-data] Moralis rejected the API key (${res.status}); using Blockscout fallback`)
+        moralisDisabledUntil = Date.now() + MORALIS_BACKOFF_MS
+        console.warn(`[market-data] Moralis rejected the API key (${res.status}); using Blockscout fallback; pausing Moralis for 30 min`)
       }
       return null
     }
