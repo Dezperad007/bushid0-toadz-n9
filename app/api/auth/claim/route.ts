@@ -123,7 +123,7 @@ async function handleClaim(request: NextRequest) {
       }
 
       // Atomic replay guard (unique nonce)
-      const consumed = await consumeSignatureNonce(address, siweMessage.nonce, body.siweSignature, siweMessage.chainId)
+      const consumed = await consumeSignatureNonce(address, siweMessage.nonce, body.siweSignature, siweMessage)
       if (consumed === "replay") {
         return NextResponse.json({ error: "Nonce has already been used" }, { status: 400 })
       }
@@ -1102,7 +1102,7 @@ async function handleClaim(request: NextRequest) {
           fid: userFid,
           token_type: selectedToken.symbol,
           token_symbol: selectedToken.symbol,
-          amount: Math.round(tokensToDistribute),
+          amount: tokensToDistribute, // numeric column: keep fractional amounts (TABOSHI/PATIENCE were stored as 0)
           points_used: pointsToUse,
           recipient_address: recipientAddress!.toLowerCase(),
           transaction_hash: distributionResult.transactionHash,
@@ -1121,7 +1121,7 @@ async function handleClaim(request: NextRequest) {
         // Unified activity tracking (fire-and-forget).
         void track.claim(userFid, recipientAddress!.toLowerCase(), {
           tokenSymbol: selectedToken.symbol,
-          amount: Math.round(tokensToDistribute),
+          amount: tokensToDistribute, // numeric column: keep fractional amounts (TABOSHI/PATIENCE were stored as 0)
           pointsUsed: pointsToUse,
           txHash: distributionResult.transactionHash,
         })

@@ -13,7 +13,7 @@ import { WalletPicker } from "@/components/wallet/wallet-picker"
 import { WalletCorner } from "@/components/wallet/wallet-corner"
 import { OpenInAppChip } from "@/components/open-in-app-chip"
 import { readActiveWallet, type WalletOption } from "@/lib/wallet-providers"
-import { getSigningProvider } from "@/lib/wallet-tx"
+import { getSigningProvider, ensureBaseChain } from "@/lib/wallet-tx"
 import { authFetch, walletFetch } from "@/lib/auth-fetch"
 import { ensureWalletSession, hasWalletSession } from "@/lib/siwe-message"
 import { useWagmiClaim } from "@/hooks/use-wagmi-claim"
@@ -531,7 +531,7 @@ export default function ToadTracker() {
 
         // Don't wait for SDK in non-Farcaster environments
         if (!isFarcasterEnvironment && !isCoinbaseEnvironment) {
-          setStatus(`Ready to track toads! (${modeLabel} mode)`)
+          setStatus(`Ready to claim, toad! (${modeLabel} mode)`)
           return
         }
 
@@ -543,13 +543,13 @@ export default function ToadTracker() {
 
         if (sdkError) {
           console.warn("SDK Error:", sdkError)
-          setStatus("Ready to track toads! (Limited features)")
+          setStatus("Ready to claim, toad! (Limited features)")
           return
         }
 
         if (authError) {
           console.warn("Auth Error:", authError)
-          setStatus("Ready to track toads! (Authentication unavailable)")
+          setStatus("Ready to claim, toad! (Authentication unavailable)")
           return
         }
 
@@ -573,16 +573,16 @@ export default function ToadTracker() {
               setUserPoints(pointsData.points)
               setTokenValue(pointsData.tokenValue)
             }
-            setStatus(`Ready to track toads! (${modeLabel})`)
+            setStatus(`Ready to claim, toad! (${modeLabel})`)
           } else {
-            setStatus(`Ready to track toads! (${modeLabel} - Connect wallet to earn points)`)
+            setStatus(`Ready to claim, toad! (${modeLabel} - Connect wallet to earn points)`)
           }
         } else {
-          setStatus(`Ready to track toads! (${modeLabel})`)
+          setStatus(`Ready to claim, toad! (${modeLabel})`)
         }
       } catch (error) {
         console.error("Initial data loading error:", error)
-        setStatus("Ready to track toads! (Fallback mode)")
+        setStatus("Ready to claim, toad! (Fallback mode)")
         setIsInitialLoad(false) // Mark as complete even on error
       }
     }
@@ -1051,14 +1051,14 @@ export default function ToadTracker() {
 
         // Clear success message after 4 seconds
         setTimeout(() => {
-          setStatus("Ready to track toads!")
+          setStatus("Ready to claim, toad!")
         }, 4000)
       } catch (error) {
         console.error("Reveal error:", error)
         setStatus("❌ Failed to refresh data - using cached values")
 
         setTimeout(() => {
-          setStatus("Ready to track toads!")
+          setStatus("Ready to claim, toad!")
         }, 3000)
       } finally {
         setIsRefreshing(false)
@@ -1685,6 +1685,9 @@ ${shareUrl}`
           const webProvider = await getSigningProvider(sdk)
           if (!webProvider) throw new Error("No wallet provider available")
           const accounts = (await webProvider.request({ method: "eth_requestAccounts" })) as string[]
+          // In-app wallet browsers (Coinbase Wallet) can sit on another network; the legacy
+          // eth_sendTransaction fallback would then send the fee on the wrong chain.
+          await ensureBaseChain(webProvider as any)
           // Sign from the account shown in the UI (the user may have chosen a non-primary one).
           const fromAddr =
             accounts.find((a) => a.toLowerCase() === wallet.address?.toLowerCase()) ?? accounts[0]
@@ -1784,7 +1787,7 @@ ${shareUrl}`
           setStatus("⛔ Wallet Blocked: This wallet has been flagged and cannot claim tokens.")
           await triggerHaptic("heavy")
           setTimeout(() => {
-            setStatus("Ready to track toads!")
+            setStatus("Ready to claim, toad!")
           }, 5000)
           return
         }
@@ -1794,7 +1797,7 @@ ${shareUrl}`
         if (errMsg.includes("INSUFFICIENT_ETH") || errMsg.includes("ETH for gas") || errMsg.includes("not configured")) {
           setStatus("Distribution wallet issue - please notify the team!")
           await triggerHaptic("heavy")
-          setTimeout(() => setStatus("Ready to track toads!"), 5000)
+          setTimeout(() => setStatus("Ready to claim, toad!"), 5000)
           setIsClaimingLoot(false)
           return
         }
@@ -1802,7 +1805,7 @@ ${shareUrl}`
         if (errMsg.includes("Insufficient points") || errMsg.includes("not enough")) {
           setStatus("Not enough points to claim. Earn more first!")
           await triggerHaptic("heavy")
-          setTimeout(() => setStatus("Ready to track toads!"), 3000)
+          setTimeout(() => setStatus("Ready to claim, toad!"), 3000)
           setIsClaimingLoot(false)
           return
         }
@@ -1810,7 +1813,7 @@ ${shareUrl}`
         if (errMsg.includes("Cooldown") || errMsg.includes("already claimed") || response.status === 429) {
           setStatus(errMsg || "Claim cooldown active. Try again later.")
           await triggerHaptic("heavy")
-          setTimeout(() => setStatus("Ready to track toads!"), 5000)
+          setTimeout(() => setStatus("Ready to claim, toad!"), 5000)
           setIsClaimingLoot(false)
           return
         }
@@ -1818,7 +1821,7 @@ ${shareUrl}`
         if (errMsg.includes("fee transaction has already been used")) {
           setStatus("Fee already used. Start a new claim.")
           await triggerHaptic("heavy")
-          setTimeout(() => setStatus("Ready to track toads!"), 4000)
+          setTimeout(() => setStatus("Ready to claim, toad!"), 4000)
           setIsClaimingLoot(false)
           return
         }
@@ -1828,7 +1831,7 @@ ${shareUrl}`
         if (errorData.pending || response.status === 503) {
           setStatus("Transfer pending - your points are safe. Please try claiming again in a minute.")
           await triggerHaptic("heavy")
-          setTimeout(() => setStatus("Ready to track toads!"), 6000)
+          setTimeout(() => setStatus("Ready to claim, toad!"), 6000)
           setIsClaimingLoot(false)
           return
         }

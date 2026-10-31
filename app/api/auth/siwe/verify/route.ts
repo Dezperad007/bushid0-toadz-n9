@@ -55,7 +55,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Atomically consume the nonce (unique index) -- closes the check-then-store race
-    const consumed = await consumeSignatureNonce(address, siweMessage.nonce, signature, siweMessage.chainId)
+    const consumed = await consumeSignatureNonce(address, siweMessage.nonce, signature, siweMessage)
     if (consumed === "replay") {
       return NextResponse.json({ error: "Nonce has already been used - possible replay attack" }, { status: 400 })
     }

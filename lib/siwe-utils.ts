@@ -63,39 +63,6 @@ export async function verifySIWESignature(
 }
 
 /**
- * Stores a verified signature in the database for replay prevention
- */
-export async function storeSignature(
-  address: string,
-  nonce: string,
-  signature: string,
-  chainId: number,
-): Promise<boolean> {
-  try {
-    const { error } = await supabaseServiceRole.from("auth_signatures").insert([
-      {
-        wallet_address: address.toLowerCase(),
-        nonce,
-        signature,
-        chain_id: chainId,
-        created_at: new Date().toISOString(),
-        expires_at: new Date(Date.now() + 5 * 60 * 1000).toISOString(), // 5 minute validity
-      },
-    ])
-
-    if (error) {
-      console.error("[v0] Failed to store signature:", error)
-      return false
-    }
-
-    return true
-  } catch (err) {
-    console.error("[v0] Error storing signature:", err)
-    return false
-  }
-}
-
-/**
  * Checks if a nonce has already been used (replay prevention)
  */
 export async function isNonceUsed(nonce: string): Promise<boolean> {
@@ -127,17 +94,24 @@ export async function consumeSignatureNonce(
   address: string,
   nonce: string,
   signature: string,
-  chainId: number,
+  message: SIWEMessage,
 ): Promise<"ok" | "replay" | "error"> {
   if (!nonce || nonce.length < 8) return "replay"
+  // Columns must match public.auth_signatures exactly. The old insert sent a non-existent
+  // `chain_id` column and omitted the NOT NULL `message` / `issued_at`, so EVERY insert failed
+  // and every wallet (SIWE) sign-in returned 500 "Failed to process signature".
+  const now = new Date()
+  const issued = new Date(message.issuedAt)
   const { error } = await supabaseServiceRole.from("auth_signatures").insert([
     {
       wallet_address: address.toLowerCase(),
       nonce,
       signature,
-      chain_id: chainId,
-      created_at: new Date().toISOString(),
-      expires_at: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
+      message: formatSIWEMessage(message),
+      issued_at: (Number.isFinite(issued.getTime()) ? issued : now).toISOString(),
+      used_at: now.toISOString(),
+      created_at: now.toISOString(),
+      expires_at: new Date(now.getTime() + 5 * 60 * 1000).toISOString(),
     },
   ])
   if (!error) return "ok"
