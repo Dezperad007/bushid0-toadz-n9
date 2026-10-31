@@ -9,13 +9,19 @@ async function fetchChunked(key: string): Promise<{ listings: Record<string, Lis
   for (let i = 0; i < addrs.length && i < 400; i += 60) chunks.push(addrs.slice(i, i + 60))
   const parts = await Promise.all(
     chunks.map((c) =>
-      fetch(`/api/tokens/verify?addresses=${c.join(",")}`)
-        .then((r) => r.json())
+      fetch(`/api/tokens/verify?addresses=${c.join(",")}`, { signal: AbortSignal.timeout(20_000) })
+        .then((r): Promise<{ listings?: Record<string, Listing> }> => (r.ok ? r.json() : Promise.resolve({})))
         .then((j) => j.listings ?? {})
         .catch(() => ({})),
     ),
   )
-  return { listings: Object.assign({}, ...parts) }
+  const listings: Record<string, Listing> = Object.assign({}, ...parts)
+  // Never leave a row on the "checking" dot: anything that failed, timed out or
+  // was over the cap settles as "not checked" on every source => Unverified.
+  for (const a of addrs) {
+    if (!listings[a]) listings[a] = { coinbase: null, coingecko: null, cmc: null, dexscreener: null }
+  }
+  return { listings }
 }
 
 /** Client hook: per-source listing status for a set of Base token addresses. */
