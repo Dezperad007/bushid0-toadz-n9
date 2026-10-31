@@ -5,12 +5,10 @@
  * scaled, or simulated: when a source is unavailable the field is `null` and
  * the UI is expected to show a dash rather than a made-up value.
  *
- *  - Holder counts: Moralis, which counts addresses with a current non-zero
- *    balance (the same definition Basescan uses). Blockscout is the fallback
- *    when Moralis is unavailable, but it's flagged approximate because its
- *    index keeps addresses that once held and later sold out, so it runs
- *    high on high-churn tokens. Basescan's own API puts holder counts behind a
- *    paid plan.
+ *  - Holder counts: Blockscout (free, no key). Flagged approximate because its
+ *    index keeps addresses that once held and later sold out, so it runs high
+ *    on high-churn tokens. (Moralis was removed: its free tier is paused, and
+ *    Basescan's API puts holder counts behind a paid plan.)
  *  - Price / market cap / 24h change / volume: DexScreener, deepest Base pair
  *    where the token is the base asset.
  *  - 7d / 30d price change: CoinGecko (DexScreener only exposes 24h).
@@ -46,9 +44,9 @@ export type TokenMarketData = {
   priceChange30d: number | null
   /** Current non-zero-balance holder count, or null when no source is available. */
   holders: number | null
-  /** True when `holders` comes from Moralis (Basescan-equivalent). False for the Blockscout approximation. */
+  /** False: holders come from Blockscout's approximate index. */
   holdersAccurate: boolean
-  /** Net holder change over the window, from Moralis. Null when unavailable. */
+  /** Net holder change over the window (filled from our own snapshots by the API route). */
   holdersChange24h: number | null
   holdersChange7d: number | null
   holdersChange30d: number | null
@@ -78,13 +76,6 @@ async function fetchJson(url: string): Promise<unknown | null> {
  * parsing intact and get sent to the API verbatim, which fails auth. Strip
  * one matching pair of wrapping quotes and any whitespace.
  */
-function readSecret(name: string): string | null {
-  const raw = process.env[name]?.trim()
-  if (!raw) return null
-  const unquoted = /^(['"]).*\1$/.test(raw) ? raw.slice(1, -1).trim() : raw
-  return unquoted || null
-}
-
 function num(v: unknown): number | null {
   const n = typeof v === "string" ? Number(v) : (v as number)
   return typeof n === "number" && Number.isFinite(n) ? n : null
@@ -92,60 +83,15 @@ function num(v: unknown): number | null {
 
 type HolderStats = {
   holders: number
-  /** Whether the count is the Basescan-equivalent definition (Moralis) or the Blockscout approximation. */
+  /** Always false: Blockscout's index keeps former holders, so the count is approximate. */
   accurate: boolean
   change24h: number | null
   change7d: number | null
   change30d: number | null
-  source: "moralis" | "blockscout"
+  source: "blockscout"
 }
 
-type MoralisHolderWindow = { change?: unknown; changePercent?: unknown }
-type MoralisHolderResponse = {
-  totalHolders?: unknown
-  holderChange?: { "24h"?: MoralisHolderWindow; "7d"?: MoralisHolderWindow; "30d"?: MoralisHolderWindow }
-}
-
-/** Basescan-equivalent holder count (current non-zero balances) plus net change windows. */
-// When Moralis rejects the key, skip it for a while instead of calling (and logging) on every request.
-let moralisDisabledUntil = 0
-const MORALIS_BACKOFF_MS = 30 * 60 * 1000
-
-async function fetchMoralisHolders(address: string): Promise<HolderStats | null> {
-  const apiKey = readSecret("MORALIS_API_KEY")
-  if (!apiKey || Date.now() < moralisDisabledUntil) return null
-  try {
-    const res = await fetch(`https://deep-index.moralis.io/api/v2.2/erc20/${address}/holders?chain=base`, {
-      headers: { Accept: "application/json", "X-API-Key": apiKey },
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-      cache: "no-store",
-    })
-    if (!res.ok) {
-      // Surface account-level problems (paused plan, bad key) once per call so
-      // they show up in server logs instead of silently falling back.
-      if (res.status === 401 || res.status === 403) {
-        moralisDisabledUntil = Date.now() + MORALIS_BACKOFF_MS
-        console.warn(`[market-data] Moralis rejected the API key (${res.status}); using Blockscout fallback; pausing Moralis for 30 min`)
-      }
-      return null
-    }
-    const data = (await res.json()) as MoralisHolderResponse
-    const holders = num(data.totalHolders)
-    if (holders === null || holders <= 0) return null
-    return {
-      holders: Math.round(holders),
-      accurate: true,
-      change24h: num(data.holderChange?.["24h"]?.change),
-      change7d: num(data.holderChange?.["7d"]?.change),
-      change30d: num(data.holderChange?.["30d"]?.change),
-      source: "moralis",
-    }
-  } catch {
-    return null
-  }
-}
-
-/** Blockscout's holder count. Runs high on high-churn tokens; used only as a fallback. */
+/** Blockscout's holder count (the only holder source). Runs high on high-churn tokens, so it's flagged approximate. */
 async function fetchBlockscoutHolders(address: string): Promise<HolderStats | null> {
   const data = (await fetchJson(`https://base.blockscout.com/api/v2/tokens/${address}`)) as
     | { holders_count?: unknown; holders?: unknown }
@@ -163,7 +109,7 @@ async function fetchBlockscoutHolders(address: string): Promise<HolderStats | nu
 }
 
 export async function fetchHolderStats(address: string): Promise<HolderStats | null> {
-  return (await fetchMoralisHolders(address)) ?? (await fetchBlockscoutHolders(address))
+  return fetchBlockscoutHolders(address)
 }
 
 type DexPair = {

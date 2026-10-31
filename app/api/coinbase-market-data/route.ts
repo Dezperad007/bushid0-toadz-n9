@@ -11,9 +11,8 @@ import {
 /**
  * Ecosystem market data for the header stats.
  *
- * Only real, verifiable values are returned. Holder counts come from Moralis
- * (Basescan-equivalent, current non-zero balances) with Blockscout as a flagged
- * approximate fallback; price/market cap come from DexScreener/CoinGecko. When
+ * Only real, verifiable values are returned. Holder counts come from Blockscout
+ * (flagged approximate); price/market cap come from DexScreener/CoinGecko. When
  * a source is unavailable the field is null and the client renders a dash; we
  * never fill gaps with estimates or simulated numbers.
  */
@@ -75,9 +74,9 @@ async function recordAndComputeHolderChanges(data: EcosystemMarketData): Promise
   const changes: HolderChanges = {}
   for (const token of Object.keys(data) as EcosystemTokenKey[]) {
     const count = data[token].holders
-    // Blockscout and Moralis count holders differently, so mixing them in one
-    // history would show a phantom jump the first time the source changes.
-    if (count === null || !data[token].holdersAccurate) continue
+    // Snapshots before 2026-09-10 were Moralis counts (a different definition);
+    // they're older than the 35-day window, so Blockscout history never mixes with them.
+    if (count === null) continue
     try {
       const { data: latest } = await supabaseAdmin
         .from("holder_snapshots")
@@ -136,7 +135,7 @@ type MarketResponse = {
   cached?: boolean
 }
 
-/** Moralis reports holder change directly; our own snapshot history is the fallback. */
+/** Holder change from our own snapshot history (Blockscout counts). */
 function withChanges(token: TokenMarketData, change?: HolderChange): TokenResponse {
   const { holdersChange24h, holdersChange7d, holdersChange30d, ...rest } = token
   return {
