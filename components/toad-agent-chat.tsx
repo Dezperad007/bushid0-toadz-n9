@@ -344,13 +344,13 @@ export function ToadAgentChat() {
                   [
                     { id: "chat", label: "Chat", Icon: MessageCircle },
                     { id: "trade", label: "Trade", Icon: ArrowLeftRight },
-                    { id: "army", label: "Army", Icon: Zap },
+                    { id: "army", label: "Toad Army", Icon: Zap },
                   ] as const
                 ).map(({ id, label, Icon }) => (
                   <button
                     key={id}
                     onClick={() => setActiveTab(id)}
-                    className={`flex flex-1 items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                    className={`flex flex-1 items-center justify-center gap-1.5 rounded-md whitespace-nowrap px-2 py-1.5 text-xs font-medium transition-colors ${
                       activeTab === id
                         ? "bg-[#1652F0] text-zinc-950 shadow-[0_0_14px_rgba(224,178,58,0.35)]"
                         : "text-zinc-400 hover:bg-[#001F3F] hover:text-white"
@@ -387,10 +387,7 @@ export function ToadAgentChat() {
                 <Backdrop />
                 <div className="scrollbar-thin scrollbar-thumb-zinc-700 scrollbar-track-transparent relative flex h-full flex-col gap-4 overflow-y-auto overscroll-contain p-4" ref={scrollRef} aria-live="polite" aria-busy={isLoading}>
                   {messages.length === 0 && (
-                    <div className="flex flex-col items-center gap-4 py-4 text-center">
-                      <div className="relative h-20 w-20 overflow-hidden rounded-full ring-2 ring-[#e0b23a]/50 shadow-[0_0_30px_rgba(224,178,58,0.35)]">
-                        <Image src={AVATAR_SRC} alt="" fill sizes="80px" className="object-cover" />
-                      </div>
+                    <div className="flex flex-col items-center gap-3 pt-2 pb-4 text-center">
                       <div>
                         <p className="text-sm text-zinc-100">*ribbit* Greetings, pond dweller...</p>
                         <p className="mt-1 text-xs text-zinc-400 text-pretty">

@@ -789,6 +789,11 @@ CONVERSATION TURN: ${isFirstTurn ? 'FIRST reply. You may open with ONE short mys
                 return {
                   tokens: shown.map((t) => ({ symbol: t.symbol, balance: (Number.parseFloat(t.balance) || 0).toFixed(4), balanceUSD: t.balanceUSD ? `$${Number(t.balanceUSD).toFixed(2)}` : 'N/A' })),
                   totalValueUSD: `$${toks.reduce((s, t) => s + (t.balanceUSD || 0), 0).toFixed(2)}`,
+                  // Full inventory counts (the Toad Army tab can sweep the dust).
+                  tokenCount: toks.length,
+                  dustUnder5USD: toks.filter((t) => !t.isNative && !t.suspicious && t.price != null && (t.balanceUSD || 0) < 5).length,
+                  noPriceCount: toks.filter((t) => t.price == null && !t.suspicious).length,
+                  flaggedSpamCount: toks.filter((t) => t.suspicious).length,
                 }
               }
               const labelFor = (a: string) => {

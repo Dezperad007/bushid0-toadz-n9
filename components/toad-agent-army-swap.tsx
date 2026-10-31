@@ -31,14 +31,24 @@ import {
   type UnsignedTx,
 } from "@/lib/wallet-tx"
 import type { WalletToken } from "@/app/api/wallet/tokens/route"
+import { BASE_TOKENS } from "@/lib/base-tokens"
 
 const fetcher = (url: string) => fetch(url).then((r) => r.json())
 
 const TARGETS = {
   USDC: { symbol: "USDC", address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913" },
   ETH: { symbol: "ETH", address: "ETH" },
-  TOBY: { symbol: "TOBY", address: "0xb8d98a102b0079b69ffbc760c8d857a31653e56e" },
+  TOBY: { symbol: "TOBY", address: BASE_TOKENS.TOBY.address },
+  TABOSHI: { symbol: "TABOSHI", address: BASE_TOKENS.TABOSHI.address },
+  PATIENCE: { symbol: "PATIENCE", address: BASE_TOKENS.PATIENCE.address },
 } as const
+
+// Genuine @toadgod1017 line (lore_posts). No exact "dust → mountain" post exists.
+const HEADER_QUOTE = {
+  text: "no deed too small, no croak unheard.",
+  url: "https://x.com/toadgod1017/status/1949468922270408877",
+}
+const MAX_ROWS = 400
 type TargetKey = keyof typeof TARGETS
 
 const THRESHOLDS = [5, 25, 100] as const
@@ -83,6 +93,7 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
   const [status, setStatus] = useState<Record<string, RowStatus>>({})
   const [step, setStep] = useState<Step>("pick")
   const [showUnpriced, setShowUnpriced] = useState(false)
+  const [showFlagged, setShowFlagged] = useState(false)
   const [banner, setBanner] = useState<string | null>(null)
   const [canSign, setCanSign] = useState<boolean | null>(null)
   const [canBatch, setCanBatch] = useState<boolean | null>(null)
@@ -113,26 +124,29 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
 
   const tokens = useMemo(() => data?.tokens ?? [], [data])
 
-  const { dust, unpriced } = useMemo(() => {
-    const candidates = tokens.filter(
-      (t) => !t.isNative && !t.isStable && !t.isEthLike && !t.suspicious && t.symbol.toUpperCase() !== target,
+  const { dust, unpriced, flagged } = useMemo(() => {
+    const all = tokens.filter(
+      (t) => !t.isNative && !t.isStable && !t.isEthLike && t.symbol.toUpperCase() !== target,
     )
+    const candidates = all.filter((t) => !t.suspicious)
     return {
-      dust: candidates.filter((t) => t.price !== null && t.balanceUSD >= 0.01 && t.balanceUSD < threshold),
+      dust: candidates.filter((t) => t.price !== null && t.balanceUSD < threshold),
       unpriced: candidates.filter((t) => t.price === null),
+      // Flagged by the spam/scam check: never auto-selected, shown behind a toggle.
+      flagged: all.filter((t) => t.suspicious),
     }
   }, [tokens, threshold, target])
 
-  // Default-select every priced dust token whenever the candidate set changes.
+  // Default-select priced dust, but never the curated ecosystem bags (TOBY, PATIENCE…).
   const dustKey = dust.map((t) => t.address).join(",")
   useEffect(() => {
-    setSelected(new Set(dust.map((t) => t.address.toLowerCase())))
+    setSelected(new Set(dust.filter((t) => !t.verified).map((t) => t.address.toLowerCase())))
     setStatus({})
     setStep("pick")
   // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the address set, not the array identity
   }, [dustKey, threshold, target])
 
-  const visible = showUnpriced ? [...dust, ...unpriced] : dust
+  const visible = [...dust, ...(showFlagged ? flagged : []), ...(showUnpriced ? unpriced : [])].slice(0, MAX_ROWS)
   const selectedTokens = visible.filter((t) => selected.has(t.address.toLowerCase()))
   const totalUsd = selectedTokens.reduce((s, t) => s + t.balanceUSD, 0)
 
@@ -381,10 +395,12 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
         <div>
           <h3 className="flex items-center gap-1.5 text-xs font-medium text-white">
             <Zap className="h-3.5 w-3.5 text-yellow-400" />
-            Army Sweep
+            Toad Army
           </h3>
           <p className="text-[10px] text-zinc-500">
             {tokens.length} tokens found · {dust.length} under ${threshold}
+            {unpriced.length > 0 && ` · ${unpriced.length} no price`}
+            {flagged.length > 0 && ` · ${flagged.length} flagged`}
           </p>
         </div>
         <button
@@ -397,8 +413,18 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
         </button>
       </div>
 
+      <a
+        href={HEADER_QUOTE.url}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="-mt-1 block flex-shrink-0 text-center font-serif text-[11px] normal-case italic leading-snug text-[#e0b23a]/90 hover:text-[#e0b23a]"
+      >
+        &ldquo;{HEADER_QUOTE.text}&rdquo;
+        <span className="ml-1 not-italic normal-case text-[9px] tracking-wide text-[#e0b23a]/60">— toadgod</span>
+      </a>
+
       {/* Controls */}
-      <div className="flex flex-shrink-0 items-center justify-between gap-2 text-[10px]">
+      <div className="flex flex-shrink-0 flex-wrap items-center justify-between gap-2 text-[10px]">
         <div className="flex items-center gap-1">
           <span className="text-zinc-500">Under</span>
           <div className="flex rounded-md bg-[#001F3F] p-0.5">
@@ -450,7 +476,7 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
 
       {/* Token list */}
       <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto">
-        {visible.length === 0 ? (
+        {visible.length === 0 && unpriced.length === 0 && flagged.length === 0 ? (
           <div className="py-6 text-center">
             <Coins className="mx-auto mb-2 h-8 w-8 text-zinc-600" />
             <p className="text-xs text-zinc-400">No dust under ${threshold}</p>
@@ -502,6 +528,11 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
                     <p className="flex items-center gap-1 truncate text-xs font-medium text-white">
                       {t.symbol}
                       {t.verified && <ShieldCheck className="h-3 w-3 shrink-0 text-[#e0b23a]" />}
+                      {t.suspicious && (
+                        <span className="shrink-0 rounded bg-red-950/60 px-1 text-[8px] font-normal uppercase text-red-300">
+                          possible spam
+                        </span>
+                      )}
                     </p>
                     <p className="truncate text-[10px] text-zinc-500">
                       <RowDetail status={st} balance={t.balance} target={target} />
@@ -510,7 +541,7 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
 
                   <div className="flex-shrink-0 text-right">
                     <p className="text-xs font-medium text-emerald-400">
-                      {t.price !== null ? `$${t.balanceUSD.toFixed(2)}` : "—"}
+                      {t.price !== null ? `$${t.balanceUSD.toFixed(2)}` : <span className="text-[10px] text-zinc-500">no price</span>}
                     </p>
                     <RowBadge status={st} />
                   </div>
@@ -524,7 +555,16 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
                 className="flex w-full items-center justify-center gap-1 py-1 text-[10px] text-zinc-500 hover:text-zinc-300"
               >
                 <ChevronDown className={`h-3 w-3 transition-transform ${showUnpriced ? "rotate-180" : ""}`} />
-                {showUnpriced ? "Hide" : "Show"} {unpriced.length} unpriced (likely no market)
+                {showUnpriced ? "Hide" : "Show"} {unpriced.length} with no price (sweepable only if a route exists)
+              </button>
+            )}
+            {flagged.length > 0 && step === "pick" && (
+              <button
+                onClick={() => setShowFlagged((v) => !v)}
+                className="flex w-full items-center justify-center gap-1 py-1 text-[10px] text-red-400/70 hover:text-red-300"
+              >
+                <ChevronDown className={`h-3 w-3 transition-transform ${showFlagged ? "rotate-180" : ""}`} />
+                {showFlagged ? "Hide" : "Show"} {flagged.length} flagged as possible spam/honeypot
               </button>
             )}
           </>

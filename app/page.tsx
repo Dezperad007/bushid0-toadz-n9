@@ -14,7 +14,7 @@ import { OpenInAppChip } from "@/components/open-in-app-chip"
 import { readActiveWallet, type WalletOption } from "@/lib/wallet-providers"
 import { getSigningProvider } from "@/lib/wallet-tx"
 import { authFetch, walletFetch } from "@/lib/auth-fetch"
-import { ensureWalletSession } from "@/lib/siwe-message"
+import { ensureWalletSession, hasWalletSession } from "@/lib/siwe-message"
 import { useWagmiClaim } from "@/hooks/use-wagmi-claim"
 import { useServerTokenBalance } from "@/hooks/use-server-token-balance"
 import { useCoinbaseBalances } from "@/hooks/use-coinbase-balances"
@@ -603,24 +603,15 @@ export default function ToadTracker() {
 
     const syncPointsFromServer = async () => {
       try {
-        // Step 0: wallet-only users sign in with SIWE right at connect (not only at
-        // first claim) so point-earning actions are attributed from the start.
-        // A rejected signature just leaves them in read-only mode.
-        let hasWalletSession = isAuthenticated
-        if (!isAuthenticated) {
-          try {
-            const siweProvider = await getSigningProvider(sdk)
-            if (siweProvider) {
-              await ensureWalletSession(siweProvider as any, addr)
-              hasWalletSession = true
-            }
-          } catch (e) {
-            console.warn("[v0] wallet sign-in skipped:", e)
-          }
-        }
+        // Step 0: connecting (or the silent auto-reconnect on every page load) must
+        // NEVER pop a signature. Reuse an existing SIWE session if there is one; a
+        // wallet-only user is asked to sign only at the first real state change
+        // (claim), and that session is then reused for 7 days. In Farcaster/Base
+        // mini apps Quick Auth identifies the user, so no SIWE at all.
+        const hasWalletSessionFlag = !isAuthenticated && !isMiniAppEnvironment ? await hasWalletSession(addr) : false
 
         // Step 1: Award daily_login (server-side cooldown prevents gaming)
-        if (!isAuthenticated && hasWalletSession) {
+        if (!isAuthenticated && hasWalletSessionFlag) {
           // Only for wallet-only users; Farcaster users get this via useQuickAuth
           await walletFetch("/api/auth/points", {
             method: "POST",
@@ -1467,7 +1458,7 @@ ${shareUrl}`
       // Step -1: wallet-only users sign in with SIWE FIRST, so a rejected
       // signature never costs them the claim fee.
       if (!isAuthenticated && wallet.isConnected && wallet.address) {
-        setStatus("Sign the message in your wallet to verify ownership...")
+        if (!(await hasWalletSession(wallet.address))) setStatus("Sign the message in your wallet to verify ownership...")
         const siweProvider = await getSigningProvider(sdk)
         if (!siweProvider) throw new Error("Wallet provider unavailable for sign-in")
         await ensureWalletSession(siweProvider as any, wallet.address)

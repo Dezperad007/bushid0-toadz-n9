@@ -7,7 +7,7 @@ import { walletToFid } from "@/lib/wallet-fid"
  * Format: base64url(JSON{a,exp}).base64url(hmac)
  */
 export const WALLET_SESSION_COOKIE = "bt_wallet_session"
-export const WALLET_SESSION_TTL_SECONDS = 12 * 60 * 60
+export const WALLET_SESSION_TTL_SECONDS = 7 * 24 * 60 * 60 // one signature per week, not per action
 
 function secret(): string | null {
   const s = process.env.SESSION_SECRET

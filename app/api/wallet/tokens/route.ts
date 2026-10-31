@@ -2,7 +2,7 @@ import { type NextRequest, NextResponse } from "next/server"
 import { decodeFunctionResult, encodeFunctionData, erc20Abi, multicall3Abi } from "viem"
 import { BASE_TOKENS, NATIVE_ETH, WETH_ADDRESS, formatUnits, isAddress } from "@/lib/base-tokens"
 
-export const maxDuration = 30
+export const maxDuration = 60
 
 /**
  * Full ERC-20 inventory for a wallet on Base.
@@ -17,6 +17,13 @@ export const maxDuration = 30
  */
 
 const BLOCKSCOUT = "https://base.blockscout.com/api/v2"
+// Coinbase CDP Node exposes `cdp_listBalances`, a full indexed inventory for any
+// Base wallet. Blockscout now 403s/402s server traffic without a key, so this is
+// the primary source.
+const CDP_RPC = process.env.NEXT_PUBLIC_COINBASE_CLIENT_KEY
+  ? `https://api.developer.coinbase.com/rpc/v1/base/${process.env.NEXT_PUBLIC_COINBASE_CLIENT_KEY}`
+  : null
+const CDP_MAX_PAGES = 30 // 100 assets/page
 const MULTICALL3 = "0xcA11bde05977b3631167028862bE2a173976CA11"
 const MAX_PAGES = 4 // 50 tokens per page
 const STABLE_SYMBOLS = new Set(["USDC", "USDBC", "USDT", "DAI", "EURC"])
@@ -168,31 +175,131 @@ async function fetchBlockscoutTokens(address: string, fresh: boolean): Promise<B
   return items
 }
 
-/** Fill missing prices from DexScreener, 30 addresses per call, best-liquidity pair wins. */
-async function fetchDexScreenerPrices(addresses: string[]): Promise<Map<string, number>> {
-  const out = new Map<string, number>()
-  for (let i = 0; i < addresses.length; i += 30) {
-    const chunk = addresses.slice(i, i + 30)
-    try {
-      const res = await fetch(`https://api.dexscreener.com/tokens/v1/base/${chunk.join(",")}`, {
-        next: { revalidate: 30 },
+async function fetchCdpTokens(address: string, fresh: boolean): Promise<BlockscoutItem[] | null> {
+  if (!CDP_RPC) return null
+  const raw: { address: string; value: string; decimals: number }[] = []
+  let pageToken = ""
+  try {
+    for (let page = 0; page < CDP_MAX_PAGES; page++) {
+      const res = await fetch(CDP_RPC, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "cdp_listBalances", params: [{ address, pageToken, pageSize: 100 }] }),
+        ...(fresh ? { cache: "no-store" as const } : { next: { revalidate: 30 } }),
       })
-      if (!res.ok) continue
-      const pairs: any[] = await res.json()
-      const bestLiq = new Map<string, number>()
-      for (const p of pairs) {
-        const addr = String(p?.baseToken?.address ?? "").toLowerCase()
-        const price = Number(p?.priceUsd)
-        const liq = Number(p?.liquidity?.usd ?? 0)
-        if (!addr || !Number.isFinite(price) || price <= 0) continue
-        if (liq > (bestLiq.get(addr) ?? -1)) {
-          bestLiq.set(addr, liq)
-          out.set(addr, price)
-        }
+      if (!res.ok) return page === 0 ? null : finish()
+      const j = await res.json()
+      if (!j?.result) return page === 0 ? null : finish()
+      for (const b of j.result.balances ?? []) {
+        if (b?.asset?.type !== "erc20" || !isAddress(b.asset.groupId ?? "")) continue
+        raw.push({ address: b.asset.groupId, value: String(b.valueStr ?? b.value ?? "0"), decimals: Number(b.decimals ?? 18) })
       }
-    } catch {
-      /* skip chunk */
+      pageToken = j.result.nextPageToken ?? ""
+      if (!pageToken) break
     }
+  } catch {
+    if (raw.length === 0) return null
+  }
+  return finish()
+
+  async function finish(): Promise<BlockscoutItem[]> {
+    const meta = await readMetadataOnChain(raw.map((r) => r.address))
+    return raw.map((r) => {
+      const m = meta.get(r.address.toLowerCase())
+      return {
+        token: {
+          address_hash: r.address,
+          symbol: m?.symbol ?? null,
+          name: m?.name ?? null,
+          decimals: String(r.decimals),
+          exchange_rate: null,
+          icon_url: null,
+          type: "ERC-20",
+        },
+        value: r.value,
+      }
+    })
+  }
+}
+
+/** symbol()/name() for many tokens via Multicall3, 150 tokens per round-trip. */
+async function readMetadataOnChain(addresses: string[]): Promise<Map<string, { symbol: string | null; name: string | null }>> {
+  const out = new Map<string, { symbol: string | null; name: string | null }>()
+  const todo = addresses.filter((a) => !CURATED_BY_ADDRESS.has(a.toLowerCase()))
+  const symData = encodeFunctionData({ abi: erc20Abi, functionName: "symbol" })
+  const nameData = encodeFunctionData({ abi: erc20Abi, functionName: "name" })
+  const chunks: string[][] = []
+  for (let i = 0; i < todo.length; i += 150) chunks.push(todo.slice(i, i + 150))
+  const decodeStr = (hex: string | undefined, fn: "symbol" | "name"): string | null => {
+    if (!hex || hex === "0x") return null
+    try {
+      return String(decodeFunctionResult({ abi: erc20Abi, functionName: fn, data: hex as `0x${string}` })).slice(0, 64)
+    } catch {
+      // bytes32-style symbol (old tokens)
+      try {
+        const s = Buffer.from(hex.slice(2, 66), "hex").toString("utf8").replace(/\0+$/, "").trim()
+        return s || null
+      } catch {
+        return null
+      }
+    }
+  }
+  for (let i = 0; i < chunks.length; i += 4) {
+    await Promise.all(
+      chunks.slice(i, i + 4).map(async (chunk) => {
+        const calls = chunk.flatMap((target) => [
+          { target: target as `0x${string}`, allowFailure: true, callData: symData },
+          { target: target as `0x${string}`, allowFailure: true, callData: nameData },
+        ])
+        const data = encodeFunctionData({ abi: multicall3Abi, functionName: "aggregate3", args: [calls] })
+        const hex = await rpcCall("eth_call", [{ to: MULTICALL3, data }, "latest"])
+        if (!hex || hex === "0x") return
+        try {
+          const res = decodeFunctionResult({ abi: multicall3Abi, functionName: "aggregate3", data: hex })
+          chunk.forEach((a, k) => {
+            const sym = res[2 * k]?.success ? decodeStr(res[2 * k].returnData, "symbol") : null
+            const name = res[2 * k + 1]?.success ? decodeStr(res[2 * k + 1].returnData, "name") : null
+            out.set(a.toLowerCase(), { symbol: sym, name })
+          })
+        } catch {
+          /* skip chunk */
+        }
+      }),
+    )
+  }
+  return out
+}
+
+/** Fill missing prices from DexScreener, 30 addresses per call, best-liquidity pair wins. */
+async function fetchDexScreenerPrices(addresses: string[]): Promise<Map<string, { price: number; liq?: number; logo: string | null }>> {
+  const out = new Map<string, { price: number; liq?: number; logo: string | null }>()
+  const bestLiq = new Map<string, number>()
+  const chunks: string[][] = []
+  for (let i = 0; i < addresses.length; i += 30) chunks.push(addresses.slice(i, i + 30))
+  for (let i = 0; i < chunks.length; i += 6) {
+    await Promise.all(
+      chunks.slice(i, i + 6).map(async (chunk) => {
+        try {
+          const res = await fetch(`https://api.dexscreener.com/tokens/v1/base/${chunk.join(",")}`, {
+            next: { revalidate: 30 },
+          })
+          if (!res.ok) return
+          const pairs: any[] = await res.json()
+          for (const p of pairs) {
+            const addr = String(p?.baseToken?.address ?? "").toLowerCase()
+            const price = Number(p?.priceUsd)
+            const liq = Number(p?.liquidity?.usd ?? 0)
+            if (!addr || !Number.isFinite(price) || price <= 0) continue
+            if (liq > (bestLiq.get(addr) ?? -1)) {
+              bestLiq.set(addr, liq)
+              out.set(addr, { price, liq, logo: p?.info?.imageUrl ?? out.get(addr)?.logo ?? null })
+            }
+          }
+        } catch {
+          /* skip chunk */
+        }
+      }),
+    )
   }
   return out
 }
@@ -240,8 +347,12 @@ export async function GET(req: NextRequest) {
   const fresh = req.nextUrl.searchParams.get("fresh") === "1"
 
   try {
-    let source: "blockscout" | "rpc" = "blockscout"
-    let items = await fetchBlockscoutTokens(address, fresh)
+    let source: "cdp" | "blockscout" | "rpc" = "cdp"
+    let items = await fetchCdpTokens(address, fresh)
+    if (items === null) {
+      source = "blockscout"
+      items = await fetchBlockscoutTokens(address, fresh)
+    }
     if (items === null) {
       source = "rpc"
       items = await fetchCuratedViaRpc(address)
@@ -321,15 +432,24 @@ export async function GET(req: NextRequest) {
       })
       .filter((t): t is NonNullable<typeof t> => t !== null)
 
-    const unpriced = erc20s.filter((t) => t.price === null).map((t) => t.address)
-    const dexPrices = unpriced.length ? await fetchDexScreenerPrices(unpriced) : new Map<string, number>()
+    const unpriced = erc20s.filter((t) => t.price === null || !t.logo).map((t) => t.address)
+    const dexPrices = unpriced.length ? await fetchDexScreenerPrices(unpriced) : new Map<string, { price: number; liq?: number; logo: string | null }>()
 
     const tokens: WalletToken[] = erc20s.map((t) => {
       const dex = dexPrices.get(t.address.toLowerCase())
-      const price = t.price ?? dex ?? null
-      const priceSource = t.priceSource ?? (dex ? "dexscreener" : null)
+      let price = t.price ?? dex?.price ?? null
+      let priceSource = t.priceSource ?? (dex ? "dexscreener" : null)
       const balance = formatUnits(t.raw, t.decimals, t.decimals)
-      const balanceUSD = price ? Number(balance) * price : 0
+      let balanceUSD = price ? Number(balance) * price : 0
+      // Unverified bag worth more than its whole pool (or absurd) is a fake valuation:
+      // drop the price and flag it so it can't inflate totals or top the list.
+      let fakeValue = false
+      if (!t.verified && price && (balanceUSD > 1e7 || (dex?.liq !== undefined && balanceUSD > Math.max(dex.liq, 1)))) {
+        fakeValue = true
+        price = null
+        priceSource = null
+        balanceUSD = 0
+      }
       return {
         address: t.address,
         symbol: t.symbol,
@@ -340,13 +460,13 @@ export async function GET(req: NextRequest) {
         balanceUSD,
         price,
         priceSource,
-        logo: t.logo,
+        logo: t.logo ?? dex?.logo ?? null,
         chain: "base",
         isNative: false,
         isStable: t.isStable,
         isEthLike: t.isEthLike,
         verified: t.verified,
-        suspicious: !t.verified && (t.flaggedScam || looksLikeSpam(t.symbol, t.name, price !== null)),
+        suspicious: !t.verified && (fakeValue || t.flaggedScam || looksLikeSpam(t.symbol, t.name, price !== null)),
       }
     })
 
@@ -354,6 +474,7 @@ export async function GET(req: NextRequest) {
       const ethPrice =
         native.price ??
         tokens.find((t) => t.address.toLowerCase() === WETH_ADDRESS.toLowerCase())?.price ??
+        (await fetchDexScreenerPrices([WETH_ADDRESS])).get(WETH_ADDRESS.toLowerCase())?.price ??
         null
       const balance = formatUnits(native.raw, 18, 18)
       tokens.unshift({

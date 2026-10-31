@@ -120,6 +120,17 @@ export async function ensureWalletSession(
   storeWalletSessionToken(data?.sessionToken)
 }
 
+/** True if a valid wallet session for `address` already exists. Never prompts the wallet. */
+export async function hasWalletSession(address: string): Promise<boolean> {
+  try {
+    const res = await walletFetch("/api/auth/siwe/session")
+    const s = await res.json()
+    return !!s?.authenticated && String(s.wallet).toLowerCase() === address.toLowerCase()
+  } catch {
+    return false
+  }
+}
+
 /** Sign out of the wallet session (cookie + header token). */
 export async function clearWalletSession(): Promise<void> {
   clearWalletSessionToken()
