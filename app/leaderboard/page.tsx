@@ -10,7 +10,6 @@ import { useQuickAuth } from "@/hooks/use-quick-auth"
 import { useWallet } from "@/hooks/use-wallet"
 import { XHandleLink } from "@/components/x-handle-link"
 import { authFetch } from "@/lib/auth-fetch"
-import { CombineAccounts } from "@/components/leaderboard/combine-accounts"
 
 interface LeaderboardUser {
   fid: number
@@ -506,10 +505,6 @@ function LeaderboardContent() {
               </div>
             </div>
           )}
-
-          {currentFid ? (
-            <CombineAccounts sdk={sdk} fid={Number(currentFid)} onCombined={() => fetchLeaderboard(currentPage, searchTerm)} />
-          ) : null}
 
           {/* Your Position - Always visible if logged in and not in top 50 */}
           {currentUserPosition && isLoggedIn && (
