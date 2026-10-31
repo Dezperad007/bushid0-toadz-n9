@@ -4,6 +4,8 @@ import { ethers } from "ethers"
 import { supabase } from "@/lib/database"
 import { ensureVaultOwnerKey, getVaultOwnerKey } from "@/lib/vault-identity"
 import { MAX_SAVED_WALLETS } from "@/lib/tobyworld-nfts"
+import { getVerifiedIdentity } from "@/lib/verified-identity"
+import { listVaultWalletsUnion, ownerColumns } from "@/lib/vault-wallets"
 
 export interface SavedWallet {
   id: string
@@ -31,11 +33,28 @@ async function listFor(ownerKey: string): Promise<SavedWallet[]> {
   return (data ?? []) as SavedWallet[]
 }
 
+/** Row filter covering this browser's key plus the caller's own verified identity. */
+async function ownedFilter(request: NextRequest): Promise<string | null> {
+  const ownerKey = await getVaultOwnerKey(request)
+  const { owner_fid, owner_wallet } = ownerColumns(await getVerifiedIdentity(request).catch(() => null))
+  const f: string[] = []
+  if (ownerKey) f.push(`owner_key.eq.${ownerKey}`)
+  if (owner_fid) f.push(`owner_fid.eq.${owner_fid}`)
+  if (owner_wallet && /^0x[0-9a-f]{40}$/.test(owner_wallet)) f.push(`owner_wallet.eq.${owner_wallet}`)
+  return f.length ? f.join(",") : null
+}
+
 /** GET /api/vault/wallets — this visitor's saved wallets. Echoes the owner key so the client can store it. */
 export async function GET(request: NextRequest) {
   try {
     const ownerKey = await getVaultOwnerKey(request)
-    const wallets = ownerKey ? await listFor(ownerKey) : []
+    const identity = await getVerifiedIdentity(request).catch(() => null)
+    const owner = ownerColumns(identity)
+    if (ownerKey && owner.owner_fid) {
+      // Tag this browser's rows with the signed-in identity so they follow the user.
+      await supabase.from("vault_saved_wallets").update(owner).eq("owner_key", ownerKey).is("owner_fid", null)
+    }
+    const wallets = await listVaultWalletsUnion(request, { ownerKey, identity })
     return NextResponse.json({ wallets, ownerKey })
   } catch (error) {
     console.error("[v0] /api/vault/wallets GET failed:", error)
@@ -61,10 +80,13 @@ export async function POST(request: NextRequest) {
 
   try {
     const ownerKey = await ensureVaultOwnerKey(request)
-    const current = await listFor(ownerKey)
+    const identity = await getVerifiedIdentity(request).catch(() => null)
+    const owner = ownerColumns(identity)
+    const current = await listVaultWalletsUnion(request, { ownerKey, identity })
     if (current.some((w) => w.address === address)) {
       return NextResponse.json({ wallets: current, ownerKey })
     }
+    const own = await listFor(ownerKey)
     if (current.length >= MAX_SAVED_WALLETS) {
       return NextResponse.json(
         { error: `You can add up to ${MAX_SAVED_WALLETS} wallets.`, wallets: current, ownerKey },
@@ -75,10 +97,11 @@ export async function POST(request: NextRequest) {
       owner_key: ownerKey,
       address,
       label: cleanLabel(body.label),
-      position: current.length,
+      position: own.length,
+      ...owner,
     })
     if (error) throw error
-    return NextResponse.json({ wallets: await listFor(ownerKey), ownerKey })
+    return NextResponse.json({ wallets: await listVaultWalletsUnion(request, { ownerKey, identity }), ownerKey })
   } catch (error) {
     console.error("[v0] /api/vault/wallets POST failed:", error)
     return NextResponse.json({ error: "Could not add that wallet." }, { status: 500 })
@@ -100,14 +123,15 @@ export async function PATCH(request: NextRequest) {
 
   try {
     const ownerKey = await getVaultOwnerKey(request)
-    if (!ownerKey) return NextResponse.json({ error: "No saved wallets." }, { status: 404 })
+    const filter = await ownedFilter(request)
+    if (!filter) return NextResponse.json({ error: "No saved wallets." }, { status: 404 })
     const { error } = await supabase
       .from("vault_saved_wallets")
       .update({ label: cleanLabel(body.label) })
-      .eq("owner_key", ownerKey)
+      .or(filter)
       .eq("id", id)
     if (error) throw error
-    return NextResponse.json({ wallets: await listFor(ownerKey), ownerKey })
+    return NextResponse.json({ wallets: await listVaultWalletsUnion(request, { ownerKey }), ownerKey })
   } catch (error) {
     console.error("[v0] /api/vault/wallets PATCH failed:", error)
     return NextResponse.json({ error: "Could not rename that wallet." }, { status: 500 })
@@ -121,10 +145,11 @@ export async function DELETE(request: NextRequest) {
 
   try {
     const ownerKey = await getVaultOwnerKey(request)
-    if (!ownerKey) return NextResponse.json({ error: "No saved wallets." }, { status: 404 })
-    const { error } = await supabase.from("vault_saved_wallets").delete().eq("owner_key", ownerKey).eq("id", id)
+    const filter = await ownedFilter(request)
+    if (!filter) return NextResponse.json({ error: "No saved wallets." }, { status: 404 })
+    const { error } = await supabase.from("vault_saved_wallets").delete().or(filter).eq("id", id)
     if (error) throw error
-    return NextResponse.json({ wallets: await listFor(ownerKey), ownerKey })
+    return NextResponse.json({ wallets: await listVaultWalletsUnion(request, { ownerKey }), ownerKey })
   } catch (error) {
     console.error("[v0] /api/vault/wallets DELETE failed:", error)
     return NextResponse.json({ error: "Could not remove that wallet." }, { status: 500 })

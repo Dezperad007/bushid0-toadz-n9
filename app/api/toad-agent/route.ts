@@ -23,21 +23,15 @@ import { rateLimit, sharedRateLimit, clientIp, type RateLimitResult } from '@/li
 import { getVerifiedIdentity } from '@/lib/verified-identity'
 import { searchLorePosts } from '@/lib/lore-x'
 import { getVaultOwnerKey } from '@/lib/vault-identity'
-import { isSealedNft, MAX_SAVED_WALLETS } from '@/lib/tobyworld-nfts'
+import { isSealedNft, fetchTobyworldNfts } from '@/lib/tobyworld-nfts'
+import { listVaultWalletsUnion } from '@/lib/vault-wallets'
 
 /** Connected wallet + the visitor's saved vault wallets (same list the vault page uses), deduped. */
 async function resolveUserWallets(req: Request, connected: string): Promise<{ address: string; label: string }[]> {
   const out = [{ address: connected.toLowerCase(), label: 'Connected' }]
   try {
-    const ownerKey = await getVaultOwnerKey(req)
-    if (!ownerKey) return out
-    const { data } = await supabase
-      .from('vault_saved_wallets')
-      .select('address, label, position')
-      .eq('owner_key', ownerKey)
-      .order('position', { ascending: true })
-      .limit(MAX_SAVED_WALLETS)
-    for (const w of data ?? []) {
+    const rows = await listVaultWalletsUnion(req)
+    for (const w of rows) {
       const a = String(w.address || '').toLowerCase()
       if (/^0x[0-9a-f]{40}$/.test(a) && !out.some((o) => o.address === a)) out.push({ address: a, label: w.label || 'Saved wallet' })
     }
@@ -1268,9 +1262,7 @@ CONVERSATION TURN: ${isFirstTurn ? 'FIRST reply. You may open with ONE short mys
           execute: async ({ includeSealed }) => {
             try {
               const wallets = userWallets
-              const res = await fetch(`${internalBaseUrl}/api/nfts?address=${wallets.map((w) => w.address).join(',')}`)
-              const data = await res.json()
-              if (!res.ok || data.error) return { error: data.error || 'Could not open the vault right now.' }
+              const data: any = await fetchTobyworldNfts(wallets.map((w) => w.address))
               const labelOf = (addr: string) => {
                 const w = wallets.find((x) => x.address === String(addr).toLowerCase())
                 return w ? `${w.label} (${w.address.slice(0, 6)}…${w.address.slice(-4)})` : addr
@@ -1320,7 +1312,8 @@ CONVERSATION TURN: ${isFirstTurn ? 'FIRST reply. You may open with ONE short mys
                     }
                   })
                   .filter((c: any) => c.totalUnits > 0)
-                return { wallet: labelOf(addr), collections: cols, totalUnits: cols.reduce((t: number, c: any) => t + c.totalUnits, 0) }
+                const ws = (data.wallets || []).find((x: any) => String(x.address).toLowerCase() === addr)
+                return { wallet: labelOf(addr), label: wallets.find((x) => x.address === addr)?.label ?? null, address: addr, unavailable: ws?.unavailable || [], collections: cols, totalUnits: cols.reduce((t: number, c: any) => t + c.totalUnits, 0) }
               }
               const connectedAddr = wallets[0]?.address
               const connected = connectedAddr ? perWallet(connectedAddr) : null

@@ -353,70 +353,120 @@ export function GasCard({ data }: { data: any }) {
 /* ------------------------------ NFT vault card ---------------------------- */
 
 export function NftVaultCard({ data }: { data: any }) {
-  const collections: any[] = data.collections ?? []
+  const combined = data.combined ?? data
+  const collections: any[] = combined.collections ?? []
+  const totalUnits: number = combined.totalUnits ?? 0
+  const totalUnique: number = combined.totalUnique ?? 0
   const unavailable: string[] = data.unavailable ?? []
+  const connected = data.connected ?? null
+  const vault: any[] = data.vault ?? []
+  const walletsChecked: number = Array.isArray(data.walletsChecked) ? data.walletsChecked.length : 0
+  const sealed: number = data.sealedExcluded ?? 0
+  const short = (a?: string) => (a ? `${a.slice(0, 6)}…${a.slice(-4)}` : "")
+  const connectedEmpty = !connected || (connected.totalUnits ?? 0) === 0
+  const vaultUnits = vault.reduce((t, w) => t + (w.totalUnits ?? 0), 0)
+  const gold = "text-[#e0b23a]"
+
+  const WalletRow = ({ title, w }: { title: string; w: any }) => (
+    <li className="px-3 py-1.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className="truncate text-[11px] text-zinc-200">{title}</span>
+        <span className={`font-mono text-[11px] ${(w?.totalUnits ?? 0) > 0 ? gold : "text-zinc-500"}`}>
+          {(w?.totalUnits ?? 0) > 0 ? w.totalUnits : "0 here"}
+        </span>
+      </div>
+      {(w?.collections ?? []).length > 0 && (
+        <p className="mt-0.5 text-[10px] text-zinc-400">
+          {w.collections.map((c: any) => `${c.name} ${c.totalUnits}`).join(" · ")}
+        </p>
+      )}
+      {(w?.unavailable ?? []).length > 0 && (
+        <p className="mt-0.5 text-[10px] text-[#e0b23a]">Lookup failed: {w.unavailable.join(", ")}</p>
+      )}
+    </li>
+  )
 
   return (
     <Card title="NFT Vault" accent="blue">
-      <div className="flex items-baseline justify-between gap-2 px-3 py-2.5">
-        <span className="flex items-center gap-1.5 text-[11px] text-zinc-500">
-          <Gem className="h-3 w-3" />
+      <div className="flex items-baseline justify-between gap-2 bg-[#001F3F]/60 px-3 py-2.5">
+        <span className="flex items-center gap-1.5 text-[11px] text-zinc-400">
+          <Gem className={`h-3 w-3 ${gold}`} />
           Artifacts held
         </span>
-        <span className="font-mono text-base font-semibold text-blue-300">
-          {data.totalUnits ?? 0}
-          <span className="ml-1 text-[10px] font-normal text-zinc-500">({data.totalUnique ?? 0} unique)</span>
+        <span className={`font-mono text-base font-semibold ${gold}`}>
+          {totalUnits}
+          <span className="ml-1 text-[10px] font-normal text-zinc-400">({totalUnique} unique)</span>
         </span>
       </div>
+      <p className="border-t border-[#e0b23a]/20 px-3 py-1 text-[10px] text-zinc-400">
+        {walletsChecked} wallet{walletsChecked === 1 ? "" : "s"} checked
+        {sealed > 0 ? ` · ${sealed} sealed not shown` : ""}
+      </p>
 
-      {collections.length === 0 ? (
-        <p className="border-t border-[#1652F0]/20 px-3 py-2 text-[11px] leading-relaxed text-zinc-400">
-          No TobyWorld artifacts in this pond yet.
+      {unavailable.length > 0 && (
+        <p className="border-t border-[#e0b23a]/30 bg-[#e0b23a]/10 px-3 py-1.5 text-[10px] text-[#e0b23a]">
+          Lookup failed for {unavailable.join(", ")}. Those counts are unknown, not 0.
         </p>
-      ) : (
-        <ul className="divide-y divide-zinc-800 border-t border-[#1652F0]/20">
-          {collections.map((c) => (
-            <li key={c.key} className="px-3 py-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="truncate text-[11px] font-medium text-zinc-200">{c.shortName}</span>
-                <span className="font-mono text-[11px] text-zinc-300">
-                  {c.totalUnits}
-                  <span className="text-zinc-600"> × </span>
-                  <span className="text-[10px] text-zinc-500">{c.standard}</span>
-                </span>
-              </div>
-              {c.items?.length > 0 && (
-                <div className="mt-1.5 flex gap-1.5 overflow-x-auto">
-                  {c.items.map((n: any) => (
-                    <div
-                      key={`${c.key}-${n.tokenId}`}
-                      className="relative h-11 w-11 shrink-0 overflow-hidden rounded-md border border-[#1652F0]/20 bg-[#001126]"
-                      title={n.name}
-                    >
-                      {n.image ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img src={n.image} alt={n.name} className="h-full w-full object-cover" loading="lazy" />
-                      ) : (
-                        <Gem className="m-auto h-full w-4 text-zinc-600" />
-                      )}
-                      {n.rarityRank && (
-                        <span className="absolute bottom-0 right-0 rounded-tl bg-[#000d1a]/90 px-1 font-mono text-[8px] text-blue-300">
-                          #{n.rarityRank}
-                        </span>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </li>
+      )}
+
+      {(connected || vault.length > 0) && (
+        <ul className="divide-y divide-[#e0b23a]/10 border-t border-[#e0b23a]/20">
+          {connected && <WalletRow title={`Connected (${short(connected.address)})`} w={connected} />}
+          {vault.map((w, i) => (
+            <WalletRow key={w.address ?? i} title={`${w.label ?? "Vault wallet"} (${short(w.address)})`} w={w} />
           ))}
         </ul>
       )}
 
-      {unavailable.length > 0 && (
-        <p className="border-t border-[#1652F0]/20 px-3 py-1.5 text-[10px] text-zinc-500">
-          Unreachable right now: {unavailable.join(", ")}
+      {totalUnits === 0 && vaultUnits === 0 ? (
+        <p className="border-t border-[#e0b23a]/20 px-3 py-2 text-[11px] leading-relaxed text-zinc-400">
+          No artifacts in this pond yet.
         </p>
+      ) : (
+        <>
+          {connectedEmpty && connected && vaultUnits > 0 && (
+            <p className="border-t border-[#e0b23a]/20 px-3 py-1.5 text-[11px] text-zinc-400">
+              No artifacts in your connected wallet. Your vault wallets hold the ones below.
+            </p>
+          )}
+          <ul className="divide-y divide-[#e0b23a]/10 border-t border-[#e0b23a]/20">
+            {collections.map((c) => (
+              <li key={c.key} className="px-3 py-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="truncate text-[11px] font-medium text-zinc-200">{c.shortName ?? c.name}</span>
+                  <span className={`font-mono text-[11px] ${gold}`}>
+                    {c.totalUnits}
+                    <span className="text-zinc-500"> × </span>
+                    <span className="text-[10px] text-zinc-400">{c.standard}</span>
+                  </span>
+                </div>
+                {c.items?.length > 0 && (
+                  <div className="mt-1.5 flex gap-1.5 overflow-x-auto">
+                    {c.items.map((n: any) => (
+                      <div
+                        key={`${c.key}-${n.tokenId}`}
+                        className="relative h-11 w-11 shrink-0 overflow-hidden rounded-md border border-[#e0b23a]/30 bg-[#001F3F]"
+                        title={n.name}
+                      >
+                        {n.image ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={n.image} alt={n.name} className="h-full w-full object-cover" loading="lazy" />
+                        ) : (
+                          <Gem className="m-auto h-full w-4 text-zinc-600" />
+                        )}
+                        {n.rarityRank && (
+                          <span className={`absolute bottom-0 right-0 rounded-tl bg-[#001F3F]/90 px-1 font-mono text-[8px] ${gold}`}>
+                            #{n.rarityRank}
+                          </span>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        </>
       )}
     </Card>
   )
