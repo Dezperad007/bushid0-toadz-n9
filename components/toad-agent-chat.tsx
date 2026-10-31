@@ -62,6 +62,7 @@ export function ToadAgentChat() {
   const [isExpanded, setIsExpanded] = useState(false)
   const [activeTab, setActiveTab] = useState<TabType>("chat")
   const [input, setInput] = useState("")
+  const scrollRef = useRef<HTMLDivElement>(null)
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const { address: wagmiAddress } = useAccount()
@@ -146,8 +147,20 @@ export function ToadAgentChat() {
 
   // Auto-scroll to bottom when new messages arrive
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" })
+    // Scroll only the message list (scrollIntoView also scrolls the page on mobile).
+    const el = scrollRef.current
+    if (el) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" })
   }, [messages, isLoading])
+
+  // Escape closes the panel
+  useEffect(() => {
+    if (!isOpen) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setIsOpen(false)
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [isOpen])
 
   // Focus input when chat opens
   useEffect(() => {
@@ -195,11 +208,11 @@ export function ToadAgentChat() {
       >
         {!isOpen && (
           <div className="pointer-events-none absolute left-1/2 top-1/2 h-28 w-28 -translate-x-1/2 -translate-y-1/2">
-            <div className="relative h-full w-full animate-[spin_20s_linear_infinite_reverse]">
+            <div className="relative h-full w-full animate-[spin_20s_linear_infinite_reverse] motion-reduce:animate-none">
               {Array.from(ORBIT_LABEL).map((char, i) => (
                 <span
                   key={i}
-                  className="absolute left-1/2 top-1/2 font-mono text-[11px] font-bold text-[#7fb3ea] [text-shadow:0_0_6px_rgba(0,0,0,0.9)]"
+                  className="absolute left-1/2 top-1/2 font-mono text-[11px] font-bold text-[#e0b23a] [text-shadow:0_0_6px_rgba(0,0,0,0.9)]"
                   style={{
                     transform: `rotate(${(i * 360) / ORBIT_LABEL.length}deg) translateY(-52px)`,
                     transformOrigin: "0 0",
@@ -218,7 +231,7 @@ export function ToadAgentChat() {
           className={`group relative flex h-14 w-14 items-center justify-center overflow-hidden rounded-full transition-all duration-300 ${
             isOpen
               ? "bg-[#001F3F] shadow-xl hover:bg-[#0b2d57]"
-              : "ring-2 ring-[#4d8fd6]/80 shadow-[0_0_28px_rgba(77,143,214,0.5)] hover:scale-110 hover:shadow-[0_0_40px_rgba(77,143,214,0.7)]"
+              : "ring-2 ring-[#e0b23a]/80 shadow-[0_0_28px_rgba(22,82,240,0.55)] hover:scale-110 hover:shadow-[0_0_40px_rgba(224,178,58,0.55)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#e0b23a]"
           }`}
           aria-label={isOpen ? "Close chat" : "Open toad agent chat"}
         >
@@ -241,17 +254,21 @@ export function ToadAgentChat() {
         </button>
 
         {!isOpen && (
-          <span className="pointer-events-none absolute inset-0 -z-10 rounded-full bg-[#4d8fd6]/40 animate-ping [animation-duration:2.4s]" />
+          <span className="pointer-events-none absolute inset-0 -z-10 rounded-full bg-[#1652F0]/40 animate-ping motion-reduce:animate-none [animation-duration:2.4s]" />
         )}
       </div>
 
       {/* Chat Panel */}
       <div
-        className={`fixed left-3 right-3 z-[9989] transition-all duration-300 ${
+        role="dialog"
+        aria-label="toad agent 007 chat"
+        aria-hidden={!isOpen}
+        inert={!isOpen}
+        className={`fixed left-3 right-3 z-[9989] origin-bottom transition-all duration-300 ease-out motion-reduce:transition-none ${
           bubble.pos.side === "right" ? "sm:left-auto sm:right-6" : "sm:left-6 sm:right-auto"
         } ${
           isExpanded ? "sm:w-[min(760px,calc(100vw-48px))]" : "sm:w-[370px]"
-        } ${isOpen ? "pointer-events-auto translate-y-0 opacity-100" : "pointer-events-none translate-y-4 opacity-0"}`}
+        } ${isOpen ? "pointer-events-auto translate-y-0 scale-100 opacity-100" : "pointer-events-none translate-y-4 scale-95 opacity-0"}`}
         style={
           bubbleHigh
             ? { top: `calc(100dvh - ${bubble.pos.bottom}px + 0.75rem)` }
@@ -266,7 +283,7 @@ export function ToadAgentChat() {
           }`}
         >
           {/* Header */}
-          <div className="border-b border-[#e0b23a]/15 bg-gradient-to-r from-[#e0b23a]/60 via-zinc-950 to-zinc-950 px-4 py-3">
+          <div className="border-b border-[#e0b23a]/15 bg-gradient-to-r from-[#1652F0]/45 via-[#001126] to-[#000d1a] px-4 py-3">
             <div className="flex items-center gap-3">
               <div className="relative h-10 w-10 shrink-0">
                 <div className="relative h-10 w-10 overflow-hidden rounded-full ring-1 ring-[#e0b23a]/50">
@@ -365,7 +382,7 @@ export function ToadAgentChat() {
               {/* Chat Messages */}
               <div className="relative flex-1 overflow-hidden">
                 <Backdrop />
-                <div className="scrollbar-thin scrollbar-thumb-zinc-700 scrollbar-track-transparent relative flex h-full flex-col gap-4 overflow-y-auto p-4">
+                <div className="scrollbar-thin scrollbar-thumb-zinc-700 scrollbar-track-transparent relative flex h-full flex-col gap-4 overflow-y-auto overscroll-contain p-4" ref={scrollRef} aria-live="polite" aria-busy={isLoading}>
                   {messages.length === 0 && (
                     <div className="flex flex-col items-center gap-4 py-4 text-center">
                       <div className="relative h-20 w-20 overflow-hidden rounded-full ring-2 ring-[#e0b23a]/50 shadow-[0_0_30px_rgba(224,178,58,0.35)]">
@@ -461,7 +478,9 @@ export function ToadAgentChat() {
                     <div className="flex items-start gap-2 rounded-xl border border-amber-500/25 bg-amber-950/30 px-3 py-2 backdrop-blur-sm">
                       <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
                       <div className="flex-1 text-[11px] leading-relaxed text-amber-200/90">
-                        The mist swallowed that reply.{" "}
+                        {/rate_limited|rate limit|429|too many/i.test(error.message)
+                          ? "The pond is crowded, so the toad needs a breath. Wait a minute. "
+                          : "The mist swallowed that reply. "}
                         <button
                           type="button"
                           onClick={() => regenerate()}

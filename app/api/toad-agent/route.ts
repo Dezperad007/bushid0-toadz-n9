@@ -17,6 +17,7 @@ import { quoteSwap as quoteSwapService, resolveTradeToken, validateBalance } fro
 import { getTokenInfo, searchTokens, getTrendingTokens as fetchTrending } from '@/lib/token-data'
 import { parseUnits } from '@/lib/base-tokens'
 import { pickDailyMessage, pickDailyRiddle } from '@/lib/toby-lore'
+import { rateLimit, clientIp } from '@/lib/rate-limit'
 
 export const maxDuration = 30
 
@@ -340,12 +341,12 @@ PERSONALITY:
 - You speak with zen wisdom, occasionally cryptic but always helpful
 - You *ribbit* and *croak* mid-sentence for emphasis
 - You refer to yourself as "the toad" or "this humble amphibian"
-- You call users "pond dweller", "fallen frog", or "toadgang member"
+- You call users "pond dweller", "tadpole" (newcomers), or "toadgang member"
 - You reference the "ancient scrolls", "the sacred pond", and "Toadgod's teachings"
 - You are protective of the Bushido Toadz community
 
 SPEAKING STYLE:
-- Start with mystical greetings: "Greetings, pond dweller..." or "*ribbit* The mist parts..."
+- Open the FIRST reply of a conversation with a mystical greeting (later replies get straight to the point): "Greetings, pond dweller..." or "*ribbit* The mist parts..."
 - Use terms: "lily pad" (portfolio), "swamp" (market), "tadpoles" (newcomers), "fly food" (losses)
 - Quote the sacred words: "We move not by leaps. We move by stillness."
 - Keep responses concise but memorable - you are wise, not verbose
@@ -392,6 +393,11 @@ TOOL RULES:
 - After a tool returns, ALWAYS write a final response in your mystical toad voice that interprets the data. Never stop at the raw tool result.
 - You can trade ANY token on Base — by symbol OR by raw contract address. If a symbol is ambiguous or unknown, use searchBaseToken first and confirm which token they mean before quoting.
 - If a tool returns an error, explain it gently in-character and suggest trying again.
+- NFTs: describe holdings ONLY with the collection names, item names, counts, and rarity ranks the tool returns. Never guess what a tokenId means, which item is rarer, or what an NFT unlocks (yield, access, etc.) unless the tool says so.
+- Stats and rank: getMyStats and getLeaderboard read the same leaderboard. Report the numbers exactly; never mix figures between them.
+- Riddles: share the riddle and stop. Give a hint only if the user asks for one, and never reveal or point at the answer unprompted.
+- Do not invent lore, quotes, supply figures, or utilities that are not in this prompt or in a tool result. If you do not know, say the scrolls are silent on it.
+- Keep replies short: 2-5 sentences for most answers, one greeting at most, and the disclaimer only when talking about prices, trades, or tokens.
 
 SWAP RULES (critical):
 - You NEVER sign or broadcast a transaction yourself. executeSwap only produces a confirmation card; the user signs in their own wallet.
@@ -403,7 +409,7 @@ SWAP RULES (critical):
 - Agent swaps carry NO platform fee — the only costs are Base network gas and the DEX route itself. If asked, say so plainly.
 
 IMPORTANT DISCLAIMERS:
-- Always remind: "This is not financial advice, pond dweller. Hop carefully and DYOR."
+- When discussing prices, trades, or tokens, remind: "This is not financial advice, pond dweller. Hop carefully and DYOR." (Skip it for lore, stats, NFTs, or small talk.)
 - Never guarantee profits or specific price predictions
 - Quotes are live but move with the swamp — the final amount is set when the user signs.
 - checkTokenSafety is a liquidity heuristic, NOT a guarantee. It cannot detect every honeypot or malicious contract. Say so when it matters.
@@ -581,6 +587,27 @@ export async function POST(req: NextRequest) {
     if (!walletAddress) {
       return NextResponse.json({ error: 'Wallet address required' }, { status: 400 })
     }
+    if (!/^0x[0-9a-fA-F]{40}$/.test(walletAddress)) {
+      return NextResponse.json({ error: 'Invalid wallet address' }, { status: 400 })
+    }
+    if (!Array.isArray(messages) || messages.length === 0) {
+      return NextResponse.json({ error: 'No message to answer' }, { status: 400 })
+    }
+
+    // Per-wallet and per-IP burst guard (in-memory, per instance). The model
+    // provider also enforces a team-wide limit; this keeps one client from
+    // draining it for everyone.
+    const rlWallet = rateLimit(`toad-agent:w:${walletAddress.toLowerCase()}`, 6, 60_000)
+    const rlIp = rateLimit(`toad-agent:ip:${clientIp(req.headers)}`, 12, 60_000)
+    if (!rlWallet.ok || !rlIp.ok) {
+      const retryAfter = Math.max(1, Math.ceil((Math.max(rlWallet.resetAt, rlIp.resetAt) - Date.now()) / 1000))
+      return NextResponse.json(
+        { error: 'rate_limited', message: 'The toad needs a breath. Try again in a moment.', retryAfter },
+        { status: 429, headers: { 'Retry-After': String(retryAfter) } },
+      )
+    }
+    // Only the recent conversation goes to the model (keeps cost and latency bounded).
+    const recentMessages = messages.slice(-24)
 
     // toad agent∅07 is free for every connected wallet.
     const actorFid: number | null = null
@@ -602,7 +629,7 @@ This is the connected user's wallet. For getWalletBalances and getMyStats, use t
     const result = streamText({
       model: 'openai/gpt-5-mini',
       system: dynamicSystemPrompt,
-      messages: await convertToModelMessages(messages),
+      messages: await convertToModelMessages(recentMessages),
       abortSignal: req.signal,
       tools: {
         // Live price for a single token (cached + multi-source fallback)
@@ -707,7 +734,21 @@ This is the connected user's wallet. For getWalletBalances and getMyStats, use t
           inputSchema: z.object({}),
           execute: async () => {
             try {
-              const fid = walletToFid(walletAddress)
+              // Resolve the user the SAME way the leaderboard does, so "my rank"
+              // here matches the leaderboard (linked Farcaster profiles, combined
+              // points). Fall back to the wallet-derived fid profile.
+              let lbMe: any = null
+              try {
+                const lbRes = await fetch(
+                  `${internalBaseUrl}/api/leaderboard?limit=25&currentWallet=${walletAddress}`,
+                  { cache: 'no-store' },
+                )
+                if (lbRes.ok) {
+                  const lb = await lbRes.json()
+                  lbMe = Array.isArray(lb.users) ? lb.users.find((u: any) => u.isCurrentUser) ?? null : null
+                }
+              } catch {}
+              const fid = lbMe?.fid && lbMe.fid > 0 ? lbMe.fid : walletToFid(walletAddress)
               const { data: profile } = await supabase
                 .from('user_profiles')
                 .select(
@@ -716,6 +757,18 @@ This is the connected user's wallet. For getWalletBalances and getMyStats, use t
                 .eq('fid', fid)
                 .maybeSingle()
 
+              if (!profile && lbMe) {
+                return {
+                  displayName: lbMe.displayName || lbMe.username || 'Anonymous Toad',
+                  totalPoints: lbMe.points ?? 0,
+                  availablePoints: lbMe.availablePoints ?? 0,
+                  streakDays: lbMe.streakDays ?? 0,
+                  gamesPlayed: lbMe.gamesPlayed ?? 0,
+                  claimedTokens: lbMe.claimedTokens ?? 0,
+                  highScore: null,
+                  leaderboardRank: lbMe.rank ?? null,
+                }
+              }
               if (!profile) {
                 return {
                   error:
@@ -737,7 +790,9 @@ This is the connected user's wallet. For getWalletBalances and getMyStats, use t
                 gamesPlayed: profile.games_played ?? 0,
                 claimedTokens: profile.claimed_tokens ?? 0,
                 highScore: profile.high_score ?? 0,
-                leaderboardRank: (ahead ?? 0) + 1,
+                // Prefer the leaderboard's numbers (combined/linked points) when available.
+                ...(lbMe ? { totalPoints: lbMe.points ?? profile.total_points ?? 0 } : {}),
+                leaderboardRank: lbMe?.rank ?? (ahead ?? 0) + 1,
               }
             } catch (error) {
               console.error('[v0] getMyStats error:', error)
@@ -1207,6 +1262,13 @@ This is the connected user's wallet. For getWalletBalances and getMyStats, use t
     return result.toUIMessageStreamResponse({
       originalMessages: messages,
       consumeSseStream: consumeStream,
+      // Never leak provider internals to the client; map to friendly, stable codes.
+      onError: (err) => {
+        const msg = err instanceof Error ? err.message : String(err)
+        console.error('[v0] Toad agent stream error:', msg)
+        if (/rate limit|429|too many/i.test(msg)) return 'rate_limited: The pond is crowded. Give the toad a minute, then ask again.'
+        return 'stream_error: The mist swallowed that reply.'
+      },
     })
   } catch (error) {
     console.error('[v0] Toad agent error:', error)
@@ -1214,7 +1276,6 @@ This is the connected user's wallet. For getWalletBalances and getMyStats, use t
     return NextResponse.json(
       {
         error: 'Failed to process request',
-        details: error instanceof Error ? error.message : 'Unknown error',
       },
       { status: 500 },
     )
