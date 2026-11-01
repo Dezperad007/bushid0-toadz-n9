@@ -14,7 +14,7 @@ import { WalletCorner } from "@/components/wallet/wallet-corner"
 import { OpenInAppChip } from "@/components/open-in-app-chip"
 import { readActiveWallet, type WalletOption } from "@/lib/wallet-providers"
 import { getSigningProvider, ensureBaseChain } from "@/lib/wallet-tx"
-import { authFetch, walletFetch } from "@/lib/auth-fetch"
+import { authFetch, walletFetch, clearWalletSessionToken } from "@/lib/auth-fetch"
 import { ensureWalletSession, hasWalletSession } from "@/lib/siwe-message"
 import { useWagmiClaim } from "@/hooks/use-wagmi-claim"
 import { useServerTokenBalance } from "@/hooks/use-server-token-balance"
@@ -471,52 +471,100 @@ export default function ToadTracker() {
     return null
   }, [isAuthenticated, makeAuthenticatedRequest, wallet.isConnected, wallet.address])
 
+  // Friendly notice when a points award could not be recorded.
+  const [pointsToast, setPointsToast] = useState<string | null>(null)
+  useEffect(() => {
+    if (!pointsToast) return
+    const t = setTimeout(() => setPointsToast(null), 6000)
+    return () => clearTimeout(t)
+  }, [pointsToast])
+
+  // Wallet-only users need a SIWE wallet session for point awards. Ask for ONE
+  // signature (session reused for 7 days); never re-prompt if declined this session.
+  const walletSessionDeclinedRef = useRef(false)
+  const walletSessionInFlightRef = useRef<Promise<boolean> | null>(null)
+  const ensureWalletSessionForPoints = useCallback(
+    async (addr: string): Promise<boolean> => {
+      if (await hasWalletSession(addr)) return true
+      if (walletSessionDeclinedRef.current) return false
+      if (walletSessionInFlightRef.current) return walletSessionInFlightRef.current
+      const p = (async () => {
+        try {
+          const provider = await getSigningProvider(sdk)
+          if (!provider) return false
+          await ensureWalletSession(provider as any, addr)
+          return true
+        } catch (err) {
+          console.warn("[points] wallet sign-in declined or failed:", err)
+          walletSessionDeclinedRef.current = true
+          return false
+        } finally {
+          walletSessionInFlightRef.current = null
+        }
+      })()
+      walletSessionInFlightRef.current = p
+      return p
+    },
+    [sdk],
+  )
+
   // ENHANCED: Add activity with multi-environment support
   const addActivity = useCallback(
     async (activityType: string, metadata: any = {}, overrideAddress?: string) => {
       try {
-        let response: Response
+        let response: Response | null = null
         const effectiveAddress = overrideAddress || wallet.address
+        const postWallet = () =>
+          walletFetch("/api/auth/points", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ activityType, metadata, walletAddress: effectiveAddress }),
+          })
 
         if (isAuthenticated && makeAuthenticatedRequest) {
-          // Farcaster authenticated user
+          // Farcaster Quick Auth user (authFetch falls back to wallet session on failure)
           response = await makeAuthenticatedRequest("/api/auth/points", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              activityType,
-              metadata,
-            }),
+            body: JSON.stringify({ activityType, metadata }),
           })
-        } else if (effectiveAddress) {
-          // Coinbase/Base wallet user
-          response = await fetch("/api/auth/points", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              activityType,
-              metadata,
-              walletAddress: effectiveAddress,
-            }),
-          })
-        } else {
-          return null
         }
 
+        if ((!response || response.status === 401) && effectiveAddress) {
+          // Wallet user (or Quick Auth failed): make sure a wallet session exists, then send it
+          const ok = await ensureWalletSessionForPoints(effectiveAddress)
+          if (ok) {
+            response = await postWallet()
+            if (response.status === 401) {
+              // stale session token: one fresh sign-in, then retry once
+              clearWalletSessionToken()
+              if (await ensureWalletSessionForPoints(effectiveAddress)) response = await postWallet()
+            }
+          } else if (!response) {
+            setPointsToast("Sign in with your wallet to earn points. Your progress is safe — tap again any time.")
+            return null
+          }
+        }
+
+        if (!response) return null
+
         if (response.ok) {
-          const data = await response.json()
-          return data
-        } else {
-          console.error("Failed to add activity:", response.status)
-          const errorText = await response.text()
-          console.error("Error details:", errorText)
+          return await response.json()
+        }
+        const errorText = await response.text()
+        console.error("Failed to add activity:", response.status, errorText)
+        if (response.status === 401) {
+          setPointsToast("We couldn't verify your account, so these points weren't saved. Sign in with your wallet and try again.")
+        } else if (response.status >= 500) {
+          setPointsToast("Points couldn't be saved right now. Please try again in a moment.")
         }
       } catch (error) {
         console.error("Failed to add activity:", error)
+        setPointsToast("Points couldn't be saved right now. Please try again in a moment.")
       }
       return null
     },
-    [isAuthenticated, makeAuthenticatedRequest, wallet.address],
+    [isAuthenticated, makeAuthenticatedRequest, wallet.address, ensureWalletSessionForPoints],
   )
 
   // Load initial data with mobile-specific handling
@@ -608,6 +656,7 @@ export default function ToadTracker() {
   useEffect(() => {
 
     if (!wallet.isConnected || !wallet.address) return
+    if (authLoading) return // wait for Quick Auth to settle before choosing the wallet path
 
     const addr = wallet.address
 
@@ -618,20 +667,16 @@ export default function ToadTracker() {
         // wallet-only user is asked to sign only at the first real state change
         // (claim), and that session is then reused for 7 days. In Farcaster/Base
         // mini apps Quick Auth identifies the user, so no SIWE at all.
-        const hasWalletSessionFlag = !isAuthenticated && !isMiniAppEnvironment ? await hasWalletSession(addr) : false
-
-        // Step 1: Award daily_login (server-side cooldown prevents gaming)
-        if (!isAuthenticated && hasWalletSessionFlag) {
-          // Only for wallet-only users; Farcaster users get this via useQuickAuth
-          await walletFetch("/api/auth/points", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              activityType: "daily_login",
-              walletAddress: addr,
-              metadata: { source: "wallet_connect", timestamp: Date.now() },
-            }),
-          })
+        // Quick Auth (mini apps) awards daily_login itself. Everyone else -- web
+        // wallets, and mini apps where Quick Auth failed -- uses the wallet
+        // session: one signature, reused for 7 days, never re-prompted if declined.
+        if (!isAuthenticated) {
+          const result = await addActivity(
+            "daily_login",
+            { source: "wallet_connect", timestamp: Date.now() },
+            addr,
+          )
+          if (result?.success === false && result?.error) console.warn("[points] daily_login:", result.error)
         }
 
         // Step 2: Fetch authoritative points from Supabase
@@ -659,7 +704,7 @@ export default function ToadTracker() {
 
     syncPointsFromServer()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wallet.isConnected, wallet.address])
+  }, [wallet.isConnected, wallet.address, authLoading])
 
   // DEDICATED saved-profile loader. Runs independently of points sync (so it is
   // never skipped by a points fetch error) and whenever we have EITHER a FID or a
@@ -784,7 +829,7 @@ export default function ToadTracker() {
 
             // Update the user profile in the database with Base App data
             try {
-              const profileUpdateResponse = await fetch("/api/auth/points", {
+              const profileUpdateResponse = await walletFetch("/api/auth/points", {
                 method: "PATCH",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
@@ -2020,6 +2065,15 @@ ${shareUrl}`
     return (
       <MobileOptimizedWrapper>
         <SafeAreaWrapper>
+          {pointsToast && (
+            <div
+              role="status"
+              className="fixed left-1/2 top-4 z-[100] w-[min(92vw,420px)] -translate-x-1/2 rounded-xl border border-yellow-400/70 bg-gradient-to-r from-blue-900 to-blue-700 px-4 py-3 text-sm font-medium text-yellow-100 shadow-lg"
+              onClick={() => setPointsToast(null)}
+            >
+              {pointsToast}
+            </div>
+          )}
           <div className="min-h-screen bg-black flex justify-center items-center p-4" suppressHydrationWarning>
             <div className="bg-[#001F3F] border-2 border-[#3B82F6] rounded-lg p-6 text-white text-center max-w-md w-full">
               <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-[#3B82F6] mx-auto mb-4"></div>

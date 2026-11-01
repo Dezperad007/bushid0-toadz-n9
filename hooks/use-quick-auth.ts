@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, useEffect, useCallback } from "react"
-import { authFetch } from "@/lib/auth-fetch"
+import { authFetch, authFetchDetailed } from "@/lib/auth-fetch"
 // @ts-ignore - try miniapp-sdk first, fall back to frame-sdk
 type SDK = any
 
@@ -58,12 +58,13 @@ export function useQuickAuth(sdk: SDK | null) {
           }
 
 
-          // Initialize user in points system
-          await initializeUserInPointsSystem(user)
+          // Initialize user in points system. sdk.context is unverified, so the
+          // user only counts as authenticated once a Quick Auth call succeeds.
+          const verified = await initializeUserInPointsSystem(user)
 
           setAuthState({
             user,
-            isAuthenticated: true,
+            isAuthenticated: verified,
             isLoading: false,
             error: null,
           })
@@ -90,7 +91,7 @@ export function useQuickAuth(sdk: SDK | null) {
   }, [sdk])
 
   // Initialize user in points system
-  const initializeUserInPointsSystem = async (user: User) => {
+  const initializeUserInPointsSystem = async (user: User): Promise<boolean> => {
     try {
 
       // Get connected wallet address if available
@@ -109,7 +110,7 @@ export function useQuickAuth(sdk: SDK | null) {
       }
 
       // Initialize user with profile and wallet info
-      const response = await authFetch(sdk, "/api/auth/points", {
+      const { res: response, via } = await authFetchDetailed(sdk, "/api/auth/points", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -128,13 +129,14 @@ export function useQuickAuth(sdk: SDK | null) {
         }),
       })
 
-      if (response.ok) {
-        const result = await response.json()
-      } else {
-        console.error("🎯 Failed to initialize user in points system:", response.status)
-      }
+      // Any non-401 answer on the Quick Auth path means the JWT was accepted
+      // (cooldown / rate-limit responses included).
+      if (via === "quickauth") return true
+      console.warn("🎯 Quick Auth points init not verified:", response.status, via)
+      return false
     } catch (error) {
       console.error("🎯 Error initializing user in points system:", error)
+      return false
     }
   }
 

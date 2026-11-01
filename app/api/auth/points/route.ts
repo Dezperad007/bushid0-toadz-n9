@@ -49,7 +49,16 @@ export async function GET(request: NextRequest) {
       console.error(`Points system GET error: ${response.status} ${response.statusText}`)
       const errorText = await response.text()
       console.error(`Error details: ${errorText}`)
-      return NextResponse.json({ error: "Points system error" }, { status: response.status })
+      let upstream: any = null
+      try { upstream = JSON.parse(errorText) } catch { /* not json */ }
+      return NextResponse.json(
+        {
+          error: upstream?.error || "Points system error",
+          code: response.status === 429 ? "RATE_LIMITED" : response.status >= 500 ? "POINTS_SYSTEM_ERROR" : "POINTS_REJECTED",
+          ...(upstream?.rateLimited ? { rateLimited: true } : {}),
+        },
+        { status: response.status },
+      )
     }
 
     const data = await response.json()
@@ -82,13 +91,60 @@ export async function POST(request: NextRequest) {
     const identity = await getVerifiedIdentity(request)
     userFid = identity?.fid ?? null
     if (!userFid) {
-      return NextResponse.json({ error: "Authentication required" }, { status: 401 })
+      const hasBearer = (request.headers.get("authorization") || "").startsWith("Bearer ")
+      const hasWalletHeader = !!request.headers.get("x-wallet-session")
+      const hasWalletCookie = request.cookies.has("bt_wallet_session")
+      const code = hasBearer
+        ? "QUICK_AUTH_INVALID"
+        : hasWalletHeader || hasWalletCookie
+          ? "WALLET_SESSION_INVALID"
+          : "NO_SESSION"
+      console.warn("[auth/points] 401", {
+        code,
+        host: request.headers.get("x-forwarded-host") || request.headers.get("host"),
+        hasBearer,
+        hasWalletHeader,
+        hasWalletCookie,
+        ua: (request.headers.get("user-agent") || "").slice(0, 120),
+        activityType: typeof body?.activityType === "string" ? body.activityType : undefined,
+      })
+      return NextResponse.json(
+        {
+          error: "Authentication required",
+          code,
+          hint: code === "NO_SESSION" ? "Sign in with your wallet or open in Farcaster" : "Session expired or invalid; sign in again",
+        },
+        { status: 401 },
+      )
+    }
+
+    // Wallet rows that were linked into another account (shared wallet) are not
+    // primary: credit the primary user_profiles row instead.
+    if (identity?.kind === "wallet") {
+      try {
+        const { supabase } = await import("@/lib/database")
+        const { data: row } = await supabase
+          .from("user_profiles")
+          .select("fid, is_primary, linked_fid")
+          .eq("fid", userFid)
+          .maybeSingle()
+        if (row && row.is_primary === false && row.linked_fid) {
+          const { data: primary } = await supabase
+            .from("user_profiles")
+            .select("fid")
+            .eq("fid", row.linked_fid)
+            .maybeSingle()
+          if (primary?.fid) userFid = primary.fid
+        }
+      } catch (e) {
+        console.warn("[auth/points] primary-row lookup failed; using session fid", e)
+      }
     }
 
     const { activityType, metadata = {} } = body
 
     if (!activityType) {
-      return NextResponse.json({ error: "Activity type required" }, { status: 400 })
+      return NextResponse.json({ error: "Activity type required", code: "MISSING_ACTIVITY_TYPE" }, { status: 400 })
     }
 
 
@@ -122,7 +178,16 @@ export async function POST(request: NextRequest) {
       console.error(`Points system POST error: ${response.status} ${response.statusText}`)
       const errorText = await response.text()
       console.error(`Error response: ${errorText}`)
-      return NextResponse.json({ error: "Points system error" }, { status: response.status })
+      let upstream: any = null
+      try { upstream = JSON.parse(errorText) } catch { /* not json */ }
+      return NextResponse.json(
+        {
+          error: upstream?.error || "Points system error",
+          code: response.status === 429 ? "RATE_LIMITED" : response.status >= 500 ? "POINTS_SYSTEM_ERROR" : "POINTS_REJECTED",
+          ...(upstream?.rateLimited ? { rateLimited: true } : {}),
+        },
+        { status: response.status },
+      )
     }
 
     const result = await response.json()
@@ -157,7 +222,54 @@ export async function PATCH(request: NextRequest) {
     const identity = await getVerifiedIdentity(request)
     userFid = identity?.fid ?? null
     if (!userFid) {
-      return NextResponse.json({ error: "Authentication required" }, { status: 401 })
+      const hasBearer = (request.headers.get("authorization") || "").startsWith("Bearer ")
+      const hasWalletHeader = !!request.headers.get("x-wallet-session")
+      const hasWalletCookie = request.cookies.has("bt_wallet_session")
+      const code = hasBearer
+        ? "QUICK_AUTH_INVALID"
+        : hasWalletHeader || hasWalletCookie
+          ? "WALLET_SESSION_INVALID"
+          : "NO_SESSION"
+      console.warn("[auth/points] 401", {
+        code,
+        host: request.headers.get("x-forwarded-host") || request.headers.get("host"),
+        hasBearer,
+        hasWalletHeader,
+        hasWalletCookie,
+        ua: (request.headers.get("user-agent") || "").slice(0, 120),
+        activityType: typeof body?.activityType === "string" ? body.activityType : undefined,
+      })
+      return NextResponse.json(
+        {
+          error: "Authentication required",
+          code,
+          hint: code === "NO_SESSION" ? "Sign in with your wallet or open in Farcaster" : "Session expired or invalid; sign in again",
+        },
+        { status: 401 },
+      )
+    }
+
+    // Wallet rows that were linked into another account (shared wallet) are not
+    // primary: credit the primary user_profiles row instead.
+    if (identity?.kind === "wallet") {
+      try {
+        const { supabase } = await import("@/lib/database")
+        const { data: row } = await supabase
+          .from("user_profiles")
+          .select("fid, is_primary, linked_fid")
+          .eq("fid", userFid)
+          .maybeSingle()
+        if (row && row.is_primary === false && row.linked_fid) {
+          const { data: primary } = await supabase
+            .from("user_profiles")
+            .select("fid")
+            .eq("fid", row.linked_fid)
+            .maybeSingle()
+          if (primary?.fid) userFid = primary.fid
+        }
+      } catch (e) {
+        console.warn("[auth/points] primary-row lookup failed; using session fid", e)
+      }
     }
 
     // Handle claim completion update
@@ -185,7 +297,16 @@ export async function PATCH(request: NextRequest) {
         console.error(`Points system PATCH error: ${response.status} ${response.statusText}`)
         const errorText = await response.text()
         console.error(`Error details: ${errorText}`)
-        return NextResponse.json({ error: "Points system error" }, { status: response.status })
+        let upstream: any = null
+      try { upstream = JSON.parse(errorText) } catch { /* not json */ }
+      return NextResponse.json(
+        {
+          error: upstream?.error || "Points system error",
+          code: response.status === 429 ? "RATE_LIMITED" : response.status >= 500 ? "POINTS_SYSTEM_ERROR" : "POINTS_REJECTED",
+          ...(upstream?.rateLimited ? { rateLimited: true } : {}),
+        },
+        { status: response.status },
+      )
       }
 
       const result = await response.json()
@@ -213,7 +334,17 @@ export async function PATCH(request: NextRequest) {
 
       if (!response.ok) {
         console.error(`Points system PATCH error: ${response.status} ${response.statusText}`)
-        return NextResponse.json({ error: "Points system error" }, { status: response.status })
+        const errorText = await response.text().catch(() => "")
+        let upstream: any = null
+      try { upstream = JSON.parse(errorText) } catch { /* not json */ }
+      return NextResponse.json(
+        {
+          error: upstream?.error || "Points system error",
+          code: response.status === 429 ? "RATE_LIMITED" : response.status >= 500 ? "POINTS_SYSTEM_ERROR" : "POINTS_REJECTED",
+          ...(upstream?.rateLimited ? { rateLimited: true } : {}),
+        },
+        { status: response.status },
+      )
       }
 
       const result = await response.json()
