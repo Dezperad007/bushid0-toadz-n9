@@ -1,4 +1,5 @@
 "use client"
+import { profileFetch } from "@/lib/profile-auth"
 
 import { useState, useEffect, useCallback, useMemo, Suspense } from "react"
 import { useSearchParams } from "next/navigation"
@@ -196,7 +197,7 @@ function LeaderboardContent() {
     setProfileSaveMsg("")
 
     try {
-      const response = await authFetch(sdk, "/api/update-profile", {
+      const response = await profileFetch(sdk, "/api/update-profile", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -205,7 +206,7 @@ function LeaderboardContent() {
           displayName: editName.trim(),
           pfpUrl: editPfpUrl.trim(),
         }),
-      })
+      }, currentWalletAddress)
 
       const result = await response.json()
       if (result.success) {
@@ -230,8 +231,8 @@ function LeaderboardContent() {
       setProfileSaveMsg("Please select an image file")
       return
     }
-    if (file.size > 4 * 1024 * 1024) {
-      setProfileSaveMsg("Image must be under 4MB")
+    if (file.size > 2 * 1024 * 1024) {
+      setProfileSaveMsg("Image must be under 2MB")
       return
     }
 
@@ -242,10 +243,10 @@ function LeaderboardContent() {
       const formData = new FormData()
       formData.append("file", file)
 
-      const response = await authFetch(sdk, "/api/upload-pfp", {
+      const response = await profileFetch(sdk, "/api/upload-pfp", {
         method: "POST",
         body: formData,
-      })
+      }, currentWalletAddress)
 
       const result = await response.json()
       if (result.url) {
@@ -259,7 +260,7 @@ function LeaderboardContent() {
     } finally {
       setIsUploadingPfp(false)
     }
-  }, [sdk])
+  }, [sdk, currentWalletAddress])
 
   const formatTime = (minutes: number) => {
     if (minutes < 60) return `${minutes}m`

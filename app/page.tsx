@@ -1,4 +1,5 @@
 "use client"
+import { profileFetch } from "@/lib/profile-auth"
 
 import { targetUsdForPoints } from "@/lib/claim-payout"
 import { useState, useEffect, useCallback, useRef } from "react"
@@ -492,7 +493,11 @@ export default function ToadTracker() {
         try {
           const provider = await getSigningProvider(sdk)
           if (!provider) return false
-          await ensureWalletSession(provider as any, addr)
+          // Never let a wallet that silently ignores the request block points forever.
+          await Promise.race([
+            ensureWalletSession(provider as any, addr),
+            new Promise((_, rej) => setTimeout(() => rej(new Error("wallet sign-in timed out")), 90_000)),
+          ])
           return true
         } catch (err) {
           console.warn("[points] wallet sign-in declined or failed:", err)
@@ -920,11 +925,11 @@ export default function ToadTracker() {
     }
 
     try {
-      const response = await authFetch(sdk, "/api/update-profile", {
+      const response = await profileFetch(sdk, "/api/update-profile", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
-      })
+      }, wallet.address)
 
       const result = await response.json()
       
@@ -957,8 +962,8 @@ export default function ToadTracker() {
       setProfileSaveMsg("Please select an image file")
       return
     }
-    if (file.size > 4 * 1024 * 1024) {
-      setProfileSaveMsg("Image must be under 4MB")
+    if (file.size > 2 * 1024 * 1024) {
+      setProfileSaveMsg("Image must be under 2MB")
       return
     }
 
@@ -969,10 +974,10 @@ export default function ToadTracker() {
       const formData = new FormData()
       formData.append("file", file)
 
-      const response = await authFetch(sdk, "/api/upload-pfp", {
+      const response = await profileFetch(sdk, "/api/upload-pfp", {
         method: "POST",
         body: formData,
-      })
+      }, wallet.address)
 
       const result = await response.json()
       if (result.url) {
@@ -986,7 +991,7 @@ export default function ToadTracker() {
     } finally {
       setIsUploadingPfp(false)
     }
-  }, [sdk])
+  }, [sdk, wallet.address])
 
   const openEditProfile = useCallback(() => {
     // Pre-fill with current user data based on profile source priority:

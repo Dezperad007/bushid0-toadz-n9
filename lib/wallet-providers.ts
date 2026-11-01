@@ -324,8 +324,24 @@ export async function getActiveProvider(sdk: MiniAppSdk): Promise<Eip1193Provide
     const p = await resolveProvider(active.method, sdk, active.rdns)
     if (p) return p
   }
-  const fc = await resolveProvider("farcaster", sdk)
-  if (fc) return fc
+  // Inside the Coinbase Wallet / Base in-app browser the injected provider is the real
+  // wallet. The Farcaster SDK still exposes getEthereumProvider() there, but outside a
+  // mini-app host its requests are posted to a parent frame that never answers, so a
+  // personal_sign through it hangs forever (points silently never sent).
+  const eth = (window as any).ethereum as Eip1193Provider | undefined
+  if (coinbaseIsHost() && eth?.request) return eth
+  const inFrame = (() => {
+    try {
+      return window.parent !== window
+    } catch {
+      return true
+    }
+  })()
+  const isRN = !!(window as any).ReactNativeWebView
+  if (inFrame || isRN) {
+    const fc = await resolveProvider("farcaster", sdk)
+    if (fc) return fc
+  }
   return getInjectedProvider()
 }
 

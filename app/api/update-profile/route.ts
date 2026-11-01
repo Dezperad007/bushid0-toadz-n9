@@ -39,17 +39,20 @@ export async function POST(request: NextRequest) {
     // Validate pfpUrl is a real URL if provided
     if (cleanPfp) {
       try {
-        new URL(cleanPfp)
+        const u = new URL(cleanPfp)
+        if (u.protocol !== "https:" && u.protocol !== "http:") throw new Error("bad scheme")
       } catch {
         return NextResponse.json({ error: "Invalid profile picture URL" }, { status: 400 })
       }
     }
 
+    // Only touch the picture when the client actually sent one (a name-only edit must
+    // not wipe an existing avatar).
+    const pfpProvided = typeof pfpUrl === "string"
     const updatePayload = {
       display_name: cleanName,
-      pfp_url: cleanPfp,
       custom_display_name: cleanName,
-      custom_pfp_url: cleanPfp,
+      ...(pfpProvided ? { pfp_url: cleanPfp, custom_pfp_url: cleanPfp } : {}),
       updated_at: new Date().toISOString(),
     }
 
@@ -97,10 +100,21 @@ export async function POST(request: NextRequest) {
       let existingUser = (
         await supabase
           .from("user_profiles")
-          .select("id, fid, wallet_address")
+          .select("id, fid, wallet_address, is_primary, linked_fid")
           .ilike("wallet_address", normalizedWallet)
+          // A wallet can own several rows (shared_wallet links); .maybeSingle() errored on
+          // those and the edit silently failed. Edit the primary row.
+          .order("is_primary", { ascending: false, nullsFirst: false })
+          .limit(1)
           .maybeSingle()
-      ).data
+      ).data as { id: string; fid: number; wallet_address: string | null; is_primary?: boolean | null; linked_fid?: number | null } | null
+
+      if (existingUser && existingUser.is_primary === false && existingUser.linked_fid) {
+        const primary = (
+          await supabase.from("user_profiles").select("id, fid, wallet_address").eq("fid", existingUser.linked_fid).maybeSingle()
+        ).data
+        if (primary) existingUser = primary as typeof existingUser
+      }
 
       if (!existingUser) {
         const canonicalFid = walletToFid(normalizedWallet)
@@ -213,7 +227,7 @@ export async function POST(request: NextRequest) {
     if (walletToSync) {
       const leaderboardUpdate = {
         display_name: cleanName,
-        pfp_url: cleanPfp,
+        ...(pfpProvided ? { pfp_url: cleanPfp } : {}),
         updated_at: new Date().toISOString(),
       }
       
@@ -232,7 +246,7 @@ export async function POST(request: NextRequest) {
         .from("user_points")
         .update({
           display_name: cleanName,
-          pfp_url: cleanPfp,
+          ...(pfpProvided ? { pfp_url: cleanPfp } : {}),
         })
         .ilike("wallet_address", walletToSync)
     }
