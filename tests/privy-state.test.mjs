@@ -19,7 +19,8 @@ test("Privy has the requested navy/gold branding and Base defaults", () => {
   assert.equal(config.privyTestConfig.appearance?.theme, "#001F3F")
   assert.equal(config.privyTestConfig.appearance?.accentColor, "#e0b23a")
   assert.equal(config.privyTestConfig.appearance?.logo, "https://bushidotoadz.world/bushido-toad-tracker-logo.png")
-  assert.deepEqual(config.privyTestConfig.loginMethods, ["wallet", "email", "google", "apple"])
+  // Google/Apple stay unavailable until their dashboard OAuth flows are enabled.
+  assert.deepEqual(config.privyTestConfig.loginMethods, ["wallet", "email"])
   assert.equal(config.privyTestConfig.defaultChain?.id, 8453)
   assert.ok(config.privyTestConfig.appearance?.walletList?.includes("coinbase_wallet"))
   assert.ok(config.privyTestConfig.appearance?.walletList?.includes("base_account"))

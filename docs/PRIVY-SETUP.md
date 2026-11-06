@@ -14,7 +14,7 @@ After creating the Privy app and configuring the dashboard below, set the public
    - Background/theme: `#001F3F` when custom theming is available; otherwise choose **Dark**. The provider explicitly supplies navy/gold colors; Privy can derive secondary colors itself, so visually check the live modal before rollout.
    - Do not add a purple brand/accent theme.
 3. **Configuration → Authentication → Login methods**
-   - Enable **Email**, **Google**, **Apple**, and **External wallets**.
+   - Enable **Email** and **External wallets**. Google and Apple remain hidden until their OAuth providers are enabled below, so users are never offered a login that cannot work.
    - Do not enable Farcaster/social-Farcaster login here: the mini-app path stays entirely with the Farcaster SDK and Quick Auth.
    - The code offers Coinbase Wallet, Base Account (formerly Coinbase Smart Wallet), MetaMask, WalletConnect, and other detected Ethereum wallets. Configure/enable those external connectors in the dashboard. For WalletConnect to appear and work, provide the app's existing public `NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID` where Privy's dashboard requests a WalletConnect Cloud project ID; the frontend forwards that env variable too.
    - For production OAuth, add the app's own Google Web OAuth client and Apple Services ID credentials. Set the authorized OAuth redirect/callback URI for each provider to `https://auth.privy.io/api/v1/oauth/callback`.
@@ -37,14 +37,14 @@ After creating the Privy app and configuring the dashboard below, set the public
 
 - `sdk.isInMiniApp()` is resolved before selecting a provider tree when Privy is configured. A real Farcaster/Base host **never mounts Privy**: it keeps the app's existing SDK wallet and Quick Auth.
 - Regular browsers, installed PWAs, mobile web, and Coinbase Wallet's ordinary in-app browser use Privy if configured. External wallets are connected with `connectOrCreateWallet` to avoid an unnecessary second Privy-SIWE signature.
-- Privy email/Google/Apple authentication is onboarding only. The resulting embedded EVM wallet has its own deterministic Bushido `walletToFid` identity. Every external or embedded active wallet goes through the existing Bushido server nonce + SIWE verification and 7-day wallet session. The first session request after a selected wallet connects occurs automatically; a later action reuses it. Referral/profile data and claims remain address-based; different addresses are not joined just because they share a Privy account.
+- Privy email authentication is onboarding only. The resulting embedded EVM wallet has its own deterministic Bushido `walletToFid` identity. Every external or embedded active wallet goes through the existing Bushido server nonce + SIWE verification and 7-day wallet session. The first session request after a selected wallet connects occurs automatically; a later action reuses it. Referral/profile data and claims remain address-based; different addresses are not joined just because they share a Privy account.
 - A rejected wallet-session signature is not continually replayed. Open the wallet menu to retry explicitly. If an action's first server response triggers one sign-in attempt, the wallet-state effect doesn't re-open a second request. Automatic reconnect uses the selected address only, and explicit disconnect suppresses automatic reconnection/profile hydration.
 
 ## Local checks
 
 ```sh
 pnpm exec tsc --noEmit
-node --test tests/privy-state.test.mjs tests/privy-session-dispatch.test.mjs
+node --test tests/privy-routing.test.mjs tests/privy-state.test.mjs tests/privy-session-dispatch.test.mjs
 node --experimental-strip-types --test tests/*.test.ts
 # Optional build-only placeholders; these are not credentials.
 SUPABASE_URL=https://placeholder.supabase.co NEXT_PUBLIC_SUPABASE_URL=https://placeholder.supabase.co SUPABASE_SERVICE_ROLE_KEY=placeholder-only pnpm run build
@@ -56,7 +56,7 @@ The session-dispatch test uses the explicit `esbuild` development-only test depe
 
 1. Confirm that **without the app ID**, regular web flow and Coinbase/Base/Farcaster behavior look unchanged.
 2. Browser: connect Coinbase Wallet, Base Account, MetaMask, and WalletConnect; check that one wallet-session request appears, points/profile work, and reload restores the same address.
-3. New user: sign in via email/Google/Apple; verify an embedded EVM address appears and wallet-session signing happens without a payment transaction.
+3. New user: sign in via email; verify an embedded EVM address appears and wallet-session signing happens without a payment transaction.
 4. Switch between two external/embedded wallets; verify displayed balances/points/profile/vault/claim eligibility match the selected address and never retain the previous wallet's session.
 5. Decline a session signature; no loop or second immediate popup. Retry from the wallet menu. Disconnect; reload; no automatic reconnection or points award.
 6. Farcaster and Base App: no Privy UI/network calls, the existing add-app/notifications behavior still works, Quick Auth and existing SDK signing work.
@@ -65,7 +65,7 @@ The session-dispatch test uses the explicit `esbuild` development-only test depe
 
 ## Known limits before production
 
-- No real Privy app ID was provided, so SDK state, modal appearance, OAuth, embedded recovery, account switching, and mobile deep links have not been validated against your dashboard. Passing compilation/unit tests cannot prove those external behaviours.
+- The public App ID responded successfully to Privy metadata lookup. OAuth, embedded recovery, account switching and mobile deep links still require real-device testing; automated checks cannot prove those external behaviours. Allowed domains were unrestricted when checked and must be restricted to intended app origins.
 - Existing claims transaction and distribution/payout implementation were not altered. This branch does not demonstrate a real payout and must not be used as approval to transfer funds.
 - The selected wallet provider now supplies signing calls via the existing guard layer. The agent was also updated to use that shared layer. All such integrations need a manual real-device check before rollout.
 

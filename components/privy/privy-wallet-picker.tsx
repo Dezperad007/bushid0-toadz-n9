@@ -24,7 +24,7 @@ export function PrivyWalletPicker() {
   }, [])
   if (!privy.enabled || !privy.ready) return null
 
-  const active = privy.wallets.find((wallet) => wallet.address.toLowerCase() === privy.address?.toLowerCase())
+  const active = privy.wallets.find((wallet) => wallet.address.toLowerCase() === (privy.address ?? privy.selectedAddress)?.toLowerCase())
   const hasActive = Boolean(active)
   const text = localError || privy.error || (privy.sdkError ? "Wallet setup could not be reached. Check your connection and try again." : "")
 

@@ -895,6 +895,7 @@ export default function ToadTracker() {
         await triggerHaptic("light")
         setStatus(chosen ? `Connecting to ${chosen.name}...` : "Connecting wallet...")
 
+        setShowWalletPicker(false)
         const result = chosen
           ? await wallet.connectWallet({ method: chosen.method, rdns: chosen.rdns, picker: switching && !address, address, fresh })
           : await wallet.connectWallet()
@@ -920,13 +921,25 @@ export default function ToadTracker() {
   // Web browsers get a choice of wallets; mini-app hosts (Farcaster, Base App) already
   // know which wallet the user has, so connect straight away.
   const handleEnterSwamp = useCallback(() => {
-    const hasChoice = privyBridge.enabled || wallet.walletOptions.length > 1
+    if (privyBridge.enabled) {
+      // Never show the old injected-wallet picker on the configured browser
+      // path. Retry an existing chosen wallet's session only from this explicit
+      // button; automatic reconnect itself never prompts.
+      if (privyBridge.selectedAddress && privyBridge.sessionError) {
+        void privyBridge.selectWallet(privyBridge.selectedAddress).catch(() => {})
+      } else {
+        privyBridge.login()
+      }
+      return
+    }
+    if (wallet.isLoading) return
+    const hasChoice = wallet.walletOptions.length > 1
     if (!isFarcasterEnvironment && !isCoinbaseEnvironment && hasChoice) {
       setShowWalletPicker(true)
       return
     }
     handleConnectWallet().catch(() => {})
-  }, [wallet.walletOptions.length, isFarcasterEnvironment, isCoinbaseEnvironment, handleConnectWallet, privyBridge.enabled])
+  }, [wallet.walletOptions.length, wallet.isLoading, isFarcasterEnvironment, isCoinbaseEnvironment, handleConnectWallet, privyBridge])
 
   const handleDisconnectWallet = useCallback(async () => {
     await triggerHaptic("light")

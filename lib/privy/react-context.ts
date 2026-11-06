@@ -13,6 +13,7 @@ export type PrivyBridgeValue = {
   enabled: boolean
   ready: boolean
   address: string | null
+  selectedAddress: string | null
   name: string | null
   chainId: number | null
   isConnected: boolean
@@ -33,6 +34,7 @@ export const defaultPrivyBridge: PrivyBridgeValue = {
   enabled: false,
   ready: false,
   address: null,
+  selectedAddress: null,
   name: null,
   chainId: null,
   isConnected: false,

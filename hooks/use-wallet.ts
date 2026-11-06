@@ -1,9 +1,10 @@
 "use client"
 
-import { useCallback } from "react"
+import { useCallback, useContext } from "react"
 import { useLegacyWallet, type ConnectOptions, type WalletState, type WalletType } from "./use-legacy-wallet"
 import { useOptionalPrivyBridge } from "@/components/privy/use-privy-bridge"
 import { wasPrivyDisconnected } from "@/lib/privy/config"
+import { PrivyRoutingModeContext } from "@/lib/privy/routing-mode"
 
 export { AccountChoiceRequired } from "./use-legacy-wallet"
 export type { ConnectOptions, WalletState, WalletType }
@@ -19,32 +20,48 @@ export type WalletApi = WalletState & {
 }
 
 export function useWallet(sdk: unknown, isFarcasterEnv = false): WalletApi {
+  const mode = useContext(PrivyRoutingModeContext)
   const privy = useOptionalPrivyBridge()
-  const legacy = useLegacyWallet(sdk, isFarcasterEnv, !privy.enabled)
+  // The provider tree supplies gating for mini apps; this hook never starts
+  // a legacy reconnect until routing is known. Neither the injected wallet nor Farcaster's SDK reconnects during the
+  // environment probe. This prevents a stale legacy address/session from being
+  // mistaken for a newly selected Privy wallet.
+  const legacy = useLegacyWallet(sdk, isFarcasterEnv, mode === "legacy")
   const privyUserDisconnected = !privy.isConnected && wasPrivyDisconnected()
+  const pendingState: WalletApi = {
+    ...legacy,
+    address: null,
+    isConnected: false,
+    isLoading: true,
+    isHydrated: false,
+    walletType: null,
+    walletName: null,
+    walletOptions: [],
+    userDisconnected: false,
+  }
   const connectWallet = useCallback(async (options?: ConnectOptions): Promise<WalletConnection | null> => {
-    if (!privy.enabled) return legacy.connectWallet(options)
+    if (mode !== "privy") return mode === "pending" ? null : legacy.connectWallet(options)
     if (options?.address) {
       await privy.selectWallet(options.address)
       return null
     }
-    // The modal's completion updates this same shared hook on every consumer.
     privy.login()
     return null
-  }, [legacy, privy])
+  }, [legacy, privy, mode])
   const switchWallet = useCallback(async (options: ConnectOptions = {}): Promise<WalletConnection | null> => {
-    if (!privy.enabled) return legacy.switchWallet(options)
+    if (mode !== "privy") return mode === "pending" ? null : legacy.switchWallet(options)
     if (options.address) return connectWallet(options)
     const { openPrivyWalletPicker } = await import("@/components/privy/privy-wallet-picker-store")
     openPrivyWalletPicker()
     return null
-  }, [legacy, privy, connectWallet])
+  }, [legacy, mode, connectWallet])
   const disconnectWallet = useCallback(async () => {
-    if (privy.enabled) return privy.disconnect()
-    return legacy.disconnectWallet()
-  }, [legacy, privy])
-  const switchToBase = useCallback(async () => privy.enabled ? privy.switchToBase() : legacy.switchToBase(), [legacy, privy])
-  if (!privy.enabled) return legacy
+    if (mode === "privy") return privy.disconnect()
+    if (mode === "legacy") return legacy.disconnectWallet()
+  }, [legacy, privy, mode])
+  const switchToBase = useCallback(async () => mode === "privy" ? privy.switchToBase() : mode === "pending" ? false : legacy.switchToBase(), [legacy, privy, mode])
+  if (mode === "pending") return pendingState
+  if (mode !== "privy") return legacy
   return {
     address: privy.address,
     isConnected: privy.isConnected,

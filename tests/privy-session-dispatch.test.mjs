@@ -13,7 +13,7 @@ writeFileSync(join(out, "fixture.ts"), `
 export * as dispatcher from "test-root/lib/privy/session-dispatch";
 export * as provider from "test-root/lib/privy/provider";
 export * as status from "test-root/lib/privy/bridge-status";
-export { createPrivyWalletSession, retryPrivyWalletSession } from "test-root/lib/privy/session";
+export { createPrivyWalletSession, retryPrivyWalletSession, beginPrivyWalletTransition } from "test-root/lib/privy/session";
 `)
 const compiled = spawnSync(join(root, "node_modules/.bin/esbuild"), [
   join(out, "fixture.ts"), "--bundle", "--platform=node", "--format=esm",
@@ -22,7 +22,7 @@ const compiled = spawnSync(join(root, "node_modules/.bin/esbuild"), [
 ], { cwd: root, encoding: "utf8", timeout: 30000 })
 if (compiled.status !== 0) throw new Error(compiled.error?.message ?? compiled.stderr)
 const loaded = await import(pathToFileURL(join(out, "fixture.mjs")).href)
-const { provider, status, dispatcher, createPrivyWalletSession, retryPrivyWalletSession } = loaded
+const { provider, status, dispatcher, createPrivyWalletSession, retryPrivyWalletSession, beginPrivyWalletTransition } = loaded
 const ensureActiveWalletSession = dispatcher.ensureActiveWalletSession
 assert.equal(typeof ensureActiveWalletSession, "function")
 status.markPrivyBridgeActive(false)
@@ -36,11 +36,14 @@ function mockHttp(session) {
   originalWindow = globalThis.window
   originalFetch = globalThis.fetch
   const requests = []
-  globalThis.window = { location: { hostname: "bushidotoadz.world", origin: "https://bushidotoadz.world" }, localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} }, sessionStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} } }
-  globalThis.fetch = async function fetch(url) {
+  globalThis.window = { location: { hostname: "bushidotoadz.world", origin: "https://bushidotoadz.world" }, localStorage: { getItem: () => null, setItem: (_, value) => { globalThis.window.localStorage.lastStored = value }, removeItem: () => {} }, sessionStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} } }
+  globalThis.fetch = async function fetch(url, init) {
     requests.push(url)
     const pathname = new URL(url, "https://bushidotoadz.world").pathname
-    if (pathname.endsWith("/session")) return new Response(JSON.stringify(session ?? { authenticated: false }), { status: 200 })
+    if (pathname.endsWith("/session")) {
+      if (init?.method === "DELETE") return new Response(JSON.stringify({ success: true }), { status: 200 })
+      return new Response(JSON.stringify(session ?? { authenticated: false }), { status: 200 })
+    }
     if (pathname.endsWith("/nonce")) return new Response(JSON.stringify({ nonce: "TEST-NONCE" }), { status: 200 })
     if (pathname.endsWith("/verify")) return new Response(JSON.stringify({ sessionToken: "TEST-SESSION" }), { status: 200 })
     throw new Error("Unexpected test request")
@@ -89,9 +92,10 @@ test("one address-bound session creates exactly one SIWE signature and refresh r
   let signatures = 0
   const sign = async () => { signatures++; return "TEST-SIGNATURE" }
   provider.registerPrivyProvider(raw, address, sign)
+  const generation = beginPrivyWalletTransition()
   await Promise.all([
-    createPrivyWalletSession(address, sign),
-    createPrivyWalletSession(address, sign),
+    createPrivyWalletSession(address, sign, generation),
+    createPrivyWalletSession(address, sign, generation),
   ])
   assert.equal(signatures, 1)
   const requests = mockHttp({ authenticated: true, wallet: address })
@@ -103,10 +107,34 @@ test("one address-bound session creates exactly one SIWE signature and refresh r
 test("a switched address never uses the previous provider or session", async function (t) {
   mockHttp({ authenticated: true, wallet: address }); t.after(restoreHttp)
   provider.registerPrivyProvider(raw, address, async () => "old")
-  await createPrivyWalletSession(address, async () => "old")
+  await createPrivyWalletSession(address, async () => "old", beginPrivyWalletTransition())
   const next = "0x2222222222222222222222222222222222222222"
   provider.registerPrivyProvider(null)
-  await assert.rejects(() => createPrivyWalletSession(next, async () => "new"), /selected wallet changed/)
+  await assert.rejects(() => createPrivyWalletSession(next, async () => "new", beginPrivyWalletTransition()), /selected wallet|unavailable/)
   status.markPrivyBridgeActive(false)
   await assert.rejects(() => ensureActiveWalletSession(raw, next, async () => { throw new Error("must never use legacy provider") }), /selected Privy wallet/)
+})
+
+test("A-B-A: an old async verification cannot save its token or activate its signer", async function (t) {
+  const requests = mockHttp(null); t.after(restoreHttp)
+  let releaseVerification
+  let verified = 0
+  globalThis.fetch = async (url, init) => {
+    requests.push(url)
+    const pathname = new URL(url, "https://bushidotoadz.world").pathname
+    if (pathname.endsWith("/session")) return Response.json(init?.method === "DELETE" ? { success: true } : { authenticated: false })
+    if (pathname.endsWith("/nonce")) return Response.json({ nonce: "TEST-NONCE" })
+    if (pathname.endsWith("/verify")) { verified++; await new Promise((resolve) => { releaseVerification = resolve }); return Response.json({ sessionToken: "OLD" }) }
+    throw new Error("Unexpected test request")
+  }
+  const oldGeneration = beginPrivyWalletTransition()
+  const oldSign = async () => "old"
+  provider.registerPrivyProvider(raw, address, oldSign)
+  const pending = createPrivyWalletSession(address, oldSign, oldGeneration)
+  while (!verified) await new Promise((resolve) => setTimeout(resolve, 1))
+  provider.registerPrivyProvider(raw, address, async () => "new-instance")
+  beginPrivyWalletTransition()
+  releaseVerification()
+  await assert.rejects(() => pending, /changed|unavailable/)
+  assert.equal(window.localStorage.lastStored, undefined)
 })

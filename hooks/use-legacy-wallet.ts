@@ -447,7 +447,7 @@ export function useLegacyWallet(sdk: SDK | null, isFarcasterEnv = false, enabled
       }))
       return { address, chainId, walletType: method, walletName }
     },
-    [sdk, isFarcasterEnv],
+    [sdk, isFarcasterEnv, enabled],
   )
 
   /**
@@ -480,7 +480,7 @@ export function useLegacyWallet(sdk: SDK | null, isFarcasterEnv = false, enabled
         throw error instanceof Error ? error : new Error("Failed to connect wallet. Please try again.")
       }
     },
-    [connectWith, isFarcasterEnv, enabled],
+    [connectWith, isFarcasterEnv],
   )
 
   /** Forget the current wallet and stop silent reconnects until the user connects again. */
@@ -509,7 +509,7 @@ export function useLegacyWallet(sdk: SDK | null, isFarcasterEnv = false, enabled
     [connectWallet, state.walletType],
   )
 
-  const userDisconnected = useMemo(() => (isHydrated ? wasUserDisconnected() : false), [isHydrated, state.isConnected])
+  const userDisconnected = useMemo(() => (isHydrated ? wasUserDisconnected() : false), [isHydrated])
 
   return {
     ...state,

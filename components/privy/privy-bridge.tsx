@@ -5,25 +5,22 @@ import { usePrivy, useSignMessage, useWallets, type ConnectedWallet } from "@pri
 import { useSetActiveWallet } from "@privy-io/wagmi"
 import { useAccount } from "wagmi"
 import { base } from "viem/chains"
-import { clearWalletSession } from "@/lib/siwe-message"
-import { markPrivyBridgeActive, hasActivePrivyBridge } from "@/lib/privy/bridge-status"
+import { clearWalletSession } from "@/lib/siwe-core"
+import { clearWalletSessionToken } from "@/lib/auth-fetch"
+import { markPrivyBridgeActive, setPrivyHostMode } from "@/lib/privy/bridge-status"
 import { registerPrivyProvider } from "@/lib/privy/provider"
+import { clearLegacyWalletState, markUserDisconnected, writeActiveWallet } from "@/lib/wallet-providers"
 import {
-  clearLegacyWalletState,
-  markUserDisconnected,
-  writeActiveWallet,
-} from "@/lib/wallet-providers"
-import {
-  isEmbeddedWallet,
-  markPrivyDisconnected,
-  readActivePrivyWallet,
-  rememberActivePrivyWallet,
-  wasPrivyDisconnected,
+  isEmbeddedWallet, markPrivyDisconnected, readActivePrivyWallet,
+  rememberActivePrivyWallet, wasPrivyDisconnected,
 } from "@/lib/privy/config"
-import { createPrivyWalletSession, retryPrivyWalletSession } from "@/lib/privy/session"
+import {
+  beginPrivyWalletTransition, createPrivyWalletSession, retryPrivyWalletSession,
+} from "@/lib/privy/session"
+import { choosePrivyWallet } from "@/lib/privy/selection"
 import { PrivyBridgeContext, type PrivyBridgeValue, type PrivyWalletView } from "@/lib/privy/react-context"
 
-function walletName(wallet: ConnectedWallet): string {
+function walletName(wallet: Pick<ConnectedWallet, "meta" | "walletClientType">): string {
   if (isEmbeddedWallet(wallet.walletClientType)) return "Bushido wallet"
   return wallet.meta.name || (wallet.walletClientType === "coinbase_wallet" ? "Coinbase Wallet" : "Wallet")
 }
@@ -37,7 +34,8 @@ export function PrivyBridge({ children }: { children: ReactNode }) {
   const signMessageRef = useRef(signMessage)
   signMessageRef.current = signMessage
 
-  const [activeAddress, setActiveAddress] = useState<string | null>(null)
+  const [selectedAddress, setSelectedAddress] = useState<string | null>(null)
+  const [establishedAddress, setEstablishedAddress] = useState<string | null>(null)
   const [chainId, setChainId] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -46,118 +44,161 @@ export function PrivyBridge({ children }: { children: ReactNode }) {
   const selectedRef = useRef<string | null>(null)
   const generationRef = useRef(0)
   const queueRef = useRef<Promise<unknown>>(Promise.resolve())
-  const previousAuthRef = useRef(false)
-  const sessionRequestedRef = useRef<string | null>(null)
+  const previousAuthRef = useRef<boolean | null>(null)
+  const activeWallet = wallets.find((wallet) => wallet.address.toLowerCase() === selectedAddress?.toLowerCase()) ?? null
 
   const viewWallets: PrivyWalletView[] = wallets.map((wallet) => ({
     address: wallet.address,
     name: walletName(wallet),
-    chainId: Number.parseInt(wallet.chainId.replace(/^eip155:/, ""), 16) || base.id,
+    chainId: Number.parseInt(wallet.chainId.replace(/^eip155:/, ""), 10) || base.id,
     isEmbedded: isEmbeddedWallet(wallet.walletClientType),
   }))
-  const walletsKey = viewWallets.map((wallet) => `${wallet.address}:${wallet.chainId}:${wallet.isEmbedded}:${wallet.name}`).join("|")
-  const activeWallet = wallets.find((wallet) => wallet.address.toLowerCase() === activeAddress?.toLowerCase())
-  useEffect(() => () => markPrivyBridgeActive(false), [])
+  // Chain updates must not cancel an in-flight session signature.
+  const walletsKey = viewWallets.map((wallet) => `${wallet.address}:${wallet.isEmbedded}:${wallet.name}`).join("|")
 
-  const activeView = activeWallet
-    ? { address: activeWallet.address, name: walletName(activeWallet), isEmbedded: isEmbeddedWallet(activeWallet.walletClientType) }
-    : null
+  const invalidate = useCallback(() => {
+    ++generationRef.current
+    selectedRef.current = null
+    setSelectedAddress(null)
+    setEstablishedAddress(null)
+    setChainId(null)
+    registerPrivyProvider(null)
+    markPrivyBridgeActive(false)
+    writeActiveWallet(null)
+  }, [])
 
-  const synchronize = useCallback(async (wallet: ConnectedWallet): Promise<PrivyWalletView> => {
-    const sign = async (message: string) => {
-      const { signature } = await signMessageRef.current(
-        { message },
-        { address: wallet.address, uiOptions: { showWalletUIs: !isEmbeddedWallet(wallet.walletClientType) } },
-      )
-      return signature
+  useEffect(() => {
+    // A configured Privy provider must never route through an old injected
+    // connector during reconnect, between selections, or after disconnect.
+    setPrivyHostMode(true)
+    clearLegacyWalletState()
+    registerPrivyProvider(null)
+    markPrivyBridgeActive(false)
+    return () => {
+      generationRef.current += 1
+      setPrivyHostMode(false)
+      registerPrivyProvider(null)
+      markPrivyBridgeActive(false)
     }
-    await setActiveWallet(wallet)
-    if (Number.parseInt(wallet.chainId.replace(/^eip155:/, ""), 16) !== base.id) await wallet.switchChain(base.id)
-    const provider = await wallet.getEthereumProvider()
-    registerPrivyProvider(provider, wallet.address, sign)
-    writeActiveWallet({ method: "privy" })
-    return {
-      address: wallet.address,
-      name: walletName(wallet),
-      chainId: base.id,
-      isEmbedded: isEmbeddedWallet(wallet.walletClientType),
+  }, [])
+
+  const forget = useCallback(() => {
+    invalidate()
+    clearWalletSessionToken()
+    rememberActivePrivyWallet(null)
+    setSessionError(false)
+  }, [invalidate])
+
+  const synchronize = useCallback(async (
+    selected: ConnectedWallet,
+    generation: number,
+    sessionGeneration: number,
+    retrySession: boolean,
+  ): Promise<void> => {
+    const normalized = selected.address.toLowerCase()
+    const current = () => generationRef.current === generation && selectedRef.current === normalized
+    if (!current()) return
+    if (retrySession) retryPrivyWalletSession(selected.address)
+    try {
+      await setActiveWallet(selected)
+      if (!current()) return
+      if (Number.parseInt(selected.chainId.replace(/^eip155:/, ""), 10) !== base.id) {
+        await selected.switchChain(base.id)
+        if (!current()) return
+      }
+      const provider = await selected.getEthereumProvider()
+      if (!current()) return
+      const sign = async (message: string) => {
+        if (!current()) throw new Error("Your selected wallet changed. Please retry with your current wallet.")
+        const { signature } = await signMessageRef.current(
+          { message },
+          { address: selected.address, uiOptions: { showWalletUIs: !isEmbeddedWallet(selected.walletClientType) } },
+        )
+        return signature
+      }
+      registerPrivyProvider(provider, selected.address, sign)
+      writeActiveWallet({ method: "privy", address: selected.address })
+      rememberActivePrivyWallet({ address: selected.address, name: walletName(selected), isEmbedded: isEmbeddedWallet(selected.walletClientType) })
+      markPrivyDisconnected(false)
+      setChainId(base.id)
+      setError(null)
+      try {
+        await createPrivyWalletSession(selected.address, sign, sessionGeneration)
+        if (!current()) return
+        setEstablishedAddress(selected.address)
+        markPrivyBridgeActive(true)
+        setSessionError(false)
+      } catch (cause) {
+        if (!current()) return
+        setEstablishedAddress(null)
+        markPrivyBridgeActive(false)
+        setSessionError(true)
+        const message = cause instanceof Error ? cause.message : "Wallet sign-in did not complete. Please try again."
+        if (!/changed|retry|rejected|denied|closed|cancel|unavailable|ready/i.test(message)) setError(message)
+      }
+    } catch (cause) {
+      if (!current()) return
+      setEstablishedAddress(null)
+      markPrivyBridgeActive(false)
+      setError(cause instanceof Error ? cause.message : "Could not connect this wallet. Please try another.")
+    } finally {
+      if (generationRef.current === generation) setBusy(false)
     }
   }, [setActiveWallet])
 
+  const enqueue = useCallback((work: () => Promise<void>): Promise<void> => {
+    const pending = queueRef.current.then(work, work)
+    queueRef.current = pending.catch(() => {})
+    return pending
+  }, [])
+
   useEffect(() => {
     if (!ready || !walletsReady) return
-    const generation = ++generationRef.current
-    if (previousAuthRef.current && !authenticated) {
-      rememberActivePrivyWallet(null)
-      registerPrivyProvider(null)
-      selectedRef.current = null
-      sessionRequestedRef.current = null
-      setActiveAddress(null)
-      setChainId(null)
-    }
+    const authChanged = previousAuthRef.current !== null && previousAuthRef.current !== authenticated
+    if (authChanged) forget()
     previousAuthRef.current = authenticated
     if (userDisconnected) {
-      rememberActivePrivyWallet(null)
-      registerPrivyProvider(null)
-      selectedRef.current = null
-      setActiveAddress(null)
-      setChainId(null)
+      if (selectedRef.current || selectedAddress) forget()
       return
     }
     if (!wallets.length) {
-      rememberActivePrivyWallet(null)
-      registerPrivyProvider(null)
-      selectedRef.current = null
-      setActiveAddress(null)
-      setChainId(null)
+      if (selectedRef.current || selectedAddress || readActivePrivyWallet()) forget()
       return
     }
-
-    const remembered = readActivePrivyWallet()
-    const newest = [...wallets].sort((a, b) => b.connectedAt - a.connectedAt)[0]
-    const justConnected = newest && newest.connectedAt > Date.now() - 30_000
-    const selectedAddress = justConnected
-      ? newest.address
-      : remembered?.address ?? wagmiAddress ?? wallets.find((wallet) => !isEmbeddedWallet(wallet.walletClientType))?.address ?? wallets[0].address
-    const selected = wallets.find((wallet) => wallet.address.toLowerCase() === selectedAddress.toLowerCase()) ?? wallets[0]
-    const normalized = selected.address.toLowerCase()
-    selectedRef.current = normalized
-    setActiveAddress(selected.address)
-    setChainId(Number.parseInt(selected.chainId.replace(/^eip155:/, ""), 16) || base.id)
-
-    queueRef.current = queueRef.current.then(async () => {
-      try {
-        const view = await synchronize(selected)
-        if (generationRef.current !== generation || selectedRef.current !== normalized) return
-        rememberActivePrivyWallet(view)
-        markPrivyBridgeActive(true)
-        markPrivyDisconnected(false)
-        setChainId(view.chainId)
-        setError(null)
-        if (sessionRequestedRef.current === normalized) return
-        sessionRequestedRef.current = normalized
-        try {
-          await createPrivyWalletSession(selected.address, async (message) => {
-            const { signature } = await signMessageRef.current(
-              { message },
-              { address: selected.address, uiOptions: { showWalletUIs: !isEmbeddedWallet(selected.walletClientType) } },
-            )
-            return signature
-          })
-          if (generationRef.current === generation && selectedRef.current === normalized) setSessionError(false)
-        } catch {
-          if (generationRef.current === generation && selectedRef.current === normalized) setSessionError(true)
-        }
-      } catch (cause) {
-        if (generationRef.current === generation) {
-          setError(cause instanceof Error ? cause.message : "Could not connect this wallet. Please try another.")
-        }
-      }
+    const selected = choosePrivyWallet(wallets, {
+      currentAddress: selectedRef.current,
+      rememberedAddress: readActivePrivyWallet()?.address,
+      wagmiAddress,
+      now: Date.now(),
     })
-  // walletsKey deliberately represents the live wallet collection; wagmiAddress
-  // is only a first reconnect fallback, never an override for a user's selection.
+    if (!selected) return
+    const normalized = selected.address.toLowerCase()
+    // setActiveWallet or a network change can update the collection. It must
+    // not restart sign-in or add a redundant signature for the same wallet.
+    if (selectedRef.current === normalized) return
+    const restoring = selectedRef.current === null
+    ++generationRef.current
+    const generation = generationRef.current
+    const sessionGeneration = beginPrivyWalletTransition()
+    selectedRef.current = null
+    setEstablishedAddress(null)
+    registerPrivyProvider(null)
+    markPrivyBridgeActive(false)
+    writeActiveWallet(null)
+    // Restored sessions are checked for this exact address before signing.
+    // Only a newly selected identity invalidates the old session up front.
+    if (!restoring) clearWalletSessionToken()
+    selectedRef.current = normalized
+    setSelectedAddress(selected.address)
+    setChainId(Number.parseInt(selected.chainId.replace(/^eip155:/, ""), 10) || base.id)
+    setBusy(true)
+    setError(null)
+    setSessionError(false)
+    void enqueue(() => synchronize(selected, generation, sessionGeneration, !restoring))
+  // walletsKey deliberately represents identities, not chain values. wagmi is
+  // only a first reconnect fallback, never a user's selection override.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, walletsReady, walletsKey, authenticated, userDisconnected, synchronize])
+  }, [ready, walletsReady, walletsKey, authenticated, userDisconnected, synchronize, enqueue])
 
   const chooseOnboard = useCallback((walletsOnly: boolean) => {
     setError(null)
@@ -169,9 +210,6 @@ export function PrivyBridge({ children }: { children: ReactNode }) {
       if (walletsOnly) connectWallet({ walletChainType: "ethereum-only" })
       else linkWallet({ walletChainType: "ethereum-only" })
     } else {
-      // External wallets connect without a second Privy-SIWE signature.
-      // Social/email users create their embedded wallet on first login, and the
-      // existing Bushido wallet-session signature below is the only sign-in.
       connectOrCreateWallet()
     }
   }, [authenticated, connectWallet, connectOrCreateWallet, linkWallet])
@@ -179,110 +217,73 @@ export function PrivyBridge({ children }: { children: ReactNode }) {
   const selectWallet = useCallback(async (address: string) => {
     const selected = wallets.find((wallet) => wallet.address.toLowerCase() === address.toLowerCase())
     if (!selected) throw new Error("That wallet is no longer connected. Please connect it again.")
-    const generation = ++generationRef.current
-    const normalized = selected.address.toLowerCase()
+    invalidate()
+    clearWalletSessionToken()
+    ++generationRef.current
+    const generation = generationRef.current
+    const sessionGeneration = beginPrivyWalletTransition()
+    selectedRef.current = selected.address.toLowerCase()
+    setSelectedAddress(selected.address)
+    setChainId(Number.parseInt(selected.chainId.replace(/^eip155:/, ""), 10) || base.id)
+    setBusy(true)
+    setError(null)
+    setSessionError(false)
     setUserDisconnected(false)
     markPrivyDisconnected(false)
     markUserDisconnected(false)
     clearLegacyWalletState()
-    selectedRef.current = normalized
-    setActiveAddress(selected.address)
-    setBusy(true)
-    setError(null)
-    setSessionError(false)
-    // Immediately invalidate the old account/session while selection is in flight.
-    registerPrivyProvider(null)
-    markPrivyBridgeActive(false)
-    writeActiveWallet(null)
-    await clearWalletSession().catch(() => {})
-    retryPrivyWalletSession(selected.address)
-
-    const work = async () => {
-      try {
-        const view = await synchronize(selected)
-        if (generationRef.current !== generation || selectedRef.current !== normalized) return
-        rememberActivePrivyWallet(view)
-        markPrivyBridgeActive(true)
-        setChainId(view.chainId)
-        sessionRequestedRef.current = normalized
-        await createPrivyWalletSession(selected.address, async (message) => {
-          const { signature } = await signMessageRef.current(
-            { message },
-            { address: selected.address, uiOptions: { showWalletUIs: !isEmbeddedWallet(selected.walletClientType) } },
-          )
-          return signature
-        })
-        if (generationRef.current === generation && selectedRef.current === normalized) setSessionError(false)
-      } catch (cause) {
-        if (generationRef.current === generation) setError(cause instanceof Error ? cause.message : "Could not switch wallets.")
-        throw cause
-      } finally {
-        if (generationRef.current === generation) setBusy(false)
-      }
-    }
-    const pending = queueRef.current.then(work)
-    queueRef.current = pending.catch(() => {})
-    await pending
-  }, [wallets, synchronize])
+    // Serialized verification means a slow previous response cannot overwrite
+    // the next wallet's cookie, even in a restrictive mobile webview.
+    await enqueue(() => synchronize(selected, generation, sessionGeneration, true))
+    if (generationRef.current !== generation) throw new Error("Your wallet selection changed. Please choose it again.")
+  }, [wallets, synchronize, invalidate, enqueue])
 
   const switchToBase = useCallback(async () => {
-    const wallet = wallets.find((item) => item.address.toLowerCase() === activeAddress?.toLowerCase())
-    if (!wallet) return false
+    if (!activeWallet || !selectedRef.current) return false
+    const generation = generationRef.current
+    const normalized = selectedRef.current
     try {
-      await setActiveWallet(wallet)
-      await wallet.switchChain(base.id)
-      const provider = await wallet.getEthereumProvider()
-      const sign = async (message: string) => {
-        const { signature } = await signMessageRef.current({ message }, { address: wallet.address, uiOptions: { showWalletUIs: !isEmbeddedWallet(wallet.walletClientType) } })
-        return signature
-      }
-      registerPrivyProvider(provider, wallet.address, sign)
+      await activeWallet.switchChain(base.id)
+      if (generation !== generationRef.current || normalized !== selectedRef.current) return false
       setChainId(base.id)
       return true
-    } catch {
-      return false
-    }
-  }, [wallets, activeAddress, setActiveWallet])
+    } catch { return false }
+  }, [activeWallet])
 
   const disconnect = useCallback(async () => {
-    ++generationRef.current
+    forget()
     setUserDisconnected(true)
+    setError(null)
+    setBusy(false)
     markPrivyDisconnected(true)
     markUserDisconnected(true)
-    rememberActivePrivyWallet(null)
-    registerPrivyProvider(null)
-    markPrivyBridgeActive(false)
     clearLegacyWalletState()
-    sessionRequestedRef.current = null
-    selectedRef.current = null
-    setSessionError(false)
-    setActiveAddress(null)
-    setChainId(null)
-    setError(null)
+    await clearWalletSession()
     try {
       if (authenticated) await logout()
       else await Promise.all(wallets.map(async (wallet) => { await wallet.disconnect() }))
     } finally {
       await clearWalletSession()
     }
-  }, [authenticated, logout, wallets])
+  }, [authenticated, logout, wallets, forget])
 
-  const chooseOnboardCallback = useCallback(() => chooseOnboard(true), [chooseOnboard])
-  const chooseLoginCallback = useCallback(() => chooseOnboard(false), [chooseOnboard])
+  const isConnected = !userDisconnected && !!activeWallet && !!establishedAddress
+    && establishedAddress.toLowerCase() === activeWallet.address.toLowerCase()
   const value: PrivyBridgeValue = {
     enabled: true,
     ready: ready && walletsReady,
-    address: userDisconnected || !activeWallet || !hasActivePrivyBridge() ? null : activeWallet.address,
-    name: activeView?.name ?? null,
-    chainId: activeView ? chainId : null,
-    isConnected: !userDisconnected && !!activeView && hasActivePrivyBridge(),
+    address: isConnected ? activeWallet.address : null,
+    selectedAddress,
+    name: activeWallet ? walletName(activeWallet) : null,
+    chainId: activeWallet ? chainId : null,
+    isConnected,
     isLoading: !ready || !walletsReady || busy,
     wallets: viewWallets,
     error: ready ? error : null,
     sessionError,
     sdkError: !!sdkInitError,
-    connect: chooseOnboardCallback,
-    login: chooseLoginCallback,
+    connect: () => chooseOnboard(true),
+    login: () => chooseOnboard(false),
     selectWallet,
     switchToBase,
     disconnect,

@@ -49,12 +49,23 @@ export function readWalletSession(token: string | undefined | null): { wallet: s
 /** Header fallback for webviews that drop third-party cookies (see lib/auth-fetch.ts). */
 export const WALLET_SESSION_HEADER = "x-wallet-session"
 
+/** Prefer the explicit webview/session token, validated by the same signature. */
+export function selectWalletSession(
+  cookieToken: string | null,
+  headerToken: string | null,
+): { wallet: string; fid: number } | null {
+  // The current selected wallet stores this signed header token. A stale cookie
+  // for another address must never outrank it, especially in embedded browsers.
+  return readWalletSession(headerToken) ?? readWalletSession(cookieToken)
+}
+
 export function getWalletSession(request: Request): { wallet: string; fid: number } | null {
   const cookie = request.headers.get("cookie") || ""
   const m = cookie.match(new RegExp(`(?:^|;\\s*)${WALLET_SESSION_COOKIE}=([^;]+)`))
-  const fromCookie = readWalletSession(m ? decodeURIComponent(m[1]) : null)
-  if (fromCookie) return fromCookie
-  return readWalletSession(request.headers.get(WALLET_SESSION_HEADER)?.trim() || null)
+  return selectWalletSession(
+    m ? decodeURIComponent(m[1]) : null,
+    request.headers.get(WALLET_SESSION_HEADER)?.trim() || null,
+  )
 }
 
 export const walletSessionCookieOptions = {

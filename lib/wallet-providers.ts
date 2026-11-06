@@ -327,8 +327,12 @@ export async function getActiveProvider(sdk: MiniAppSdk): Promise<Eip1193Provide
   // Privy supplies the provider for its explicitly selected embedded/external
   // wallet. Never substitute window.ethereum or a previously used connector.
   const { getPrivyAddress, getPrivyProvider } = await import("@/lib/privy/provider")
+  const { isPrivyHostMode } = await import("@/lib/privy/bridge-status")
+  // Export a real transition guard rather than a stale SSR marker; the module
+  // is evaluated on demand in the browser only. Never choose window.ethereum
+  // between Privy selections, even when the connection effect is unmounted.
   if (getPrivyAddress()) return getPrivyProvider()
-  if (readActiveWallet()?.method === "privy") return null
+  if (isPrivyHostMode() || readActiveWallet()?.method === "privy") return null
   const active = readActiveWallet()
   if (active) {
     const p = await resolveProvider(active.method, sdk, active.rdns)

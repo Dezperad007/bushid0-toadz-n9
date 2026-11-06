@@ -7,6 +7,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { base } from "viem/chains"
 import { wagmiConfig } from "@/lib/wagmi-config"
 import { isPrivyEnabled } from "@/lib/privy/client-env"
+import { PrivyRoutingModeContext, resolvePrivyRoutingMode, type PrivyRoutingMode } from "@/lib/privy/routing-mode"
 import dynamic from "next/dynamic"
 
 const PrivyProviderStack = dynamic(
@@ -17,26 +18,40 @@ export function Providers({ children }: { children: React.ReactNode }) {
   const [queryClient] = useState(() => new QueryClient({
     defaultOptions: { queries: { refetchOnWindowFocus: false, retry: 1 } },
   }))
-  const [isMiniApp, setIsMiniApp] = useState(true)
-  const [hostResolved, setHostResolved] = useState(!isPrivyEnabled)
+  const [mode, setMode] = useState<"pending" | "legacy" | "browser">(isPrivyEnabled ? "pending" : "legacy")
   useEffect(() => {
+    if (!isPrivyEnabled) return
     let live = true
+    // Before the SDK responds, this is the server's legacy tree, but wallet
+    // reconnects and sensitive actions are gated by the routing context. There
+    // is one tree at any time: Privy never mounts in a confirmed mini app.
+    const potentialMiniApp = !!(window as any).ReactNativeWebView || window.parent !== window
+    const timeout = setTimeout(() => {
+      if (live) setMode(potentialMiniApp ? "legacy" : "browser")
+    }, 3500)
     void import("@farcaster/miniapp-sdk").then(({ sdk }) => sdk.isInMiniApp()).then((inside) => {
-      if (live) { setIsMiniApp(inside); setHostResolved(true) }
+      clearTimeout(timeout)
+      if (live) setMode(inside ? "legacy" : "browser")
     }).catch(() => {
-      if (live) { setIsMiniApp(false); setHostResolved(true) }
+      clearTimeout(timeout)
+      // A framed/webview host fails closed to the existing SDK flow, never to
+      // a new wallet ecosystem. Plain standalone browsers keep wallet choice.
+      if (live) setMode(potentialMiniApp ? "legacy" : "browser")
     })
-    return () => { live = false }
+    return () => { live = false; clearTimeout(timeout) }
   }, [])
+  const routingMode = resolvePrivyRoutingMode(isPrivyEnabled, mode !== "pending", mode === "legacy")
   return (
-    <OnchainKitProvider chain={base}>
-      {hostResolved && !isMiniApp ? (
-        <PrivyProviderStack queryClient={queryClient}>{children}</PrivyProviderStack>
-      ) : (
-        <WagmiProvider config={wagmiConfig}>
-          <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
-        </WagmiProvider>
-      )}
-    </OnchainKitProvider>
+    <PrivyRoutingModeContext.Provider value={routingMode}>
+      <OnchainKitProvider chain={base}>
+        {routingMode === "privy" ? (
+          <PrivyProviderStack queryClient={queryClient}>{children}</PrivyProviderStack>
+        ) : (
+          <WagmiProvider config={wagmiConfig} reconnectOnMount={routingMode === "legacy"}>
+            <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+          </WagmiProvider>
+        )}
+      </OnchainKitProvider>
+    </PrivyRoutingModeContext.Provider>
   )
 }

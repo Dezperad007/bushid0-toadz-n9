@@ -1,6 +1,7 @@
 "use client"
 
-import { useState, useEffect, useCallback } from "react"
+import { useState, useEffect, useCallback, useContext } from "react"
+import { PrivyRoutingModeContext, isWalletRoutingPending } from "@/lib/privy/routing-mode"
 
 interface SDKState {
   sdk: any
@@ -19,6 +20,7 @@ interface SDKState {
 }
 
 export function useFarcasterSdk() {
+  const routingMode = useContext(PrivyRoutingModeContext)
   const [sdkState, setSDKState] = useState<SDKState>({
     sdk: null,
     isReady: false,
@@ -58,6 +60,7 @@ export function useFarcasterSdk() {
   }, [])
 
   const initializeSDK = useCallback(async () => {
+    if (isWalletRoutingPending(routingMode)) return
     try {
       const { isFarcaster, isCoinbase, isStandalone } = detectEnvironment()
 

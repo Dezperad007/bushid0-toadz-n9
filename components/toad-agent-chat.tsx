@@ -3,7 +3,7 @@
 import { vaultOwnerHeaders } from "@/lib/vault-owner-client"
 import { authFetch } from "@/lib/auth-fetch"
 import { ensureWalletSession } from "@/lib/siwe-message"
-import { useState, useRef, useEffect } from "react"
+import { useState, useRef, useEffect, useContext } from "react"
 import Image from "next/image"
 import { useChat } from "@ai-sdk/react"
 import { DefaultChatTransport } from "ai"
@@ -31,6 +31,7 @@ import { ToolResult } from "./agent/tool-result"
 import { useFarcasterSDK } from "@/hooks/use-farcaster-sdk"
 import { useWallet } from "@/hooks/use-wallet"
 import { useDraggableBubble } from "@/hooks/use-draggable-bubble"
+import { PrivyRoutingModeContext } from "@/lib/privy/routing-mode"
 
 type TabType = "chat" | "trade" | "army"
 
@@ -60,6 +61,7 @@ const QUICK_ASKS = [
 
 export function ToadAgentChat() {
   const [isOpen, setIsOpen] = useState(false)
+  const routingMode = useContext(PrivyRoutingModeContext)
   const bubble = useDraggableBubble()
   const bubbleHigh = typeof window !== "undefined" && bubble.pos.bottom > window.innerHeight / 2
   const [isExpanded, setIsExpanded] = useState(false)
@@ -85,9 +87,13 @@ export function ToadAgentChat() {
   // The app's wallet is authoritative. When the user explicitly disconnected, don't
   // resurrect an address from wagmi, the provider, or the URL — that would make
   // "Disconnect" a no-op in the agent.
-  const userAddress = appWallet.userDisconnected
-    ? null
-    : appWallet.address || wagmiAddress || directAddress || paramAddress || null
+  const userAddress = routingMode === "privy"
+    ? appWallet.address
+    : routingMode === "pending"
+      ? null
+      : appWallet.userDisconnected
+        ? null
+        : appWallet.address || wagmiAddress || directAddress || paramAddress || null
   const isConnected = !!userAddress
 
   useEffect(() => {
@@ -99,7 +105,7 @@ export function ToadAgentChat() {
     let mounted = true
 
     const getDirectWalletInfo = async () => {
-      if (wagmiAddress || appWallet.address || appWallet.userDisconnected) return
+      if (routingMode !== "legacy" || wagmiAddress || appWallet.address || appWallet.userDisconnected) return
 
       try {
         // In Farcaster environment, use SDK's getEthereumProvider (doesn't prompt in Farcaster)
@@ -135,7 +141,7 @@ export function ToadAgentChat() {
       mounted = false
       clearTimeout(timer)
     }
-  }, [sdk, wagmiAddress, appWallet.address, appWallet.userDisconnected, isFarcasterEnvironment])
+  }, [sdk, wagmiAddress, appWallet.address, appWallet.userDisconnected, isFarcasterEnvironment, routingMode])
 
   // Fade the floating bubble while the page scrolls so it never sits on top of card text.
   const [scrolling, setScrolling] = useState(false)
