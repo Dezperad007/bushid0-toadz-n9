@@ -15,7 +15,7 @@ import { WalletCorner } from "@/components/wallet/wallet-corner"
 import { OpenInAppChip } from "@/components/open-in-app-chip"
 import { readActiveWallet, type WalletOption } from "@/lib/wallet-providers"
 import { getSigningProvider, ensureBaseChain } from "@/lib/wallet-tx"
-import { authFetch, walletFetch, clearWalletSessionToken } from "@/lib/auth-fetch"
+import { authFetch, authFetchDetailed, walletFetch, clearWalletSessionToken } from "@/lib/auth-fetch"
 import { ensureWalletSession, hasWalletSession } from "@/lib/siwe-message"
 import { useWagmiClaim } from "@/hooks/use-wagmi-claim"
 import { useServerTokenBalance } from "@/hooks/use-server-token-balance"
@@ -28,6 +28,25 @@ import { ethers } from "ethers" // Import ethers
 import { NotificationShareModal } from "@/components/notification-share-modal"
 import { TokenClaimReveal } from "@/components/token-claim-reveal"
 import { getTokenVisual, formatTokenAmount, formatUsd } from "@/lib/token-visuals"
+import {
+  ADD_SESSION_KEY,
+  ADD_SNOOZE_KEY,
+  ADD_SNOOZE_MS,
+  APP_ADDED_KEY,
+  REMINDER_BANNER_KEY,
+  REMINDER_BANNER_MS,
+  canRequestAddMiniApp,
+  canShowNotificationReminder,
+  createMiniAppEvidence,
+  isSnoozed,
+  readMiniAppContext,
+  readStorage,
+  reduceMiniAppEvidence,
+  removeStorage,
+  resolveMiniAppState,
+  supportsAddMiniApp,
+  writeStorage,
+} from "@/lib/miniapp-add-state"
 
 interface HolderCounts {
   tobyHolders: string | number
@@ -238,9 +257,15 @@ export default function ToadTracker() {
   const [isUploadingPfp, setIsUploadingPfp] = useState(false)
   const [savedProfile, setSavedProfile] = useState<{displayName?: string; pfpUrl?: string; hasCustomProfile?: boolean} | null>(null)
   const [sharingClaim, setSharingClaim] = useState(false) // Loading state for share
-  const [hasAddedApp, setHasAddedApp] = useState(false) // Track if user added mini app
-  const [hasPromptedNotifications, setHasPromptedNotifications] = useState(false) // Only prompt once per session
-  const [hasNotifications, setHasNotifications] = useState(true) // false when added but notifications are off
+  const [miniAppEvidence, setMiniAppEvidence] = useState(createMiniAppEvidence)
+  const miniAppEvidenceRef = useRef(miniAppEvidence)
+  const miniAppContextRef = useRef<any>(null)
+  const previousMiniAppSdkRef = useRef<any>(null)
+  const automaticAddPromptOpenedRef = useRef(false)
+  const notificationStatusFetchedRef = useRef<string | null>(null)
+  const addPromptPromiseRef = useRef<Promise<boolean> | null>(null)
+  const { status: miniAppStatus, hasNotifications } = resolveMiniAppState(miniAppEvidence)
+  const hasAddedApp = miniAppStatus === "added"
   const [contextFid, setContextFid] = useState<number | null>(null) // context.user.fid fallback (Base app)
   const [showReminderBanner, setShowReminderBanner] = useState(false)
   const [reminderHint, setReminderHint] = useState(false)
@@ -1434,152 +1459,223 @@ ${shareUrl}`
     }
   }, [user?.fid, contextFid, captureNotificationToken])
 
-  // Auto-prompt to add the mini app on open (Farcaster + Base app) when it isn't added yet.
-  // Throttled: once per session, and a 3-day snooze after the user dismisses it.
+  const hasAddAction = typeof sdk?.actions?.addMiniApp === "function" || typeof sdk?.actions?.addFrame === "function"
+  const addActionSupported = supportsAddMiniApp({
+    isMiniApp: !!sdk && isSDKReady && isMiniAppEnvironment,
+    isBaseApp,
+    hasAddAction,
+    capabilities,
+  })
+  const canShowAddAppItem = addActionSupported && miniAppStatus !== "unknown" &&
+    (miniAppStatus === "not-added" || (hasAddedApp && !hasNotifications))
+
+  const captureNotificationTokenRef = useRef(captureNotificationToken)
   useEffect(() => {
-    if (hasPromptedNotifications || hasAddedApp) return
-    if (!isSDKReady || !sdk) return
-    if (!isMiniAppEnvironment && !isFarcasterEnvironment) return // plain web browser: never prompt
+    captureNotificationTokenRef.current = captureNotificationToken
+  }, [captureNotificationToken])
 
-    const SESSION_KEY = "toad_add_prompted"
-    const SNOOZE_KEY = "toad_add_snooze_until"
-    const SNOOZE_MS = 3 * 24 * 60 * 60 * 1000
-    const safe = <T,>(fn: () => T, fb: T): T => {
-      try {
-        return fn()
-      } catch {
-        return fb
-      }
+  // Commit a synchronous ref AND React state together. A lifecycle event may
+  // arrive while awaiting context, and prompt guards must observe it before render.
+  const updateMiniAppEvidence = useCallback((action: Parameters<typeof reduceMiniAppEvidence>[1]) => {
+    const evidence = reduceMiniAppEvidence(miniAppEvidenceRef.current, action)
+    miniAppEvidenceRef.current = evidence
+    setMiniAppEvidence(evidence)
+    const resolved = resolveMiniAppState(evidence)
+    if (resolved.status === "added") writeStorage(localStorage, APP_ADDED_KEY, "true")
+    else if (evidence.initialized) removeStorage(localStorage, APP_ADDED_KEY)
+    if (action.type === "removed") {
+      removeStorage(localStorage, APP_ADDED_KEY)
+      setReminderHint(false)
     }
-
-    const checkAndPrompt = async () => {
-      try {
-        if (typeof sdk.isInMiniApp === "function" && !(await sdk.isInMiniApp())) return
-        let context: any = null
-        if (typeof sdk.context === "function") context = await sdk.context()
-        else if (sdk.context?.then) context = await sdk.context
-        else context = sdk.context
-        if (!context?.client) return // no host client => not a mini app
-        if (context.user?.fid && !contextFid) setContextFid(Number(context.user.fid))
-
-        // Already added: mark it and capture any existing notification token (Base App needs it stored here).
-        if (context.client.added) {
-          setHasAddedApp(true)
-          if (context.client.notificationDetails) {
-            setHasNotifications(true)
-            await captureNotificationToken(context.client.notificationDetails)
-          } else {
-            setHasNotifications(false)
-            const BANNER_KEY = "toad_reminder_banner_until"
-            if (Number(safe(() => localStorage.getItem(BANNER_KEY), null) ?? 0) <= Date.now()) {
-              safe(() => localStorage.setItem(BANNER_KEY, String(Date.now() + 7 * 24 * 60 * 60 * 1000)), undefined)
-              setShowReminderBanner(true)
-            }
-          }
-          return
-        }
-
-        if (safe(() => sessionStorage.getItem(SESSION_KEY), null)) return
-        if (Number(safe(() => localStorage.getItem(SNOOZE_KEY), null) ?? 0) > Date.now()) return
-
-        const actions = sdk.actions
-        const addFn = actions?.addMiniApp ?? actions?.addFrame
-        if (typeof addFn !== "function") return
-
-        setHasPromptedNotifications(true)
-        safe(() => sessionStorage.setItem(SESSION_KEY, "1"), undefined)
-        const result = await addFn.call(actions)
-
-        if (result && result.added === false) {
-          // Older SDKs resolve { added: false, reason } instead of throwing.
-          if (result.reason === "rejected_by_user") safe(() => localStorage.setItem(SNOOZE_KEY, String(Date.now() + SNOOZE_MS)), undefined)
-          return
-        }
-        setHasAddedApp(true)
-        setStatus("App added! Mystical reminders activated.")
-        if (result?.notificationDetails) await captureNotificationToken(result.notificationDetails)
-      } catch (err: any) {
-        setHasPromptedNotifications(true)
-        const msg = String(err?.name ?? "") + " " + String(err?.message ?? "")
-        if (/reject/i.test(msg)) {
-          safe(() => localStorage.setItem(SNOOZE_KEY, String(Date.now() + SNOOZE_MS)), undefined)
-        } else {
-          console.warn("[add-mini-app] prompt failed:", msg.trim()) // e.g. InvalidDomainManifest
-        }
-      }
+    if (resolved.hasNotifications) {
+      removeStorage(localStorage, ADD_SNOOZE_KEY)
+      setShowReminderBanner(false)
+      setReminderHint(false)
     }
+    return evidence
+  }, [])
 
-    // Let the home screen render first.
-    const timer = setTimeout(checkAndPrompt, 1500)
-    return () => clearTimeout(timer)
-  }, [sdk, isSDKReady, isMiniAppEnvironment, isFarcasterEnvironment, hasAddedApp, hasPromptedNotifications, captureNotificationToken])
+  useEffect(() => {
+    miniAppEvidenceRef.current = miniAppEvidence
+  }, [miniAppEvidence])
 
-  // Prompt user to add mini app and enable notifications
-  const promptAddApp = useCallback(async () => {
-    const actions = sdk?.actions
-    const addFn = actions?.addMiniApp ?? actions?.addFrame
-    if (typeof addFn !== "function") return
-    try {
-      // addMiniApp/addFrame prompts the user to add/pin the app + enable notifications
-      // Neynar webhook handles token storage automatically via farcaster.json webhookUrl
-      const result = await addFn.call(actions)
+  // Subscribe before awaiting context. It is a promise in SDK 0.1.x, not an object
+  // or method; its launch snapshot must not overwrite a newer native event.
+  useEffect(() => {
+    if (!isSDKReady || !isMiniAppEnvironment || !sdk || typeof sdk.on !== "function") return
+    let cancelled = false
+    automaticAddPromptOpenedRef.current = false
+    if (previousMiniAppSdkRef.current !== sdk) {
+      notificationStatusFetchedRef.current = null
+      previousMiniAppSdkRef.current = sdk
+    }
+    miniAppContextRef.current = null
+    updateMiniAppEvidence({ type: "initialize", localAdded: readStorage(localStorage, APP_ADDED_KEY) === "true" })
 
-      if (result != null && result.added !== false) {
-        setHasAddedApp(true)
-        await triggerHaptic("heavy")
-        if (result?.notificationDetails) {
-          setHasNotifications(true)
-          setShowReminderBanner(false)
-          setStatus("App added! Mystical reminders are now active.")
-          await captureNotificationToken(result.notificationDetails)
-        } else {
-          setStatus("App added! Turn on notifications from the app menu for daily reminders.")
-        }
-        return true
-      }
-      // Declined (added:false or no result)
-      setStatus("No worries, add anytime from the menu")
+    const onMiniAppAdded = (event?: any) => {
+      updateMiniAppEvidence({ type: "added", hasNotificationDetails: !!event?.notificationDetails })
+      if (event?.notificationDetails) void captureNotificationTokenRef.current(event.notificationDetails)
+    }
+    const onMiniAppRemoved = () => updateMiniAppEvidence({ type: "removed" })
+    const onNotificationsEnabled = (event?: any) => {
+      updateMiniAppEvidence({ type: "notificationsEnabled" })
+      if (event?.notificationDetails) void captureNotificationTokenRef.current(event.notificationDetails)
+    }
+    const onNotificationsDisabled = () => updateMiniAppEvidence({ type: "notificationsDisabled" })
+    const subscriptions = [
+      ["miniAppAdded", onMiniAppAdded],
+      ["miniAppRemoved", onMiniAppRemoved],
+      ["notificationsEnabled", onNotificationsEnabled],
+      ["notificationsDisabled", onNotificationsDisabled],
+    ] as const
+    for (const [event, listener] of subscriptions) sdk.on(event, listener)
+
+    const initialize = async () => {
       try {
-        localStorage.setItem("toad_add_snooze_until", String(Date.now() + 3 * 24 * 60 * 60 * 1000))
-      } catch {}
-      return false
-    } catch (err: any) {
-      // RejectedByUser is normal -- user just declined
-      if (err?.message?.includes("Rejected") || err?.message?.includes("rejected")) {
-        setStatus("No worries, add anytime from the menu")
+        const context = await readMiniAppContext(sdk)
+        if (cancelled || !context?.client) return // unknown: all add UI remains hidden
+        miniAppContextRef.current = context
+        const fid = Number(context.user?.fid)
+        const clientFid = Number(context.client.clientFid)
+        if (Number.isSafeInteger(fid) && fid > 0) setContextFid(fid)
+        updateMiniAppEvidence({ type: "context", context })
+        if (context.client.notificationDetails) {
+          void captureNotificationTokenRef.current(context.client.notificationDetails)
+        }
+        if (!Number.isSafeInteger(fid) || fid <= 0 || !Number.isSafeInteger(clientFid) || clientFid <= 0) return
+        const requestKey = `${fid}:${clientFid}`
+        if (notificationStatusFetchedRef.current === requestKey) return
+        notificationStatusFetchedRef.current = requestKey
+
         try {
-          localStorage.setItem("toad_add_snooze_until", String(Date.now() + 3 * 24 * 60 * 60 * 1000))
-        } catch {}
-      } else {
-        console.error("Add app error:", err)
+          const { res, via } = await authFetchDetailed(sdk, `/api/notification-status?fid=${fid}&appFid=${clientFid}`)
+          // Wallet-linked identities cannot prove another Farcaster FID's tokens.
+          const status = via === "quickauth" && res.ok ? await res.json() : null
+          if (!cancelled && status?.canReceiveNotifications === true) {
+            updateMiniAppEvidence({ type: "serverToken" })
+          }
+        } catch {
+          // Current host state still works when token evidence is unavailable.
+        }
+      } catch {
+        // Keep unknown state hidden on SDK errors; never guess based on the UA.
       }
     }
-    return false
-  }, [sdk, triggerHaptic, captureNotificationToken])
+    void initialize()
+    return () => {
+      cancelled = true
+      for (const [event, listener] of subscriptions) sdk.off(event, listener)
+    }
+  }, [sdk, isSDKReady, isMiniAppEnvironment, updateMiniAppEvidence])
 
-  const showAddAppItem = (isMiniAppEnvironment || isFarcasterEnvironment) && (!hasAddedApp || !hasNotifications)
+  // A single low-level call site handles all add and notification-only actions.
+  // Nothing in claim/reveal completion invokes it; the latter is user-initiated.
+  const requestAddMiniApp = useCallback(
+    async ({ automatic = false, notificationsOnly = false }: { automatic?: boolean; notificationsOnly?: boolean } = {}) => {
+      const initial = resolveMiniAppState(miniAppEvidenceRef.current)
+      if (!sdk || !isSDKReady || !isMiniAppEnvironment || !addActionSupported || initial.status === "unknown") return false
+      if (!canRequestAddMiniApp(miniAppEvidenceRef.current, { automatic, notificationsOnly }, {
+        automaticPromptOpened: automatic && automaticAddPromptOpenedRef.current,
+        sessionPrompted: automatic && !!readStorage(sessionStorage, ADD_SESSION_KEY),
+        snoozed: automatic && isSnoozed(readStorage(localStorage, ADD_SNOOZE_KEY)),
+      }, !!sdk && isSDKReady && isMiniAppEnvironment && addActionSupported)) return false
+      if (addPromptPromiseRef.current) return addPromptPromiseRef.current
+
+      const promptPromise = (async () => {
+        try {
+          if (typeof sdk.isInMiniApp === "function" && !(await sdk.isInMiniApp())) return false
+          const context = miniAppContextRef.current ?? (await readMiniAppContext(sdk))
+          if (!context?.client) return false
+          miniAppContextRef.current = context
+
+          // Re-read refs after awaits so a native event or a background server
+          // response before this call cannot result in a redundant prompt.
+          if (!canRequestAddMiniApp(miniAppEvidenceRef.current, { automatic, notificationsOnly }, {
+            automaticPromptOpened: automatic && automaticAddPromptOpenedRef.current,
+            sessionPrompted: automatic && !!readStorage(sessionStorage, ADD_SESSION_KEY),
+            snoozed: automatic && isSnoozed(readStorage(localStorage, ADD_SNOOZE_KEY)),
+          }, addActionSupported)) return false
+          const actions = sdk.actions
+          const addFn = actions?.addMiniApp ?? actions?.addFrame
+          if (typeof addFn !== "function") return false
+          if (automatic) {
+            // Only a genuine automatic prompt consumes the session allowance.
+            if (readStorage(sessionStorage, ADD_SESSION_KEY) || isSnoozed(readStorage(localStorage, ADD_SNOOZE_KEY))) return false
+            writeStorage(sessionStorage, ADD_SESSION_KEY, "1")
+            automaticAddPromptOpenedRef.current = true
+          }
+
+          const result = await addFn.call(actions)
+          if (!result || (result && result.added === false)) {
+            if (result?.reason === "rejected_by_user") {
+              writeStorage(localStorage, ADD_SNOOZE_KEY, String(Date.now() + ADD_SNOOZE_MS))
+            }
+            return false
+          }
+
+          updateMiniAppEvidence({ type: "added", hasNotificationDetails: !!result.notificationDetails })
+          if (context.user?.fid) setContextFid(Number(context.user.fid))
+          if (result.notificationDetails) await captureNotificationTokenRef.current(result.notificationDetails)
+          if (!automatic) {
+            await triggerHaptic("heavy")
+            setStatus(result.notificationDetails
+              ? "Daily reminders are on."
+              : "Turn on notifications from the app menu for daily reminders.")
+          }
+          return true
+        } catch (err: any) {
+          const msg = `${String(err?.name ?? "")} ${String(err?.message ?? "")}`
+          if (/reject/i.test(msg)) {
+            writeStorage(localStorage, ADD_SNOOZE_KEY, String(Date.now() + ADD_SNOOZE_MS))
+            if (!automatic && !notificationsOnly) setStatus("No worries, add anytime from the menu")
+          } else {
+            console.warn("[add-mini-app] prompt failed:", msg.trim())
+          }
+          return false
+        }
+      })()
+      addPromptPromiseRef.current = promptPromise
+      try {
+        return await promptPromise
+      } finally {
+        if (addPromptPromiseRef.current === promptPromise) addPromptPromiseRef.current = null
+      }
+    }, [sdk, isSDKReady, isMiniAppEnvironment, addActionSupported, triggerHaptic, updateMiniAppEvidence],
+  )
+
+  // Only auto-prompt a confirmed not-added user, at most once per browser session.
+  useEffect(() => {
+    if (!addActionSupported || !miniAppEvidence.initialized || miniAppStatus !== "not-added") return
+    if (readStorage(sessionStorage, ADD_SESSION_KEY) || isSnoozed(readStorage(localStorage, ADD_SNOOZE_KEY))) return
+    const timer = setTimeout(() => void requestAddMiniApp({ automatic: true }), 1500)
+    return () => clearTimeout(timer)
+  }, [addActionSupported, miniAppEvidence.initialized, miniAppStatus, requestAddMiniApp])
+
+  // Preserve the existing seven-day notification-only reminder throttle.
+  useEffect(() => {
+    const showBanner = canShowNotificationReminder(miniAppEvidence, {
+      supported: addActionSupported,
+      initialized: miniAppEvidence.initialized,
+      snoozed: isSnoozed(readStorage(localStorage, REMINDER_BANNER_KEY)),
+    })
+    if (!showBanner) {
+      setShowReminderBanner(false)
+      return
+    }
+    writeStorage(localStorage, REMINDER_BANNER_KEY, String(Date.now() + REMINDER_BANNER_MS))
+    setShowReminderBanner(true)
+  }, [miniAppEvidence, addActionSupported])
 
   const handleReminderBanner = useCallback(async () => {
-    const actions = sdk?.actions
-    const addFn = actions?.addMiniApp ?? actions?.addFrame
-    let gotNotifications = false
-    if (typeof addFn === "function") {
-      try {
-        const result = await addFn.call(actions)
-        if (result?.notificationDetails) {
-          gotNotifications = true
-          setHasNotifications(true)
-          await captureNotificationToken(result.notificationDetails)
-        }
-      } catch {}
-    }
-    if (gotNotifications) {
+    const latest = resolveMiniAppState(miniAppEvidenceRef.current)
+    if (latest.status !== "added" || latest.hasNotifications) {
       setShowReminderBanner(false)
-      setStatus("Daily reminders are on.")
-    } else {
-      setReminderHint(true)
+      return
     }
-  }, [sdk, captureNotificationToken])
+    if (await requestAddMiniApp({ notificationsOnly: true })) return
+    // Some already-added hosts require the native menu to deliver new tokens.
+    setReminderHint(true)
+  }, [requestAddMiniApp])
 
   // ENHANCED claim loot function - FIXED for all environments
   const handleClaimLoot = useCallback(async () => {
@@ -2562,9 +2658,9 @@ ${shareUrl}`
                   </Button>
                 )}
 
-                {showAddAppItem && (
+                {canShowAddAppItem && (
                   <Button
-                    onClick={promptAddApp}
+                    onClick={() => void requestAddMiniApp({ notificationsOnly: hasAddedApp })}
                     className="w-full metal-gold font-semibold transform hover:scale-[1.02] active:scale-95 py-2 sm:py-3 px-2 text-sm sm:text-base"
                   >
                     <span className="truncate font-serif tracking-wide">
@@ -3066,9 +3162,9 @@ ${shareUrl}`
                       </Button>
                     )}
 
-                    {showAddAppItem && (
+                    {canShowAddAppItem && !hasAddedApp && (
                       <Button
-                        onClick={promptAddApp}
+                        onClick={() => void requestAddMiniApp()}
                         className="w-full border border-[#e0b23a]/50 bg-transparent text-xs text-[#ffe9a8] hover:bg-[#e0b23a]/10"
                       >
                         Add Bushido Toadz & enable daily reminders
