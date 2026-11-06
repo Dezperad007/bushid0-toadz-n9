@@ -15,6 +15,8 @@ const A = { address: `0x${"a".repeat(40)}`, connectedAt: 5000, isEmbedded: false
 const B = { address: `0x${"b".repeat(40)}`, connectedAt: 4000, isEmbedded: false }
 test("a remembered wallet survives reconnect and newly connected B takes over", () => {
   assert.equal(choosePrivyWallet([B, { ...A, connectedAt: 4900 }], { currentAddress: A.address, rememberedAddress: A.address, now: 10_000 })?.address, A.address)
+  assert.equal(choosePrivyWallet([{ ...B, connectedAt: 9999 }], { currentAddress: null, rememberedAddress: A.address, now: 10_000 })?.address, B.address)
+  assert.equal(choosePrivyWallet([{ ...A, connectedAt: 9999 }, { ...B, connectedAt: 4000 }], { currentAddress: null, rememberedAddress: A.address, now: 10_000 })?.address, A.address)
   assert.equal(choosePrivyWallet([B, A], { currentAddress: null, rememberedAddress: A.address, now: 10_000 })?.address, A.address)
   assert.equal(choosePrivyWallet([{ ...B, connectedAt: 9999 }, A], { currentAddress: null, rememberedAddress: A.address, now: 10_000 })?.address, B.address)
 })

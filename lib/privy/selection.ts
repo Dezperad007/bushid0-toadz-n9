@@ -19,10 +19,12 @@ export function choosePrivyWallet<T extends PrivySelection>(
   const newest = [...wallets].sort((a, b) => b.connectedAt - a.connectedAt)[0]
   // A new wallet is a deliberate choice, except for the ordinary page restore.
   if (identity.currentAddress) return find(identity.currentAddress)
-  // A remembered selection is an explicit prior choice, not a fallback wagmi
-  // suggestion. A distinct, newly connected wallet intentionally takes over.
   const remembered = find(identity.rememberedAddress)
-  if (remembered && (!newest.connectedAt || newest.connectedAt <= identity.now - 30_000)) return remembered
+  // Only a genuinely new wallet outranks the remembered selection. A connector
+  // can refresh the existing wallet's connectedAt field during restoration; that
+  // must not switch accounts or issue a fresh signature on every reload.
+  if (newest.connectedAt > identity.now - 30_000 && newest.address.toLowerCase() !== remembered?.address.toLowerCase()) return newest
+  if (remembered) return remembered
   if (newest.connectedAt > identity.now - 30_000) return newest
   return remembered ?? find(identity.wagmiAddress) ?? wallets.find((wallet) => !(wallet.embedded ?? wallet.isEmbedded ?? wallet.walletClientType?.startsWith("privy"))) ?? wallets[0]
 }

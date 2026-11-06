@@ -3,6 +3,8 @@ import test from "node:test"
 import { readFile } from "node:fs/promises"
 import ts from "typescript"
 
+async function requireRead(url) { return readFile(new URL(url, import.meta.url), "utf8") }
+
 async function load(url) {
   const source = await readFile(new URL(url, import.meta.url), "utf8")
   const rewritten = source.replaceAll(`"viem/chains"`, JSON.stringify(new URL("../node_modules/viem/_esm/chains/index.js", import.meta.url).href))
@@ -31,6 +33,16 @@ test("Privy has the requested navy/gold branding and Base defaults", () => {
 test("social logins get embedded wallets only when no wallet exists", () => {
   assert.equal(config.privyTestConfig.embeddedWallets?.ethereum?.createOnLogin, "users-without-wallets")
   assert.equal(config.privyTestConfig.embeddedWallets?.showWalletUIs, true)
+})
+
+test("Coinbase's injected in-app wallet stays on its existing working rail", async () => {
+  const mobile = { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)" }
+  assert.equal(environment.coinbaseInjectedHost({ ethereum: { isCoinbaseWallet: true } }, mobile), true)
+  assert.equal(environment.coinbaseInjectedHost({ ethereum: { isCoinbaseBrowser: true } }, { userAgent: "Android" }), true)
+  assert.equal(environment.coinbaseInjectedHost({ ethereum: { isCoinbaseWallet: true } }, { userAgent: "Chrome OS x86_64" }), false)
+  assert.equal(environment.coinbaseInjectedHost({ ethereum: { isMetaMask: true } }, mobile), false)
+  const providers = await requireRead("../app/providers.tsx")
+  assert.match(providers, /coinbaseInjectedHost\(window, navigator\)/)
 })
 
 test("both embedded wallet formats are recognized", () => {
