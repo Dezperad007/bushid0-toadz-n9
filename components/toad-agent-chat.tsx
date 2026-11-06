@@ -169,8 +169,8 @@ export function ToadAgentChat() {
     const res = await authFetch(a.inFarcaster ? a.sdk : null, target, init ?? {})
     if (res.status !== 401 || a.inFarcaster || !a.address) return res
     try {
-      const provider =
-        (await a.connector?.getProvider?.()) || (typeof window !== "undefined" ? (window as any).ethereum : null)
+      const { getSigningProvider } = await import("@/lib/wallet-tx")
+      const provider = await getSigningProvider(a.inFarcaster ? a.sdk : null)
       if (!provider?.request) return res
       await ensureWalletSession(provider, a.address)
     } catch (e) {

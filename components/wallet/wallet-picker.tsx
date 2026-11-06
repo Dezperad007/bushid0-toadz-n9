@@ -5,6 +5,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import type { WalletOption } from "@/lib/wallet-providers"
 import { coinbaseIsHost, hostControlsWallet, isMobileBrowser, preloadCoinbaseSdk } from "@/lib/wallet-providers"
 import { AccountChoiceRequired } from "@/hooks/use-wallet"
+import { useOptionalPrivyBridge } from "@/components/privy/use-privy-bridge"
 
 type Props = {
   open: boolean
@@ -56,14 +57,18 @@ function describe(option: WalletOption): string {
 }
 
 export function WalletPicker({ open, onOpenChange, options, current, onSelect, onDisconnect, title = "Choose a wallet" }: Props) {
+  const bridge = useOptionalPrivyBridge()
+  const privyEnabled = bridge.enabled
+  const openPrivy = bridge.login
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [accountStep, setAccountStep] = useState<AccountStep | null>(null)
   const [showList, setShowList] = useState(false)
 
   useEffect(() => {
-    if (open) preloadCoinbaseSdk()
-  }, [open])
+    if (open && privyEnabled) { openPrivy(); onOpenChange(false) }
+    else if (open) preloadCoinbaseSdk()
+  }, [open, privyEnabled, openPrivy, onOpenChange])
 
   const keyOf = (o: WalletOption) => `${o.method}:${o.rdns ?? ""}`
   const isCurrent = (o: WalletOption) => !!current && current.method === o.method && (current.rdns ?? "") === (o.rdns ?? "")

@@ -1,0 +1,87 @@
+import assert from "node:assert/strict"
+import test from "node:test"
+import { readFile } from "node:fs/promises"
+import ts from "typescript"
+
+async function load(url) {
+  const source = await readFile(new URL(url, import.meta.url), "utf8")
+  const rewritten = source.replaceAll(`"viem/chains"`, JSON.stringify(new URL("../node_modules/viem/_esm/chains/index.js", import.meta.url).href))
+  const transpiled = ts.transpileModule(rewritten, {
+    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+  }).outputText
+  return import(`data:text/javascript;base64,${Buffer.from(transpiled).toString("base64")}`)
+}
+
+const config = await load("../lib/privy/config.ts")
+const environment = await load("../lib/privy/environment.ts")
+
+test("Privy has the requested navy/gold branding and Base defaults", () => {
+  assert.equal(config.privyTestConfig.appearance?.theme, "#001F3F")
+  assert.equal(config.privyTestConfig.appearance?.accentColor, "#e0b23a")
+  assert.equal(config.privyTestConfig.appearance?.logo, "https://bushidotoadz.world/bushido-toad-tracker-logo.png")
+  assert.deepEqual(config.privyTestConfig.loginMethods, ["wallet", "email", "google", "apple"])
+  assert.equal(config.privyTestConfig.defaultChain?.id, 8453)
+  assert.ok(config.privyTestConfig.appearance?.walletList?.includes("coinbase_wallet"))
+  assert.ok(config.privyTestConfig.appearance?.walletList?.includes("base_account"))
+  assert.ok(config.privyTestConfig.appearance?.walletList?.includes("metamask"))
+  assert.ok(config.privyTestConfig.appearance?.walletList?.includes("wallet_connect"))
+})
+
+test("social logins get embedded wallets only when no wallet exists", () => {
+  assert.equal(config.privyTestConfig.embeddedWallets?.ethereum?.createOnLogin, "users-without-wallets")
+  assert.equal(config.privyTestConfig.embeddedWallets?.showWalletUIs, true)
+})
+
+test("both embedded wallet formats are recognized", () => {
+  assert.equal(config.isEmbeddedWallet("privy"), true)
+  assert.equal(config.isEmbeddedWallet("privy-v2"), true)
+  assert.equal(config.isEmbeddedWallet("coinbase_wallet"), false)
+  assert.equal(config.isEmbeddedWallet("metamask"), false)
+})
+
+test("missing app ID and mini-apps never enable Privy; wallet browsers may", () => {
+  assert.equal(environment.privyAvailable("", "browser-or-wallet-browser"), false)
+  assert.equal(environment.privyAvailable("  ", "browser-or-wallet-browser"), false)
+  assert.equal(environment.privyAvailable("test-public-app-id", "mini-app"), false)
+  assert.equal(environment.privyAvailable("test-public-app-id", "server"), false)
+  assert.equal(environment.privyAvailable("test-public-app-id", "browser-or-wallet-browser"), true)
+})
+
+function memoryStorage() {
+  const data = new Map()
+  globalThis.localStorage = {
+    getItem: (key) => data.get(key) ?? null,
+    setItem: (key, value) => data.set(key, String(value)),
+    removeItem: (key) => data.delete(key),
+  }
+  return data
+}
+
+test("active wallet and explicit disconnect persist across reload", () => {
+  const data = memoryStorage()
+  const wallet = { address: `0x${"a".repeat(40)}`, name: "Base Account", isEmbedded: false }
+  config.rememberActivePrivyWallet(wallet)
+  assert.deepEqual(config.readActivePrivyWallet(), wallet)
+  config.markPrivyDisconnected(true)
+  assert.equal(config.wasPrivyDisconnected(), true)
+  config.markPrivyDisconnected(false)
+  assert.equal(config.wasPrivyDisconnected(), false)
+  config.rememberActivePrivyWallet(null)
+  assert.equal(config.readActivePrivyWallet(), null)
+  assert.equal(data.has(config.PRIVY_SESSION_KEY), false)
+})
+
+test("stored wallet addresses are validated and storage failures are safe", () => {
+  memoryStorage()
+  localStorage.setItem(config.PRIVY_SESSION_KEY, JSON.stringify({ address: "not-an-address" }))
+  assert.equal(config.readActivePrivyWallet(), null)
+  globalThis.localStorage = {
+    getItem: () => { throw new Error("blocked") },
+    setItem: () => { throw new Error("blocked") },
+    removeItem: () => { throw new Error("blocked") },
+  }
+  assert.equal(config.readActivePrivyWallet(), null)
+  assert.equal(config.wasPrivyDisconnected(), false)
+  config.markPrivyDisconnected(true)
+  config.rememberActivePrivyWallet(null)
+})

@@ -10,6 +10,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { useOptionalPrivyBridge } from "@/components/privy/use-privy-bridge"
+import { openPrivyWalletPicker } from "@/components/privy/privy-wallet-picker-store"
 
 interface WalletCornerProps {
   address: string | null
@@ -36,6 +38,7 @@ export function WalletCorner({
   onSwitch,
   onDisconnect,
 }: WalletCornerProps) {
+  const privy = useOptionalPrivyBridge()
   const [copied, setCopied] = useState(false)
 
   const copyAddress = async () => {
@@ -97,7 +100,7 @@ export function WalletCorner({
             {copied ? <Check className="size-3.5" aria-hidden="true" /> : <Copy className="size-3.5" aria-hidden="true" />}
             {copied ? "Copied" : "Copy address"}
           </DropdownMenuItem>
-          <DropdownMenuItem onSelect={afterClose(onSwitch)} className="gap-2 text-xs focus:bg-white/10 focus:text-white">
+          <DropdownMenuItem onSelect={afterClose(privy.enabled ? openPrivyWalletPicker : onSwitch)} className="gap-2 text-xs focus:bg-white/10 focus:text-white">
             <RefreshCw className="size-3.5" aria-hidden="true" />
             Switch wallet
           </DropdownMenuItem>

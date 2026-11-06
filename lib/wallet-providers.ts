@@ -13,7 +13,7 @@
  * actually connected — never by whichever extension happens to own `window.ethereum`.
  */
 
-export type WalletMethod = "farcaster" | "coinbase" | "injected" | "walletconnect"
+export type WalletMethod = "farcaster" | "coinbase" | "injected" | "walletconnect" | "privy"
 
 export type Eip1193Provider = {
   request: (args: { method: string; params?: unknown[] | object }) => Promise<any>
@@ -42,6 +42,7 @@ type Eip6963Detail = {
 }
 
 export const ACTIVE_WALLET_KEY = "toby_wallet_active"
+export const LEGACY_WALLET_KEY = "toby_wallet_state"
 const DISCONNECTED_KEY = "toby_wallet_disconnected"
 
 // ---------------------------------------------------------------------------
@@ -249,7 +250,7 @@ async function getCoinbaseProvider(): Promise<Eip1193Provider | null> {
 // Resolve + remember the active provider
 // ---------------------------------------------------------------------------
 
-export type ActiveWallet = { method: WalletMethod; rdns?: string }
+export type ActiveWallet = { method: WalletMethod; rdns?: string; address?: string }
 
 export function readActiveWallet(): ActiveWallet | null {
   try {
@@ -309,6 +310,10 @@ export async function resolveProvider(
       return getInjectedProvider(rdns)
     case "walletconnect":
       return getWalletConnectProvider().catch(() => null)
+    case "privy": {
+      const { getPrivyProvider } = await import("@/lib/privy/provider")
+      return getPrivyProvider()
+    }
   }
 }
 
@@ -319,6 +324,11 @@ export async function resolveProvider(
  */
 export async function getActiveProvider(sdk: MiniAppSdk): Promise<Eip1193Provider | null> {
   if (typeof window === "undefined") return null
+  // Privy supplies the provider for its explicitly selected embedded/external
+  // wallet. Never substitute window.ethereum or a previously used connector.
+  const { getPrivyAddress, getPrivyProvider } = await import("@/lib/privy/provider")
+  if (getPrivyAddress()) return getPrivyProvider()
+  if (readActiveWallet()?.method === "privy") return null
   const active = readActiveWallet()
   if (active) {
     const p = await resolveProvider(active.method, sdk, active.rdns)
@@ -441,6 +451,15 @@ export function hostControlsWallet(method: WalletMethod | null | undefined): boo
 }
 
 /** Best-effort: tell the wallet we're done so it won't auto-approve `eth_accounts` next time. */
+export function clearLegacyWalletState() {
+  try {
+    localStorage.removeItem(LEGACY_WALLET_KEY)
+    window.dispatchEvent(new Event("toby-wallet-sync"))
+  } catch {
+    // Best-effort only; live Privy state is independent of legacy storage.
+  }
+}
+
 export async function revokeProvider(provider: Eip1193Provider | null) {
   if (!provider) return
   if (typeof provider.disconnect === "function") {

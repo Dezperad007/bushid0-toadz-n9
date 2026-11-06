@@ -17,6 +17,8 @@ import { readActiveWallet, type WalletOption } from "@/lib/wallet-providers"
 import { getSigningProvider, ensureBaseChain } from "@/lib/wallet-tx"
 import { authFetch, authFetchDetailed, walletFetch, clearWalletSessionToken } from "@/lib/auth-fetch"
 import { ensureWalletSession, hasWalletSession } from "@/lib/siwe-message"
+import { useOptionalPrivyBridge } from "@/components/privy/use-privy-bridge"
+import { PrivyEntry } from "@/components/privy/privy-entry"
 import { useWagmiClaim } from "@/hooks/use-wagmi-claim"
 import { useServerTokenBalance } from "@/hooks/use-server-token-balance"
 import { useCoinbaseBalances } from "@/hooks/use-coinbase-balances"
@@ -295,6 +297,7 @@ export default function ToadTracker() {
     error: authError,
     makeAuthenticatedRequest,
   } = useQuickAuth(sdk)
+  const privyBridge = useOptionalPrivyBridge()
   const wallet = useWallet(sdk, isFarcasterEnvironment)
   const [showWalletPicker, setShowWalletPicker] = useState(false)
   // Base App uses the standard wagmi/viem stack for transactions (not the Farcaster SDK)
@@ -917,13 +920,13 @@ export default function ToadTracker() {
   // Web browsers get a choice of wallets; mini-app hosts (Farcaster, Base App) already
   // know which wallet the user has, so connect straight away.
   const handleEnterSwamp = useCallback(() => {
-    const hasChoice = wallet.walletOptions.length > 1
+    const hasChoice = privyBridge.enabled || wallet.walletOptions.length > 1
     if (!isFarcasterEnvironment && !isCoinbaseEnvironment && hasChoice) {
       setShowWalletPicker(true)
       return
     }
     handleConnectWallet().catch(() => {})
-  }, [wallet.walletOptions.length, isFarcasterEnvironment, isCoinbaseEnvironment, handleConnectWallet])
+  }, [wallet.walletOptions.length, isFarcasterEnvironment, isCoinbaseEnvironment, handleConnectWallet, privyBridge.enabled])
 
   const handleDisconnectWallet = useCallback(async () => {
     await triggerHaptic("light")
@@ -2378,7 +2381,9 @@ ${shareUrl}`
             <div className="flex flex-col gap-3">
               <div className="text-sm font-serif font-semibold tracking-wide lg:text-base">Test Your Will</div>
 
-              {!wallet.isConnected ? (
+              {!wallet.isConnected && privyBridge.enabled ? (
+              <PrivyEntry />
+            ) : !wallet.isConnected ? (
                 <button
                   type="button"
                   onClick={handleEnterSwamp}
@@ -2976,7 +2981,7 @@ ${shareUrl}`
               )
             })()}
 
-      <WalletPicker
+      {!privyBridge.enabled && <WalletPicker
         open={showWalletPicker}
         onOpenChange={setShowWalletPicker}
         options={wallet.walletOptions}
@@ -2988,7 +2993,7 @@ ${shareUrl}`
         onDisconnect={handleDisconnectWallet}
         title={wallet.isConnected ? "Switch wallet" : "Enter the Swamp"}
         onSelect={(option, address, fresh) => handleConnectWallet(option, wallet.isConnected, address, fresh)}
-      />
+      />}
 
       {/* Edit Profile Modal */}
       {showEditProfile && (

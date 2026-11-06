@@ -1,0 +1,52 @@
+"use client"
+
+import { createContext } from "react"
+
+export type PrivyWalletView = {
+  address: string
+  name: string
+  chainId: number | null
+  isEmbedded: boolean
+}
+
+export type PrivyBridgeValue = {
+  enabled: boolean
+  ready: boolean
+  address: string | null
+  name: string | null
+  chainId: number | null
+  isConnected: boolean
+  isLoading: boolean
+  wallets: PrivyWalletView[]
+  error: string | null
+  sessionError: boolean
+  sdkError: boolean
+  connect: () => void
+  login: () => void
+  selectWallet: (address: string) => Promise<void>
+  switchToBase: () => Promise<boolean>
+  disconnect: () => Promise<void>
+  clearSessionError: () => void
+}
+
+export const defaultPrivyBridge: PrivyBridgeValue = {
+  enabled: false,
+  ready: false,
+  address: null,
+  name: null,
+  chainId: null,
+  isConnected: false,
+  isLoading: false,
+  wallets: [],
+  error: null,
+  sessionError: false,
+  sdkError: false,
+  connect: () => {},
+  login: () => {},
+  selectWallet: async () => {},
+  switchToBase: async () => false,
+  disconnect: async () => {},
+  clearSessionError: () => {},
+}
+
+export const PrivyBridgeContext = createContext<PrivyBridgeValue>(defaultPrivyBridge)
