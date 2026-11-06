@@ -368,7 +368,7 @@ export function useFarcasterSdk() {
         isBaseApp: false,
       })
     }
-  }, [detectEnvironment])
+  }, [detectEnvironment, routingMode])
 
   useEffect(() => {
     // Start immediately. The whole page is gated behind `isLoading`, so any delay
