@@ -458,6 +458,8 @@ export function hostControlsWallet(method: WalletMethod | null | undefined): boo
 export function clearLegacyWalletState() {
   try {
     localStorage.removeItem(LEGACY_WALLET_KEY)
+    localStorage.removeItem(ACTIVE_WALLET_KEY)
+    localStorage.removeItem("toby_wc_session")
     window.dispatchEvent(new Event("toby-wallet-sync"))
   } catch {
     // Best-effort only; live Privy state is independent of legacy storage.
