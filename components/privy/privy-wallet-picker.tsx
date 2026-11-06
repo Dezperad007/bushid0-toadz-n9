@@ -49,9 +49,6 @@ export function PrivyWalletPicker() {
     try {
       // Connecting another wallet is an explicit user action. It never creates
       // a signature until that new wallet is actually selected below.
-      // The app's dialog must not hold Radix's aria-hidden/focus lock while
-      // Privy opens its own modal. The bridge owns the new wallet afterward.
-      setOpen(false)
       await privy.connect()
     } catch (error) {
       setLocalError(error instanceof Error ? error.message : "Please try again.")
@@ -76,7 +73,7 @@ export function PrivyWalletPicker() {
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen} modal={false}>
+    <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent className="max-w-sm border-[#e0b23a]/40 bg-[#001F3F] text-white">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 font-serif tracking-wide text-[#ffe9a8]">
