@@ -8,14 +8,15 @@ export const PRIVY_APPEARANCE = {
   accentColor: "#e0b23a",
   logo: "https://bushidotoadz.world/bushido-toad-tracker-logo.png",
   landingHeader: "Enter Bushido Toadz",
-  loginMessage: "Continue with your wallet or email. Google and Apple will be added here once enabled.",
+  loginMessage: "Connect your wallet, or continue with email or Google.",
   showWalletLoginFirst: true,
   walletChainType: "ethereum-only",
   walletList: ["detected_ethereum_wallets", "coinbase_wallet", "base_account", "metamask", "wallet_connect"],
 } as const
 
-// Google/Apple are deliberately omitted until enabled in Privy's dashboard.
-export const PRIVY_LOGIN_METHODS = ["wallet", "email"] as const
+// Google is enabled in the Privy dashboard (Privy's shared OAuth app). Apple
+// stays off: it needs a paid Apple Developer account.
+export const PRIVY_LOGIN_METHODS = ["wallet", "email", "google"] as const
 export const PRIVY_DEFAULT_CHAIN = base
 export const PRIVY_SUPPORTED_CHAINS = [base, baseSepolia] as const
 // Global transaction UI is enabled; only the embedded session LOGIN hides it.

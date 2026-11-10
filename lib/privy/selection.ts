@@ -29,3 +29,23 @@ export function choosePrivyWallet<T extends PrivySelection>(
   return remembered ?? find(identity.wagmiAddress) ?? wallets.find((wallet) => !(wallet.embedded ?? wallet.isEmbedded ?? wallet.walletClientType?.startsWith("privy"))) ?? wallets[0]
 }
 
+/** After an explicit Connect / "Connect another wallet", only the wallet the
+ * user picked in the modal may be adopted: the one Privy's success callback
+ * names, or (fallback) a wallet whose connection is newer than the click.
+ * A stale, still-remembered connector is never adopted. */
+export const ONBOARDING_WINDOW_MS = 180_000
+export function chooseAdoptionTarget<T extends PrivySelection>(
+  wallets: readonly T[],
+  state: { pendingAdopt: string | null; onboardingSince: number | null; currentAddress: string | null; now: number },
+): T | null {
+  if (state.pendingAdopt) {
+    const pending = state.pendingAdopt.toLowerCase()
+    return wallets.find((wallet) => wallet.address.toLowerCase() === pending) ?? null
+  }
+  const since = state.onboardingSince
+  if (since === null || state.now - since >= ONBOARDING_WINDOW_MS) return null
+  const current = state.currentAddress?.toLowerCase() ?? null
+  return [...wallets]
+    .filter((wallet) => wallet.connectedAt >= since && wallet.address.toLowerCase() !== current)
+    .sort((a, b) => b.connectedAt - a.connectedAt)[0] ?? null
+}

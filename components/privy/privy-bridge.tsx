@@ -1,7 +1,10 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
-import { usePrivy, useSignMessage, useWallets, type ConnectedWallet } from "@privy-io/react-auth"
+import {
+  usePrivy, useSignMessage, useWallets, useConnectWallet, useConnectOrCreateWallet,
+  useLinkAccount, useLogin, useCreateWallet, type ConnectedWallet,
+} from "@privy-io/react-auth"
 import { useSetActiveWallet } from "@privy-io/wagmi"
 import { useAccount } from "wagmi"
 import { base } from "viem/chains"
@@ -17,7 +20,7 @@ import {
 import {
   beginPrivyWalletTransition, createPrivyWalletSession, retryPrivyWalletSession,
 } from "@/lib/privy/session"
-import { choosePrivyWallet } from "@/lib/privy/selection"
+import { chooseAdoptionTarget, choosePrivyWallet } from "@/lib/privy/selection"
 import { PrivyBridgeContext, type PrivyBridgeValue, type PrivyWalletView } from "@/lib/privy/react-context"
 
 function walletName(wallet: Pick<ConnectedWallet, "meta" | "walletClientType">): string {
@@ -26,7 +29,20 @@ function walletName(wallet: Pick<ConnectedWallet, "meta" | "walletClientType">):
 }
 
 export function PrivyBridge({ children }: { children: ReactNode }) {
-  const { ready, authenticated, error: sdkInitError, connectOrCreateWallet, connectWallet, linkWallet, logout } = usePrivy()
+  const { ready, authenticated, error: sdkInitError, linkWallet, logout } = usePrivy()
+  // The wallet the user actually picks in Privy's modal is the only wallet a
+  // Connect/Switch may adopt. Without this, a still-remembered injected wallet
+  // was auto-selected the moment "Connect" was pressed after a disconnect.
+  const [pendingAdopt, setPendingAdopt] = useState<string | null>(null)
+  const onboardingSinceRef = useRef<number | null>(null)
+  const adopt = useCallback((address: unknown) => {
+    if (typeof address === "string" && /^0x[0-9a-fA-F]{40}$/.test(address)) setPendingAdopt(address.toLowerCase())
+  }, [])
+  const { connectWallet } = useConnectWallet({ onSuccess: ({ wallet }) => adopt(wallet.address) })
+  const { connectOrCreateWallet } = useConnectOrCreateWallet({ onSuccess: ({ wallet }) => adopt(wallet.address) })
+  useLinkAccount({ onSuccess: ({ linkedAccount }) => { if (linkedAccount.type === "wallet") adopt((linkedAccount as { address?: string }).address) } })
+  useLogin({ onComplete: ({ user, wasAlreadyAuthenticated }) => { if (!wasAlreadyAuthenticated && onboardingSinceRef.current !== null) adopt(user.wallet?.address) } })
+  useCreateWallet({ onSuccess: ({ wallet }) => { if (onboardingSinceRef.current !== null) adopt(wallet.address) } })
   const { wallets, ready: walletsReady } = useWallets()
   const { setActiveWallet } = useSetActiveWallet()
   const { address: wagmiAddress } = useAccount()
@@ -157,6 +173,23 @@ export function PrivyBridge({ children }: { children: ReactNode }) {
     const authChanged = previousAuthRef.current !== null && previousAuthRef.current !== authenticated
     if (authChanged) forget()
     previousAuthRef.current = authenticated
+    const adoptTarget = chooseAdoptionTarget(wallets, {
+      pendingAdopt,
+      onboardingSince: onboardingSinceRef.current,
+      currentAddress: selectedRef.current,
+      now: Date.now(),
+    })
+    if (adoptTarget) {
+      setPendingAdopt(null)
+      onboardingSinceRef.current = null
+      if (userDisconnected) {
+        setUserDisconnected(false)
+        markPrivyDisconnected(false)
+        markUserDisconnected(false)
+      }
+      if (selectedRef.current !== adoptTarget.address.toLowerCase()) beginSelection(adoptTarget, false)
+      return
+    }
     if (userDisconnected) {
       if (selectedRef.current || selectedAddress) forget()
       return
@@ -176,7 +209,14 @@ export function PrivyBridge({ children }: { children: ReactNode }) {
     // setActiveWallet or a network change can update the collection. It must
     // not restart sign-in or add a redundant signature for the same wallet.
     if (selectedRef.current === normalized) return
-    const restoring = selectedRef.current === null
+    beginSelection(selected, selectedRef.current === null)
+  // walletsKey deliberately represents identities, not chain values. wagmi is
+  // only a first reconnect fallback, never a user's selection override.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, walletsReady, walletsKey, authenticated, userDisconnected, pendingAdopt, synchronize, enqueue])
+
+  function beginSelection(selected: ConnectedWallet, restoring: boolean) {
+    const normalized = selected.address.toLowerCase()
     ++generationRef.current
     const generation = generationRef.current
     const sessionGeneration = beginPrivyWalletTransition()
@@ -195,23 +235,19 @@ export function PrivyBridge({ children }: { children: ReactNode }) {
     setError(null)
     setSessionError(false)
     void enqueue(() => synchronize(selected, generation, sessionGeneration, !restoring))
-  // walletsKey deliberately represents identities, not chain values. wagmi is
-  // only a first reconnect fallback, never a user's selection override.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, walletsReady, walletsKey, authenticated, userDisconnected, synchronize, enqueue])
+  }
 
   const chooseOnboard = useCallback((walletsOnly: boolean) => {
     setError(null)
-    setUserDisconnected(false)
-    markPrivyDisconnected(false)
-    markUserDisconnected(false)
+    // The disconnected flag is cleared only once a wallet is actually chosen
+    // in the modal (see adoption above), so closing the modal, or a stale
+    // remembered connector, can never silently reconnect the old wallet.
+    setPendingAdopt(null)
+    onboardingSinceRef.current = Date.now()
     clearLegacyWalletState()
-    if (authenticated) {
-      if (walletsOnly) connectWallet({ walletChainType: "ethereum-only" })
-      else linkWallet({ walletChainType: "ethereum-only" })
-    } else {
-      connectOrCreateWallet()
-    }
+    if (walletsOnly) connectWallet({ walletChainType: "ethereum-only" })
+    else if (authenticated) linkWallet({ walletChainType: "ethereum-only" })
+    else connectOrCreateWallet()
   }, [authenticated, connectWallet, connectOrCreateWallet, linkWallet])
 
   const selectWallet = useCallback(async (address: string) => {
@@ -258,10 +294,16 @@ export function PrivyBridge({ children }: { children: ReactNode }) {
     markPrivyDisconnected(true)
     markUserDisconnected(true)
     clearLegacyWalletState()
+    setPendingAdopt(null)
+    onboardingSinceRef.current = null
     await clearWalletSession()
     try {
+      // Forget every external connector (so the next Connect asks the
+      // extension for its current account) and end the Privy session.
+      await Promise.all(wallets.filter((wallet) => !isEmbeddedWallet(wallet.walletClientType)).map(async (wallet) => {
+        try { wallet.disconnect() } catch { /* connector already gone */ }
+      }))
       if (authenticated) await logout()
-      else await Promise.all(wallets.map(async (wallet) => { await wallet.disconnect() }))
     } finally {
       await clearWalletSession()
     }
