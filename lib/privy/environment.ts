@@ -11,3 +11,9 @@ export function coinbaseInjectedHost(windowLike: any, navigatorLike: any): boole
   return !!(eth?.isCoinbaseBrowser || /CoinbaseWallet/i.test(ua) ||
     (/android|iphone|ipad|ipod/i.test(ua) && eth?.isCoinbaseWallet))
 }
+
+/** Hosts that resolve to the legacy wallet rail without waiting for the SDK
+ * probe. Returning null means "probe the mini-app SDK first". */
+export function immediateHostMode(windowLike: any, navigatorLike: any): "legacy" | null {
+  return coinbaseInjectedHost(windowLike, navigatorLike) ? "legacy" : null
+}

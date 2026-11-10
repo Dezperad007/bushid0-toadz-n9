@@ -42,7 +42,17 @@ test("Coinbase's injected in-app wallet stays on its existing working rail", asy
   assert.equal(environment.coinbaseInjectedHost({ ethereum: { isCoinbaseWallet: true } }, { userAgent: "Chrome OS x86_64" }), false)
   assert.equal(environment.coinbaseInjectedHost({ ethereum: { isMetaMask: true } }, mobile), false)
   const providers = await requireRead("../app/providers.tsx")
-  assert.match(providers, /coinbaseInjectedHost\(window, navigator\)/)
+  assert.match(providers, /immediateHostMode\(window, navigator\)/)
+})
+
+test("Coinbase's in-app browser resolves to the legacy rail immediately (never stuck pending)", async () => {
+  const mobile = { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) CoinbaseWallet/30" }
+  assert.equal(environment.immediateHostMode({ ethereum: { isCoinbaseWallet: true } }, mobile), "legacy")
+  assert.equal(environment.immediateHostMode({ ethereum: { isMetaMask: true } }, { userAgent: "Chrome OS x86_64" }), null)
+  const providers = await requireRead("../app/providers.tsx")
+  // The early-return must set a mode; a bare `return` leaves routing "pending" forever.
+  assert.match(providers, /if \(immediate\) \{ setMode\(immediate\); return \}/)
+  assert.doesNotMatch(providers, /coinbaseInjectedHost\(window, navigator\)\) return/)
 })
 
 test("both embedded wallet formats are recognized", () => {
