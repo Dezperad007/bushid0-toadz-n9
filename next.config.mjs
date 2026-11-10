@@ -38,7 +38,7 @@ const csp = [
 // the browser console; promote to enforcing once a session in each client is clean.
 const cspReportOnly = csp
   .replace("script-src 'self' 'unsafe-inline' 'unsafe-eval' https:", "script-src 'self' 'unsafe-inline' https://vercel.live")
-  .replace("frame-src 'self' https:", "frame-src 'self' https://*.coinbase.com https://*.walletconnect.com https://*.walletconnect.org https://verify.walletconnect.com https://vercel.live")
+  .replace("frame-src 'self' https:", "frame-src 'self' https://*.coinbase.com https://*.walletconnect.com https://*.walletconnect.org https://verify.walletconnect.com https://auth.privy.io https://*.privy.io https://vercel.live")
 
 const securityHeaders = [
   { key: "Content-Security-Policy-Report-Only", value: cspReportOnly },
