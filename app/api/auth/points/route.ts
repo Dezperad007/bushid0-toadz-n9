@@ -9,6 +9,33 @@ import { callPointsSystem, clientStatusForUpstream, upstreamErrorCode } from "@/
 // Supabase client at import/build time.
 const loadPointsSystem = () => import("@/app/api/points-system/route")
 
+/**
+ * Wallet rows linked into another account (shared wallet) are not primary;
+ * points live on the primary user_profiles row. Used for both reads and writes
+ * so the balance shown is the balance credited.
+ */
+async function primaryFidFor(fid: number): Promise<number> {
+  try {
+    const { supabase } = await import("@/lib/database")
+    const { data: row } = await supabase
+      .from("user_profiles")
+      .select("fid, is_primary, linked_fid")
+      .eq("fid", fid)
+      .maybeSingle()
+    if (row && row.is_primary === false && row.linked_fid) {
+      const { data: primary } = await supabase
+        .from("user_profiles")
+        .select("fid")
+        .eq("fid", row.linked_fid)
+        .maybeSingle()
+      if (primary?.fid) return primary.fid
+    }
+  } catch (e) {
+    console.warn("[auth/points] primary-row lookup failed; using session fid", e)
+  }
+  return fid
+}
+
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url)
@@ -19,15 +46,22 @@ export async function GET(request: NextRequest) {
 
     // Read-only: prefer the verified identity (JWT or wallet session); fid/walletAddress query
     // params remain accepted for reads only (points are not secret).
-    userFid = (await getVerifiedIdentity(request))?.fid ?? null
+    const identity = await getVerifiedIdentity(request)
+    userFid = identity?.fid ?? null
+    let walletDerived = identity?.kind === "wallet"
     const queryFid = searchParams.get("fid")
     if (!userFid && queryFid) userFid = Number.parseInt(queryFid)
     const walletAddress = searchParams.get("walletAddress")
-    if (!userFid && walletAddress) userFid = walletToFid(walletAddress)
+    if (!userFid && walletAddress) {
+      userFid = walletToFid(walletAddress)
+      walletDerived = true
+    }
 
     if (!userFid) {
       return NextResponse.json({ error: "FID or wallet address required" }, { status: 400 })
     }
+    // Show the same row POST credits (linked wallets credit their primary row).
+    if (walletDerived) userFid = await primaryFidFor(userFid)
 
 
     // Call the points-system handler in-process (see lib/points-system-call.ts:
@@ -111,26 +145,7 @@ export async function POST(request: NextRequest) {
 
     // Wallet rows that were linked into another account (shared wallet) are not
     // primary: credit the primary user_profiles row instead.
-    if (identity?.kind === "wallet") {
-      try {
-        const { supabase } = await import("@/lib/database")
-        const { data: row } = await supabase
-          .from("user_profiles")
-          .select("fid, is_primary, linked_fid")
-          .eq("fid", userFid)
-          .maybeSingle()
-        if (row && row.is_primary === false && row.linked_fid) {
-          const { data: primary } = await supabase
-            .from("user_profiles")
-            .select("fid")
-            .eq("fid", row.linked_fid)
-            .maybeSingle()
-          if (primary?.fid) userFid = primary.fid
-        }
-      } catch (e) {
-        console.warn("[auth/points] primary-row lookup failed; using session fid", e)
-      }
-    }
+    if (identity?.kind === "wallet") userFid = await primaryFidFor(userFid)
 
     const { activityType, metadata = {} } = body
 
@@ -227,26 +242,7 @@ export async function PATCH(request: NextRequest) {
 
     // Wallet rows that were linked into another account (shared wallet) are not
     // primary: credit the primary user_profiles row instead.
-    if (identity?.kind === "wallet") {
-      try {
-        const { supabase } = await import("@/lib/database")
-        const { data: row } = await supabase
-          .from("user_profiles")
-          .select("fid, is_primary, linked_fid")
-          .eq("fid", userFid)
-          .maybeSingle()
-        if (row && row.is_primary === false && row.linked_fid) {
-          const { data: primary } = await supabase
-            .from("user_profiles")
-            .select("fid")
-            .eq("fid", row.linked_fid)
-            .maybeSingle()
-          if (primary?.fid) userFid = primary.fid
-        }
-      } catch (e) {
-        console.warn("[auth/points] primary-row lookup failed; using session fid", e)
-      }
-    }
+    if (identity?.kind === "wallet") userFid = await primaryFidFor(userFid)
 
     // Handle claim completion update
     if (body.claimCompleted && body.pointsUsed) {

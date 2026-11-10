@@ -55,6 +55,8 @@ const securityHeaders = [
 
 const nextConfig = {
   poweredByHeader: false,
+  // claim-image embeds its token artwork from disk (see app/api/claim-image).
+  outputFileTracingIncludes: { "/api/claim-image": ["./public/tokens/**/*"] },
   typescript: {
     ignoreBuildErrors: false,
   },

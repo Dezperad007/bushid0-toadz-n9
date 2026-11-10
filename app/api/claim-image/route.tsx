@@ -2,6 +2,8 @@ import { ImageResponse } from "next/og"
 import type { NextRequest } from "next/server"
 import { getTokenVisual, formatTokenAmount, formatUsd } from "@/lib/token-visuals"
 import { internalOrigin } from "@/lib/internal-url"
+import { readFile } from "node:fs/promises"
+import { join, normalize } from "node:path"
 
 export const runtime = "nodejs"
 
@@ -12,6 +14,22 @@ export const runtime = "nodejs"
  *
  * GET /api/claim-image?symbol=TOBY&amount=1234.5&usd=0.17
  */
+// Embed the artwork from disk as a data URL. Fetching our own public URL fails
+// on protected preview deployments (Deployment Protection 401) and costs a hop
+// everywhere; the URL is kept only as a fallback.
+async function artSource(imagePath: string, origin: string): Promise<string> {
+  try {
+    const rel = normalize(imagePath).replace(/^([/\\])+/, "")
+    if (!rel.startsWith("..") && rel.toLowerCase().endsWith(".png")) {
+      const bytes = await readFile(join(process.cwd(), "public", rel))
+      return `data:image/png;base64,${bytes.toString("base64")}`
+    }
+  } catch {
+    /* fall back to the public URL */
+  }
+  return `${origin}${imagePath}`
+}
+
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url)
   const visual = getTokenVisual(searchParams.get("symbol"))
@@ -19,7 +37,7 @@ export async function GET(request: NextRequest) {
   const usd = Number.parseFloat(searchParams.get("usd") || "0")
 
   const origin = internalOrigin(request.nextUrl)
-  const artUrl = `${origin}${visual.image}`
+  const artUrl = await artSource(visual.image, origin)
 
   return new ImageResponse(
     <div

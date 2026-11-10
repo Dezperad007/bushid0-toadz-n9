@@ -13,6 +13,7 @@ import { createClient } from '@supabase/supabase-js'
 import { walletToFid } from '@/lib/wallet-fid'
 import { track } from '@/lib/activity-tracker'
 import { internalOrigin } from '@/lib/internal-url'
+import { callRouteInProcess } from '@/lib/internal-route-call'
 import { tokenTrust, listingSummary, type TokenTrust, type Listing } from '@/lib/token-trust'
 import { getListings, getListing } from '@/lib/token-verification'
 import { quoteSwap as quoteSwapService, resolveTradeToken, validateBalance } from '@/lib/swap-service'
@@ -95,7 +96,7 @@ async function fetchEcosystemMarketData(internalBaseUrl: string): Promise<any | 
     return ecosystemCache.data
   }
   try {
-    const res = await fetch(`${internalBaseUrl}/api/coinbase-market-data`, {
+    const res = await callRouteInProcess(() => import('@/app/api/coinbase-market-data/route'), `${internalBaseUrl}/api/coinbase-market-data`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({}),
@@ -804,7 +805,7 @@ CONVERSATION TURN: ${isFirstTurn ? 'FIRST reply. You may open with ONE short mys
               const results = await Promise.all(
                 targets.map(async (t) => {
                   try {
-                    const r = await fetch(`${internalBaseUrl}/api/wallet/tokens?address=${t}`)
+                    const r = await callRouteInProcess(() => import('@/app/api/wallet/tokens/route'), `${internalBaseUrl}/api/wallet/tokens?address=${t}`)
                     const d = await r.json()
                     return d.error ? { address: t, error: String(d.error), tokens: [] as any[] } : { address: t, tokens: (d.tokens || []) as any[] }
                   } catch {
@@ -880,9 +881,9 @@ CONVERSATION TURN: ${isFirstTurn ? 'FIRST reply. You may open with ONE short mys
               // points). Fall back to the wallet-derived fid profile.
               let lbMe: any = null
               try {
-                const lbRes = await fetch(
+                const lbRes = await callRouteInProcess(
+                  () => import('@/app/api/leaderboard/route'),
                   `${internalBaseUrl}/api/leaderboard?limit=25&currentWallet=${walletAddress}`,
-                  { cache: 'no-store' },
                 )
                 if (lbRes.ok) {
                   const lb = await lbRes.json()
@@ -1034,7 +1035,7 @@ CONVERSATION TURN: ${isFirstTurn ? 'FIRST reply. You may open with ONE short mys
           inputSchema: z.object({}),
           execute: async () => {
             try {
-              const response = await fetch(`${internalBaseUrl}/api/wallet/tokens?address=${walletAddress}`)
+              const response = await callRouteInProcess(() => import('@/app/api/wallet/tokens/route'), `${internalBaseUrl}/api/wallet/tokens?address=${walletAddress}`)
               const data = await response.json()
               if (data.error) return { error: data.error }
               const tokens = (data.tokens || []).filter((t: any) => (t.balanceUSD || 0) > 0)
@@ -1357,9 +1358,9 @@ CONVERSATION TURN: ${isFirstTurn ? 'FIRST reply. You may open with ONE short mys
           execute: async ({ limit }) => {
             const n = limit ?? 10
             try {
-              const res = await fetch(
+              const res = await callRouteInProcess(
+                () => import('@/app/api/leaderboard/route'),
                 `${internalBaseUrl}/api/leaderboard?limit=${n}&currentWallet=${walletAddress}`,
-                { cache: 'no-store' },
               )
               const data = await res.json()
               if (!res.ok || !Array.isArray(data.users)) return { error: 'The leaderboard scroll is smudged. Try again shortly.' }
