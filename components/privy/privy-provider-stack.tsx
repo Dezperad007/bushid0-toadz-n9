@@ -35,8 +35,12 @@ export function PrivyProviderStack({ children, queryClient }: { children: ReactN
     <PrivyProvider appId={privyAppId} config={privyConfig}>
       <QueryClientProvider client={queryClient}>
         <WagmiProvider config={config}>
-          <PrivyBridge>{children}</PrivyBridge>
-          <PrivyWalletPicker />
+          {/* The picker reads the bridge context, so it must render inside it.
+              As a sibling it saw the default (disabled) bridge and never opened. */}
+          <PrivyBridge>
+            {children}
+            <PrivyWalletPicker />
+          </PrivyBridge>
         </WagmiProvider>
       </QueryClientProvider>
     </PrivyProvider>

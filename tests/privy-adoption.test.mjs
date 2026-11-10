@@ -45,3 +45,9 @@ test("bridge wiring: Connect does not clear the disconnected flag before a choic
   assert.match(disconnect, /wallet\.disconnect\(\)/)
   assert.match(disconnect, /logout\(\)/)
 })
+
+test("the Switch wallet picker renders inside the Privy bridge context", async () => {
+  const src = await readFile(new URL("../components/privy/privy-provider-stack.tsx", import.meta.url), "utf8")
+  const open = src.indexOf("<PrivyBridge>"), close = src.indexOf("</PrivyBridge>"), picker = src.indexOf("<PrivyWalletPicker")
+  assert.ok(open !== -1 && close !== -1 && picker > open && picker < close, "PrivyWalletPicker must be a descendant of PrivyBridge")
+})
