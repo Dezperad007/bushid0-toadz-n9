@@ -3,7 +3,11 @@ import { type NextRequest, NextResponse } from "next/server"
 import { getVerifiedFid, getVerifiedIdentity } from "@/lib/verified-identity"
 import { walletToFid } from "@/lib/wallet-fid"
 import { internalOrigin } from "@/lib/internal-url"
-import { internalAuthHeaders } from "@/lib/internal-auth"
+import { callPointsSystem, clientStatusForUpstream, upstreamErrorCode } from "@/lib/points-system-call"
+
+// Loaded lazily (like lib/database below) so this module never initializes the
+// Supabase client at import/build time.
+const loadPointsSystem = () => import("@/app/api/points-system/route")
 
 export async function GET(request: NextRequest) {
   try {
@@ -26,24 +30,11 @@ export async function GET(request: NextRequest) {
     }
 
 
-    // Forward to main points system on the SAME origin.
-    // points-system always lives in this same app, so we must NOT forward to a
-    // hardcoded production URL (NEXT_PUBLIC_BASE_URL) — doing so makes preview
-    // deployments hit stale production code and vice-versa.
-    const baseUrl = internalOrigin(request.nextUrl)
-    const pointsUrl = new URL(`${baseUrl}/api/points-system`)
-    pointsUrl.searchParams.set("fid", userFid.toString())
-    if (action) {
-      pointsUrl.searchParams.set("action", action)
-    }
-
-
-    const response = await fetch(pointsUrl.toString(), {
-      method: "GET",
-      headers: {
-        "Content-Type": "application/json",
-      },
-    })
+    // Call the points-system handler in-process (see lib/points-system-call.ts:
+    // an HTTP self-fetch is blocked by Deployment Protection on previews).
+    const search: Record<string, string> = { fid: userFid.toString() }
+    if (action) search.action = action
+    const response = await callPointsSystem(await loadPointsSystem(), "GET", internalOrigin(request.nextUrl), { search })
 
     if (!response.ok) {
       console.error(`Points system GET error: ${response.status} ${response.statusText}`)
@@ -54,10 +45,10 @@ export async function GET(request: NextRequest) {
       return NextResponse.json(
         {
           error: upstream?.error || "Points system error",
-          code: response.status === 429 ? "RATE_LIMITED" : response.status >= 500 ? "POINTS_SYSTEM_ERROR" : "POINTS_REJECTED",
+          code: upstreamErrorCode(response.status),
           ...(upstream?.rateLimited ? { rateLimited: true } : {}),
         },
-        { status: response.status },
+        { status: clientStatusForUpstream(response.status) },
       )
     }
 
@@ -148,31 +139,16 @@ export async function POST(request: NextRequest) {
     }
 
 
-    // Forward to main points system with proper URL construction
-    const baseUrl = internalOrigin(request.nextUrl)
-    const pointsUrl = `${baseUrl}/api/points-system`
-
-
-    let response
-    try {
-      response = await fetch(pointsUrl, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...internalAuthHeaders(),
-        },
-        body: JSON.stringify({
-          fid: userFid,
-          activityType,
-          metadata,
-          walletAddress: body.walletAddress,
-        }),
-      })
-    } catch (fetchError) {
-      console.error(`[v0] Fetch error calling ${pointsUrl}:`, fetchError)
-      throw fetchError
-    }
-
+    // In-process call; the internal secret never leaves this function.
+    const response = await callPointsSystem(await loadPointsSystem(), "POST", internalOrigin(request.nextUrl), {
+      body: {
+        fid: userFid,
+        activityType,
+        metadata,
+        // Wallet sessions: record the signed-in wallet, not an unsigned body field.
+        walletAddress: identity?.kind === "wallet" ? identity.wallet : body.walletAddress,
+      },
+    })
 
     if (!response.ok) {
       console.error(`Points system POST error: ${response.status} ${response.statusText}`)
@@ -183,10 +159,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         {
           error: upstream?.error || "Points system error",
-          code: response.status === 429 ? "RATE_LIMITED" : response.status >= 500 ? "POINTS_SYSTEM_ERROR" : "POINTS_REJECTED",
+          code: upstreamErrorCode(response.status),
           ...(upstream?.rateLimited ? { rateLimited: true } : {}),
         },
-        { status: response.status },
+        { status: clientStatusForUpstream(response.status) },
       )
     }
 
@@ -275,22 +251,13 @@ export async function PATCH(request: NextRequest) {
     // Handle claim completion update
     if (body.claimCompleted && body.pointsUsed) {
 
-      // Forward to main points system
-      const baseUrl = internalOrigin(request.nextUrl)
-      const pointsUrl = `${baseUrl}/api/points-system`
-
-      const response = await fetch(pointsUrl, {
-        method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-          ...internalAuthHeaders(),
-        },
-        body: JSON.stringify({
+      const response = await callPointsSystem(await loadPointsSystem(), "PATCH", internalOrigin(request.nextUrl), {
+        body: {
           fid: userFid,
           pointsUsed: body.pointsUsed,
           tokensReceived: body.tokensReceived,
           transactionHash: body.transactionHash,
-        }),
+        },
       })
 
       if (!response.ok) {
@@ -302,10 +269,10 @@ export async function PATCH(request: NextRequest) {
       return NextResponse.json(
         {
           error: upstream?.error || "Points system error",
-          code: response.status === 429 ? "RATE_LIMITED" : response.status >= 500 ? "POINTS_SYSTEM_ERROR" : "POINTS_REJECTED",
+          code: upstreamErrorCode(response.status),
           ...(upstream?.rateLimited ? { rateLimited: true } : {}),
         },
-        { status: response.status },
+        { status: clientStatusForUpstream(response.status) },
       )
       }
 
@@ -316,20 +283,11 @@ export async function PATCH(request: NextRequest) {
 
     // Handle Base App profile update
     if (body.baseAppProfile) {
-      
-      const baseUrl = internalOrigin(request.nextUrl)
-      const pointsUrl = `${baseUrl}/api/points-system`
-
-      const response = await fetch(pointsUrl, {
-        method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-          ...internalAuthHeaders(),
-        },
-        body: JSON.stringify({
+      const response = await callPointsSystem(await loadPointsSystem(), "PATCH", internalOrigin(request.nextUrl), {
+        body: {
           fid: userFid,
           baseAppProfile: body.baseAppProfile,
-        }),
+        },
       })
 
       if (!response.ok) {
@@ -340,10 +298,10 @@ export async function PATCH(request: NextRequest) {
       return NextResponse.json(
         {
           error: upstream?.error || "Points system error",
-          code: response.status === 429 ? "RATE_LIMITED" : response.status >= 500 ? "POINTS_SYSTEM_ERROR" : "POINTS_REJECTED",
+          code: upstreamErrorCode(response.status),
           ...(upstream?.rateLimited ? { rateLimited: true } : {}),
         },
-        { status: response.status },
+        { status: clientStatusForUpstream(response.status) },
       )
       }
 
