@@ -13,6 +13,8 @@
  * actually connected — never by whichever extension happens to own `window.ethereum`.
  */
 
+import { isPrivyHostMode } from "@/lib/privy/bridge-status"
+
 export type WalletMethod = "farcaster" | "coinbase" | "injected" | "walletconnect" | "privy"
 
 export type Eip1193Provider = {
@@ -255,7 +257,12 @@ export type ActiveWallet = { method: WalletMethod; rdns?: string; address?: stri
 export function readActiveWallet(): ActiveWallet | null {
   try {
     const raw = localStorage.getItem(ACTIVE_WALLET_KEY)
-    return raw ? (JSON.parse(raw) as ActiveWallet) : null
+    const active = raw ? (JSON.parse(raw) as ActiveWallet) : null
+    // A "privy" marker only means something while the Privy tree is mounted.
+    // On the legacy rail (mini apps, Coinbase Wallet's in-app browser) a marker
+    // left by an earlier Privy session must not block the real wallet.
+    if (active?.method === "privy" && !isPrivyHostMode()) return null
+    return active
   } catch {
     return null
   }
@@ -327,12 +334,11 @@ export async function getActiveProvider(sdk: MiniAppSdk): Promise<Eip1193Provide
   // Privy supplies the provider for its explicitly selected embedded/external
   // wallet. Never substitute window.ethereum or a previously used connector.
   const { getPrivyAddress, getPrivyProvider } = await import("@/lib/privy/provider")
-  const { isPrivyHostMode } = await import("@/lib/privy/bridge-status")
   // Export a real transition guard rather than a stale SSR marker; the module
   // is evaluated on demand in the browser only. Never choose window.ethereum
   // between Privy selections, even when the connection effect is unmounted.
   if (getPrivyAddress()) return getPrivyProvider()
-  if (isPrivyHostMode() || readActiveWallet()?.method === "privy") return null
+  if (isPrivyHostMode()) return null
   const active = readActiveWallet()
   if (active) {
     const p = await resolveProvider(active.method, sdk, active.rdns)
