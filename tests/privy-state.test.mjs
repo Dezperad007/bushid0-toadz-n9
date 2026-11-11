@@ -20,7 +20,7 @@ const environment = await load("../lib/privy/environment.ts")
 test("Privy has the requested navy/gold branding and Base defaults", () => {
   assert.equal(config.privyTestConfig.appearance?.theme, "#001F3F")
   assert.equal(config.privyTestConfig.appearance?.accentColor, "#e0b23a")
-  assert.equal(config.privyTestConfig.appearance?.logo, "https://bushidotoadz.world/bushido-toad-tracker-logo.png")
+  assert.equal(config.privyTestConfig.appearance?.logo, "https://bushidotoadz.world/bushido-toadz-logo.png")
   // Google is on in the dashboard; Apple stays off (paid Apple Developer account).
   assert.deepEqual(config.privyTestConfig.loginMethods, ["wallet", "email", "google"])
   assert.doesNotMatch(config.privyTestConfig.appearance.loginMessage, /once enabled|Apple/)

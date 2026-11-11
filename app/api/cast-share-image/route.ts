@@ -2,7 +2,7 @@ import { type NextRequest, NextResponse } from "next/server"
 import { readFile } from "node:fs/promises"
 import path from "node:path"
 
-const SHARE_IMAGE_PATH = path.join(process.cwd(), "public", "bushido-toad-tracker-og.jpg")
+const SHARE_IMAGE_PATH = path.join(process.cwd(), "public", "bushido-toadz-og.jpg")
 
 export async function GET(_request: NextRequest) {
   try {

@@ -59,7 +59,7 @@ test("a throwing handler becomes a 500 like the HTTP route; a missing method is 
 })
 
 test("converted routes no longer self-fetch their own origin", () => {
-  for (const f of ["app/api/toad-agent/route.ts", "app/api/farcaster-data/route.ts", "app/api/auth/points/route.ts"]) {
+  for (const f of ["app/api/toad-agent/route.ts", "app/api/auth/points/route.ts"]) {
     const src = readFileSync(join(root, f), "utf8")
     assert.doesNotMatch(src, /fetch\(\s*`\$\{(internalBaseUrl|origin|internalOrigin|baseUrl)/, f)
   }

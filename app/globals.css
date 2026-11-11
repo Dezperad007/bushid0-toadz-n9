@@ -506,9 +506,17 @@ button[style*="position: absolute"][style*="bottom"] {
 .divine-cta:hover { filter: brightness(1.07); }
 .divine-cta:disabled { opacity: 0.6; }
 
-/* Room below the last card for the floating toad agent bubble (56px + margins). */
+/* Room below the last card for the floating toad agent bubble: 16px margin + 56px
+   bubble + its 112px orbit ring ≈ 100px. Applied to each page's own background
+   container (not <body>) so the extra space keeps the page background instead of
+   showing a dark strip. */
 @media (max-width: 640px) {
-  body {
-    padding-bottom: calc(88px + env(safe-area-inset-bottom));
+  .agent-clearance {
+    padding-bottom: calc(112px + env(safe-area-inset-bottom)) !important;
   }
+}
+/* Any overscroll / gap shows the app navy, never black. */
+html,
+body {
+  background-color: #001126;
 }

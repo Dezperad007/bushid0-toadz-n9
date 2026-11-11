@@ -14,6 +14,49 @@ import { APP_HOSTS } from "./app-domains"
 export const WALLET_SESSION_HEADER = "x-wallet-session"
 const STORAGE_KEY = "bt_wallet_session"
 
+// Per-wallet cache of server-signed session tokens, so switching back to (or
+// reconnecting) a wallet that still has a valid 7-day session reuses it instead
+// of asking for a new signature. Tokens are address-bound and HMAC-signed by the
+// server; the client only reads the public payload ({a, exp}) to file them.
+const CACHE_KEY = "bt_wallet_sessions"
+const EXPIRY_MARGIN_SECONDS = 60
+
+export function decodeWalletSessionToken(token: string): { address: string; exp: number } | null {
+  try {
+    const [payload] = token.split(".")
+    if (!payload) return null
+    const b64 = payload.replace(/-/g, "+").replace(/_/g, "/")
+    const json = JSON.parse(atob(b64 + "=".repeat((4 - (b64.length % 4)) % 4)))
+    if (typeof json?.a !== "string" || !/^0x[0-9a-f]{40}$/i.test(json.a) || typeof json?.exp !== "number") return null
+    return { address: json.a.toLowerCase(), exp: json.exp }
+  } catch {
+    return null
+  }
+}
+
+function readSessionCache(): Record<string, string> {
+  try {
+    const raw = JSON.parse(window.localStorage.getItem(CACHE_KEY) || "{}")
+    const now = Math.floor(Date.now() / 1000)
+    const live: Record<string, string> = {}
+    for (const [addr, token] of Object.entries(raw ?? {})) {
+      const d = typeof token === "string" ? decodeWalletSessionToken(token) : null
+      if (d && d.address === addr && d.exp - EXPIRY_MARGIN_SECONDS > now) live[addr] = token as string
+    }
+    return live
+  } catch {
+    return {}
+  }
+}
+
+function writeSessionCache(cache: Record<string, string>) {
+  try {
+    window.localStorage.setItem(CACHE_KEY, JSON.stringify(cache))
+  } catch {
+    /* storage blocked */
+  }
+}
+
 export function storeWalletSessionToken(token: unknown) {
   if (typeof token !== "string" || !token) return
   try {
@@ -26,6 +69,34 @@ export function storeWalletSessionToken(token: unknown) {
   } catch {
     /* storage blocked: cookie is the only channel */
   }
+  const decoded = decodeWalletSessionToken(token)
+  if (decoded) writeSessionCache({ ...readSessionCache(), [decoded.address]: token })
+}
+
+/** Make this wallet's cached (unexpired) session the active one. Returns false if none. */
+export function restoreWalletSessionToken(address: string): boolean {
+  if (typeof window === "undefined") return false
+  const token = readSessionCache()[address.toLowerCase()]
+  if (!token) return false
+  try {
+    window.localStorage.setItem(STORAGE_KEY, token)
+  } catch {
+    /* fall through */
+  }
+  try {
+    window.sessionStorage.setItem(STORAGE_KEY, token)
+  } catch {
+    /* ignore */
+  }
+  return true
+}
+
+/** Drop a cached session the server no longer accepts (e.g. expired or rotated secret). */
+export function forgetWalletSessionToken(address: string) {
+  if (typeof window === "undefined") return
+  const cache = readSessionCache()
+  delete cache[address.toLowerCase()]
+  writeSessionCache(cache)
 }
 
 export function clearWalletSessionToken() {

@@ -250,7 +250,7 @@ export const RIDDLE_IMAGE_FILES: Record<string, string> = {
   "the-mist": "the-mist.jpg",
 }
 
-export const RIDDLE_FALLBACK_IMAGE = "/bushido-toad-tracker-og.jpg?v=2"
+export const RIDDLE_FALLBACK_IMAGE = "/bushido-toadz-og.jpg"
 
 /** Absolute (or root-relative when no base) image URL for a riddle, with fallback to the app OG card. */
 export function riddleImageUrl(riddle: LoreRiddle, baseUrl = ""): string {

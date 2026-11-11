@@ -5,6 +5,7 @@ import { sendBaseAppNotifications, sendBaseDashboardNotifications } from "@/lib/
 import { authorizeNotificationSender, isVercelCronRequest } from "@/lib/notification-auth"
 import { pickDailyMessage, pickDailyRiddle, utcDayNumber, DAILY_MESSAGES } from "@/lib/toby-lore"
 import { appendRun, hasRunToday, utcDayKey, type NotificationRun } from "@/lib/notification-run-log"
+import { easternHour, isEasternSendHour, SEND_HOUR_ET } from "@/lib/notification-schedule"
 
 export const dynamic = "force-dynamic"
 export const maxDuration = 60
@@ -114,6 +115,17 @@ export async function GET(request: NextRequest) {
   const dayNumber = utcDayNumber(now)
   const targetPath = notificationTargetPath(messageIndex, dayNumber)
   const targetUrl = `${baseUrl}${targetPath}`
+
+  // Cron fires at 13:00 and 14:00 UTC; only the one at 9 AM New York time sends.
+  // Manual sends (no cron header) are not time-gated.
+  if (isCron && !force && !previewOnly && !isEasternSendHour(now)) {
+    return NextResponse.json({
+      success: true,
+      skipped: true,
+      reason: `Not ${SEND_HOUR_ET} AM in New York (local hour ${easternHour(now)}); the other daily cron run sends.`,
+      dayKey,
+    })
+  }
 
   if (previewOnly) {
     return NextResponse.json({ preview: true, dayKey, messageIndex, message, riddleId: pickDailyRiddle(dayNumber).riddle.id, targetUrl })

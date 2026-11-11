@@ -2,6 +2,6 @@ Riddle share art. Each file is 1200x800 (3:2, required by fc:miniapp embeds), JP
 1. Drop `<riddle-id>.jpg` (or .png) here.
 2. Register it in `RIDDLE_IMAGE_FILES` in `lib/toby-lore.ts`, e.g. `"patience": "patience.jpg"`.
 3. Check: `node scripts/check-riddle-embeds.mjs [http://localhost:3000]`.
-Unregistered riddles fall back to `/bushido-toad-tracker-og.jpg`.
+Unregistered riddles fall back to `/bushido-toadz-og.jpg`.
 Have art: satoby, the-disciplined-toad, the-scroll, seven-sevens, torii-gate, the-mist
 Still need art: patience, taboshi-leaf, blue-toad, lily-pad, three-sisters, bushido-code

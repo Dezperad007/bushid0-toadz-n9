@@ -12,7 +12,7 @@ const raleway = Raleway({ subsets: ["latin"], variable: "--font-raleway" })
 const cinzel = Cinzel({ subsets: ["latin"], variable: "--font-cinzel" })
 
 const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || "https://bushidotoadz.world"
-const logoUrl = `${baseUrl}/bushido-toad-tracker-logo.png?v=3`
+const logoUrl = `${baseUrl}/bushido-toadz-logo.png`
 
 export const metadata: Metadata = {
   title: "BushidØ Toadz - be bushido • study toad lore",
@@ -31,11 +31,11 @@ export const metadata: Metadata = {
       { url: '/icon-144.png', sizes: '144x144', type: 'image/png' },
       { url: '/icon-192.png', sizes: '192x192', type: 'image/png' },
       { url: '/icon-512.png', sizes: '512x512', type: 'image/png' },
-      { url: '/bushido-toad-tracker-logo.png?v=3', sizes: '1024x1024', type: 'image/png' },
+      { url: '/bushido-toadz-logo.png', sizes: '1024x1024', type: 'image/png' },
     ],
     apple: [
       { url: '/apple-touch-icon.png', sizes: '180x180', type: 'image/png' },
-      { url: '/bushido-toad-tracker-logo.png?v=3', sizes: '1024x1024', type: 'image/png' },
+      { url: '/bushido-toadz-logo.png', sizes: '1024x1024', type: 'image/png' },
     ],
     shortcut: '/favicon.ico',
     other: [
@@ -62,7 +62,7 @@ export const metadata: Metadata = {
     siteName: "BushidØ Toadz",
     images: [
       {
-        url: `${baseUrl}/bushido-toad-tracker-og.jpg?v=2`,
+        url: `${baseUrl}/bushido-toadz-og.jpg`,
         width: 1200,
         height: 800,
         alt: "The Keeper's Journey - a Bushido toad ascends through the torii gates of Toby World",
@@ -76,7 +76,7 @@ export const metadata: Metadata = {
     title: "BushidØ Toadz - be bushido • study toad lore",
     description:
       "🐸 be bushido. study the lore. 🟦 toby · 🍃 taboshi · 🔺 patience — live markets, daily riddles, elemental runes and points for the toadgang. ⛩️",
-    images: [`${baseUrl}/bushido-toad-tracker-og.jpg?v=2`],
+    images: [`${baseUrl}/bushido-toadz-og.jpg`],
     creator: "@toadgod1017",
     site: "@toadgod1017",
   },
@@ -98,7 +98,7 @@ export const metadata: Metadata = {
     // Farcaster Mini App embed (JSON format per latest spec)
     "fc:miniapp": JSON.stringify({
       version: "1",
-      imageUrl: `${baseUrl}/bushido-toad-tracker-og.jpg?v=2`,
+      imageUrl: `${baseUrl}/bushido-toadz-og.jpg`,
       button: {
         title: "⛩️ bushidØ toadz may enter",
         action: {
@@ -113,7 +113,7 @@ export const metadata: Metadata = {
     // Farcaster Frame embed (JSON format, backward compat)
     "fc:frame": JSON.stringify({
       version: "1",
-      imageUrl: `${baseUrl}/bushido-toad-tracker-og.jpg?v=2`,
+      imageUrl: `${baseUrl}/bushido-toadz-og.jpg`,
       button: {
         title: "⛩️ bushidØ toadz may enter",
         action: {
@@ -126,7 +126,7 @@ export const metadata: Metadata = {
       },
     }),
     // Flat meta tags for clients that parse individual tags (Android/Base)
-    "fc:frame:image": `${baseUrl}/bushido-toad-tracker-og.jpg?v=2`,
+    "fc:frame:image": `${baseUrl}/bushido-toadz-og.jpg`,
     "fc:frame:button:1": "bushidØ toadz may enter",
     "fc:frame:button:1:action": "launch_frame",
     "fc:frame:button:1:target": JSON.stringify({
@@ -139,7 +139,7 @@ export const metadata: Metadata = {
 
     "og:title": "BushidØ Toadz - be bushido • study toad lore",
     "og:description": "🐸 be bushido. study the lore. 🟦 toby · 🍃 taboshi · 🔺 patience — live markets, daily riddles and elemental rewards. ⛩️",
-    "og:image": `${baseUrl}/bushido-toad-tracker-og.jpg?v=2`,
+    "og:image": `${baseUrl}/bushido-toadz-og.jpg`,
   },
     generator: 'v0.app'
 }
@@ -159,9 +159,9 @@ export default function RootLayout({
         <link rel="icon" href="/icon-144.png" type="image/png" sizes="144x144" />
         <link rel="icon" href="/icon-192.png" type="image/png" sizes="192x192" />
         <link rel="icon" href="/icon-512.png" type="image/png" sizes="512x512" />
-        <link rel="icon" href="/bushido-toad-tracker-logo.png?v=3" type="image/png" sizes="1024x1024" />
+        <link rel="icon" href="/bushido-toadz-logo.png" type="image/png" sizes="1024x1024" />
         <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180" />
-        <link rel="apple-touch-icon" href="/bushido-toad-tracker-logo.png?v=3" sizes="1024x1024" />
+        <link rel="apple-touch-icon" href="/bushido-toadz-logo.png" sizes="1024x1024" />
         <link rel="apple-touch-startup-image" href="/splash-icon.png" />
 
         <link rel="shortcut icon" href="/favicon.ico" />

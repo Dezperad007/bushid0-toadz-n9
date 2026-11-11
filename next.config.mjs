@@ -39,6 +39,8 @@ const csp = [
 const cspReportOnly = csp
   .replace("script-src 'self' 'unsafe-inline' 'unsafe-eval' https:", "script-src 'self' 'unsafe-inline' https://vercel.live")
   .replace("frame-src 'self' https:", "frame-src 'self' https://*.coinbase.com https://*.walletconnect.com https://*.walletconnect.org https://verify.walletconnect.com https://auth.privy.io https://*.privy.io https://vercel.live")
+  // upgrade-insecure-requests is ignored (with a console warning) in report-only mode; it stays in the enforced policy.
+  .replace("; upgrade-insecure-requests", "")
 
 const securityHeaders = [
   { key: "Content-Security-Policy-Report-Only", value: cspReportOnly },

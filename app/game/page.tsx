@@ -268,11 +268,11 @@ export default function GamePage() {
   }, [isReady, fetchGameStats])
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-[#001126] via-[#06224a] to-[#000d1a] text-white p-4">
+    <div className="agent-clearance min-h-screen bg-gradient-to-br from-[#001126] via-[#06224a] to-[#000d1a] text-white p-4">
       <div className="max-w-4xl mx-auto space-y-6">
         {/* Construction Banner */}
-        <div className="bg-yellow-500/20 border border-yellow-500/50 rounded-lg p-4 text-center">
-          <p className="text-yellow-300 font-semibold text-sm md:text-base">
+        <div className="bg-[#e0b23a]/15 border border-[#e0b23a]/50 rounded-lg p-4 text-center">
+          <p className="text-[#e0b23a] font-semibold text-sm md:text-base">
             🔜 Under construction — game plays and activities.. stay bushidØ
           </p>
         </div>
@@ -283,28 +283,28 @@ export default function GamePage() {
             <Button
               variant="outline"
               size="sm"
-              className="bg-gradient-to-r from-yellow-400 to-amber-500 hover:from-yellow-500 hover:to-amber-600 text-gray-900 border-yellow-500 font-semibold shadow-lg transition-all duration-200 min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 px-2 md:px-4"
+              className="bg-gradient-to-b from-[#f0c75a] via-[#e0b23a] to-[#b8891f] hover:brightness-110 text-[#001F3F] border-[#e0b23a] font-semibold shadow-lg transition-all duration-200 min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 px-2 md:px-4"
             >
               <ArrowLeft className="w-4 h-4 md:mr-2" />
               <span className="hidden md:inline">Back</span>
             </Button>
           </Link>
 
-          <h1 className="text-4xl font-bold bg-gradient-to-r from-yellow-400 to-orange-500 bg-clip-text text-transparent">
+          <h1 className="text-4xl font-bold bg-gradient-to-b from-[#f0c75a] to-[#e0b23a] bg-clip-text text-transparent">
             🐸 SuperToby Adventure
           </h1>
           <p className="text-gray-300">Jump, collect treasures, and climb the leaderboard!</p>
-          <p className="text-sm text-yellow-400">💫 All scores sync to the main Bushid0 Toadz leaderboard</p>
+          <p className="text-sm text-[#e0b23a]">💫 All scores sync to the main Bushid0 Toadz leaderboard</p>
           {isPlaying && (
-            <div className="inline-flex items-center gap-2 px-4 py-2 bg-green-500/20 border border-green-500 rounded-lg">
-              <div className="w-2 h-2 bg-green-500 rounded-full animate-pulse" />
-              <span className="text-green-400 text-sm font-semibold">Game Active</span>
+            <div className="inline-flex items-center gap-2 px-4 py-2 bg-[#e0b23a]/15 border border-[#e0b23a] rounded-lg">
+              <div className="w-2 h-2 bg-[#e0b23a] rounded-full animate-pulse" />
+              <span className="text-[#e0b23a] text-sm font-semibold">Game Active</span>
             </div>
           )}
           {lastReceivedScore !== null && (
-            <div className="inline-flex items-center gap-2 px-4 py-2 bg-yellow-500/20 border border-yellow-500 rounded-lg">
-              <Trophy className="w-4 h-4 text-yellow-400" />
-              <span className="text-yellow-300 text-sm font-semibold">
+            <div className="inline-flex items-center gap-2 px-4 py-2 bg-[#e0b23a]/15 border border-[#e0b23a] rounded-lg">
+              <Trophy className="w-4 h-4 text-[#e0b23a]" />
+              <span className="text-[#e0b23a] text-sm font-semibold">
                 Score saved: {lastReceivedScore.toLocaleString()}
               </span>
             </div>
@@ -315,7 +315,7 @@ export default function GamePage() {
         <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
           <Card className="bg-white/10 backdrop-blur-lg border-white/20">
             <CardContent className="p-2 text-center">
-              <Trophy className="w-5 h-5 mx-auto mb-1 text-yellow-400" />
+              <Trophy className="w-5 h-5 mx-auto mb-1 text-[#e0b23a]" />
               <p className="text-lg font-bold">{gameStats.highScore.toLocaleString()}</p>
               <p className="text-[10px] text-gray-300">High Score</p>
             </CardContent>
@@ -331,7 +331,7 @@ export default function GamePage() {
 
           <Card className="bg-white/10 backdrop-blur-lg border-white/20">
             <CardContent className="p-2 text-center">
-              <Coins className="w-5 h-5 mx-auto mb-1 text-green-400" />
+              <Coins className="w-5 h-5 mx-auto mb-1 text-[#e0b23a]" />
               <p className="text-lg font-bold">{gameStats.treasuresCollected.toLocaleString()}</p>
               <p className="text-[10px] text-gray-300">Treasures</p>
             </CardContent>
@@ -347,7 +347,7 @@ export default function GamePage() {
 
           <Card className="bg-white/10 backdrop-blur-lg border-white/20">
             <CardContent className="p-2 text-center">
-              <Clock className="w-5 h-5 mx-auto mb-1 text-orange-400" />
+              <Clock className="w-5 h-5 mx-auto mb-1 text-[#e0b23a]" />
               <p className="text-lg font-bold">{formatPlayTime(gameStats.totalPlaySeconds)}</p>
               <p className="text-[10px] text-gray-300">Play Time</p>
             </CardContent>
@@ -355,7 +355,7 @@ export default function GamePage() {
 
           <Card className="bg-white/10 backdrop-blur-lg border-white/20">
             <CardContent className="p-2 text-center">
-              <Zap className="w-5 h-5 mx-auto mb-1 text-yellow-400" />
+              <Zap className="w-5 h-5 mx-auto mb-1 text-[#e0b23a]" />
               <p className="text-lg font-bold">{gameStats.score.toLocaleString()}</p>
               <p className="text-[10px] text-gray-300">Current Score</p>
             </CardContent>
@@ -434,7 +434,7 @@ export default function GamePage() {
           {!showGame && (
             <Button
               onClick={() => setShowGame(true)}
-              className="w-full bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 text-white transition-all duration-200 py-6 text-lg font-bold shadow-lg"
+              className="w-full bg-gradient-to-b from-[#f0c75a] via-[#e0b23a] to-[#b8891f] hover:brightness-110 text-[#001F3F] border-[#e0b23a] transition-all duration-200 py-6 text-lg font-bold shadow-lg"
             >
               Play SuperToby Now
             </Button>
@@ -443,7 +443,7 @@ export default function GamePage() {
           <Link href="/" className="w-full">
             <Button
               variant="outline"
-              className="w-full bg-gradient-to-r from-yellow-400 to-amber-500 hover:from-yellow-500 hover:to-amber-600 text-gray-900 border-yellow-500 font-semibold shadow-lg transition-all duration-200 py-4"
+              className="w-full bg-gradient-to-b from-[#f0c75a] via-[#e0b23a] to-[#b8891f] hover:brightness-110 text-[#001F3F] border-[#e0b23a] font-semibold shadow-lg transition-all duration-200 py-4"
             >
               <ArrowLeft className="w-4 h-4 mr-2" />
               Back to Main App
@@ -455,7 +455,7 @@ export default function GamePage() {
         <Card className="bg-white/10 backdrop-blur-lg border-white/20">
           <CardContent className="p-6">
             <h3 className="text-xl font-bold mb-4 flex items-center gap-2">
-              <Star className="w-6 h-6 text-yellow-400" />
+              <Star className="w-6 h-6 text-[#e0b23a]" />
               Pro Tips
             </h3>
             <ul className="space-y-2 text-gray-300">

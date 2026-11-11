@@ -82,7 +82,7 @@ function VaultContent() {
 
   return (
     <SafeAreaWrapper>
-      <main className="relative isolate min-h-screen overflow-x-hidden bg-[radial-gradient(ellipse_at_50%_-10%,#06224a_0%,#001126_40%,#000308_100%)] text-white">
+      <main className="agent-clearance relative isolate min-h-screen overflow-x-hidden bg-[radial-gradient(ellipse_at_50%_-10%,#06224a_0%,#001126_40%,#000308_100%)] text-white">
         <div aria-hidden className="vault-stars pointer-events-none absolute inset-0 -z-10" />
         <div
           aria-hidden

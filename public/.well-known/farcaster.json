@@ -12,7 +12,7 @@
     "iconUrl": "https://bushidotoadz.world/api/app-icon?v=3",
     "splashImageUrl": "https://bushidotoadz.world/api/app-icon?v=3",
     "splashBackgroundColor": "#001F3F",
-    "imageUrl": "https://bushidotoadz.world/bushido-toad-tracker-og.jpg?v=2",
+    "imageUrl": "https://bushidotoadz.world/bushido-toadz-og.jpg",
     "buttonTitle": "bushidØ toadz may enter",
     "castShareUrl": "https://bushidotoadz.world",
     "subtitle": "be bushido • study toad lore",
@@ -25,11 +25,11 @@
       "lore",
       "rewards"
     ],
-    "heroImageUrl": "https://bushidotoadz.world/bushido-toad-tracker-og.jpg?v=2",
+    "heroImageUrl": "https://bushidotoadz.world/bushido-toadz-og.jpg",
     "tagline": "be bushido • study toad lore",
     "ogTitle": "BushidØ Toadz",
     "ogDescription": "Study ancient toad lore, walk with patience, and earn rewards on Base.",
-    "ogImageUrl": "https://bushidotoadz.world/bushido-toad-tracker-og.jpg?v=2",
+    "ogImageUrl": "https://bushidotoadz.world/bushido-toadz-og.jpg",
     "screenshotUrls": [
       "https://bushidotoadz.world/screenshot-1.jpg",
       "https://bushidotoadz.world/screenshot-2.jpg",

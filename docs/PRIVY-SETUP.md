@@ -9,7 +9,7 @@ After creating the Privy app and configuring the dashboard below, set the public
 1. Create/choose a **Bushido Toadz** application and copy its **App ID** (not App Secret).
 2. **Configuration → UI components / Appearance**
    - App name: `Bushido Toadz`.
-   - Logo: `https://bushidotoadz.world/bushido-toad-tracker-logo.png` (PNG).
+   - Logo: `https://bushidotoadz.world/bushido-toadz-logo.png` (PNG).
    - Brand/accent color: `#e0b23a`.
    - Background/theme: `#001F3F` when custom theming is available; otherwise choose **Dark**. The provider explicitly supplies navy/gold colors; Privy can derive secondary colors itself, so visually check the live modal before rollout.
    - Do not add a purple brand/accent theme.

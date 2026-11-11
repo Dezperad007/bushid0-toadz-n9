@@ -47,7 +47,7 @@ export default async function ShareClaimPage({ searchParams }: { searchParams: S
   const { visual, amount, usd } = parse(sp)
 
   return (
-    <main className="flex min-h-screen flex-col items-center justify-center gap-8 bg-[#001126] px-6 py-12">
+    <main className="agent-clearance flex min-h-screen flex-col items-center justify-center gap-8 bg-[#001126] px-6 py-12">
       <header className="text-center">
         <p className="text-xs uppercase tracking-[0.3em] text-gray-500">Elemental Claim</p>
         <h1 className="mt-2 text-balance text-2xl font-bold text-white">{amount > 0 ? "The runes have spoken" : "The runes await"}</h1>

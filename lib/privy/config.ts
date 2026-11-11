@@ -6,7 +6,7 @@ export const PRIVY_DISCONNECTED_KEY = "bt_privy_disconnected"
 export const PRIVY_APPEARANCE = {
   theme: "#001F3F",
   accentColor: "#e0b23a",
-  logo: "https://bushidotoadz.world/bushido-toad-tracker-logo.png",
+  logo: "https://bushidotoadz.world/bushido-toadz-logo.png",
   landingHeader: "Enter Bushido Toadz",
   loginMessage: "Connect your wallet, or continue with email or Google.",
   showWalletLoginFirst: true,

@@ -2218,7 +2218,7 @@ ${shareUrl}`
   return (
     <MobileOptimizedWrapper>
       <SafeAreaWrapper>
-        <div className="min-h-screen relative flex justify-center items-center p-3 sm:p-5" suppressHydrationWarning>
+        <div className="agent-clearance min-h-screen relative flex justify-center items-center p-3 sm:p-5" suppressHydrationWarning>
           <div
             className="fixed inset-0 bg-cover bg-center bg-no-repeat"
             style={{ backgroundImage: "url('/images/bg-leaf.png')" }}

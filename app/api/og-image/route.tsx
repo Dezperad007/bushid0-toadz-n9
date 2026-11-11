@@ -4,7 +4,7 @@ import { join } from "path"
 
 export async function GET() {
   try {
-    const imagePath = join(process.cwd(), "public", "bushido-toad-tracker-og.jpg")
+    const imagePath = join(process.cwd(), "public", "bushido-toadz-og.jpg")
     const imageBuffer = await readFile(imagePath)
 
     return new NextResponse(imageBuffer, {
@@ -17,6 +17,6 @@ export async function GET() {
     console.error("OG image error:", error)
     // Redirect to the static file as fallback
     const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || "https://bushidotoadz.world"
-    return NextResponse.redirect(`${baseUrl}/bushido-toad-tracker-og.jpg`)
+    return NextResponse.redirect(`${baseUrl}/bushido-toadz-og.jpg`)
   }
 }

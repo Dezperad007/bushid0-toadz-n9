@@ -1,5 +1,11 @@
 // Existing BOM-safe SIWE implementation; no imports from the Privy dispatcher.
-import { clearWalletSessionToken as legacyClearWalletSessionToken, storeWalletSessionToken, walletFetch } from "@/lib/auth-fetch"
+import {
+  clearWalletSessionToken as legacyClearWalletSessionToken,
+  forgetWalletSessionToken,
+  restoreWalletSessionToken,
+  storeWalletSessionToken,
+  walletFetch,
+} from "@/lib/auth-fetch"
 import { clientAuthOrigin } from "@/lib/app-domains"
 
 export interface SIWEMessage {
@@ -49,12 +55,11 @@ export async function legacyEnsureWalletSession(
   address: string,
 ): Promise<void> {
 
-  try {
-    const res = await walletFetch("/api/auth/siwe/session")
-    const existing = await res.json()
-    if (existing?.authenticated && String(existing.wallet).toLowerCase() === address.toLowerCase()) return
-    if (existing?.authenticated) legacyClearWalletSessionToken()
-  } catch { /* fall through to sign-in */ }
+  // Same wallet with a still-valid session (active, or cached from before a
+  // switch/disconnect): reuse it, no signature.
+  if (await hasWalletSession(address)) return
+  // Whatever token is active belongs to another wallet or is no longer valid.
+  legacyClearWalletSessionToken()
   const { getAddress, toHex } = await import("viem")
   let signer = address
   try {
@@ -82,12 +87,27 @@ export async function legacyEnsureWalletSession(
   storeWalletSessionToken(data?.sessionToken)
 }
 
-export async function hasWalletSession(address: string): Promise<boolean> {
+async function activeSessionMatches(address: string): Promise<boolean> {
   try {
     const res = await walletFetch("/api/auth/siwe/session")
     const s = await res.json()
     return !!s?.authenticated && String(s.wallet).toLowerCase() === address.toLowerCase()
   } catch { return false }
+}
+
+/**
+ * True when the server accepts a session for exactly this wallet. If the active
+ * session is for another wallet (or none), this wallet's own cached token is
+ * restored and re-checked, so returning to a wallet never needs a new signature
+ * while its 7-day session is still valid. A different wallet never matches.
+ */
+export async function hasWalletSession(address: string): Promise<boolean> {
+  if (await activeSessionMatches(address)) return true
+  if (!restoreWalletSessionToken(address)) return false
+  if (await activeSessionMatches(address)) return true
+  forgetWalletSessionToken(address)
+  legacyClearWalletSessionToken()
+  return false
 }
 
 export async function clearWalletSession(): Promise<void> {
