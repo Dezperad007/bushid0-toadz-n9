@@ -512,7 +512,7 @@ button[style*="position: absolute"][style*="bottom"] {
    showing a dark strip. */
 @media (max-width: 640px) {
   .agent-clearance {
-    padding-bottom: calc(112px + env(safe-area-inset-bottom)) !important;
+    padding-bottom: calc(136px + env(safe-area-inset-bottom)) !important;
   }
 }
 /* Any overscroll / gap shows the app navy, never black. */
