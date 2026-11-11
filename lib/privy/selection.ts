@@ -34,18 +34,37 @@ export function choosePrivyWallet<T extends PrivySelection>(
  * names, or (fallback) a wallet whose connection is newer than the click.
  * A stale, still-remembered connector is never adopted. */
 export const ONBOARDING_WINDOW_MS = 180_000
+/** Google/social login leaves the page and comes back via a redirect, which can
+ * take minutes (account picker, 2FA). A resumed onboarding gets a longer window. */
+export const OAUTH_RETURN_WINDOW_MS = 15 * 60_000
 export function chooseAdoptionTarget<T extends PrivySelection>(
   wallets: readonly T[],
-  state: { pendingAdopt: string | null; onboardingSince: number | null; currentAddress: string | null; now: number },
+  state: { pendingAdopt: string | null; onboardingSince: number | null; currentAddress: string | null; now: number; windowMs?: number },
 ): T | null {
   if (state.pendingAdopt) {
     const pending = state.pendingAdopt.toLowerCase()
     return wallets.find((wallet) => wallet.address.toLowerCase() === pending) ?? null
   }
   const since = state.onboardingSince
-  if (since === null || state.now - since >= ONBOARDING_WINDOW_MS) return null
+  if (since === null || state.now - since >= (state.windowMs ?? ONBOARDING_WINDOW_MS)) return null
   const current = state.currentAddress?.toLowerCase() ?? null
   return [...wallets]
     .filter((wallet) => wallet.connectedAt >= since && wallet.address.toLowerCase() !== current)
     .sort((a, b) => b.connectedAt - a.connectedAt)[0] ?? null
+}
+
+/** True when this page load is the return leg of a Privy OAuth redirect. */
+export function isPrivyOAuthReturn(search: string): boolean {
+  const params = new URLSearchParams(search)
+  return params.has("privy_oauth_code") || params.has("privy_oauth_state")
+}
+
+/** The onboarding start saved before an OAuth redirect, if this load is its
+ * return and it is recent enough. Anything else (plain reloads included) never
+ * resumes onboarding, so a stale remembered wallet still can't be auto-adopted. */
+export function resumedOnboardingSince(stored: string | null, search: string, now: number): number | null {
+  if (!stored || !isPrivyOAuthReturn(search)) return null
+  const since = Number(stored)
+  if (!Number.isFinite(since) || since > now || now - since >= OAUTH_RETURN_WINDOW_MS) return null
+  return since
 }

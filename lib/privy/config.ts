@@ -2,6 +2,8 @@ import { base, baseSepolia } from "viem/chains"
 
 export const PRIVY_SESSION_KEY = "bt_privy_active_wallet"
 export const PRIVY_DISCONNECTED_KEY = "bt_privy_disconnected"
+/** When Connect/login was pressed; survives the Google/social OAuth redirect. */
+export const PRIVY_ONBOARDING_KEY = "bt_privy_onboarding"
 
 export const PRIVY_APPEARANCE = {
   theme: "#001F3F",
@@ -81,5 +83,21 @@ export function wasPrivyDisconnected(): boolean {
     return localStorage.getItem(PRIVY_DISCONNECTED_KEY) === "1"
   } catch {
     return false
+  }
+}
+
+export function markPrivyOnboarding(since: number | null): void {
+  try {
+    if (since === null) localStorage.removeItem(PRIVY_ONBOARDING_KEY)
+    else localStorage.setItem(PRIVY_ONBOARDING_KEY, String(since))
+  } catch {
+    // Storage blocked: in-page (popup / wallet) logins still adopt normally.
+  }
+}
+export function readPrivyOnboarding(): string | null {
+  try {
+    return localStorage.getItem(PRIVY_ONBOARDING_KEY)
+  } catch {
+    return null
   }
 }

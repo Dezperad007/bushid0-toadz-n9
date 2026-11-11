@@ -15,12 +15,12 @@ import { registerPrivyProvider } from "@/lib/privy/provider"
 import { clearLegacyWalletState, markUserDisconnected, writeActiveWallet } from "@/lib/wallet-providers"
 import {
   isEmbeddedWallet, markPrivyDisconnected, readActivePrivyWallet,
-  rememberActivePrivyWallet, wasPrivyDisconnected,
+  rememberActivePrivyWallet, wasPrivyDisconnected, markPrivyOnboarding, readPrivyOnboarding,
 } from "@/lib/privy/config"
 import {
   beginPrivyWalletTransition, createPrivyWalletSession, retryPrivyWalletSession,
 } from "@/lib/privy/session"
-import { chooseAdoptionTarget, choosePrivyWallet } from "@/lib/privy/selection"
+import { chooseAdoptionTarget, choosePrivyWallet, OAUTH_RETURN_WINDOW_MS, resumedOnboardingSince } from "@/lib/privy/selection"
 import { PrivyBridgeContext, type PrivyBridgeValue, type PrivyWalletView } from "@/lib/privy/react-context"
 
 function walletName(wallet: Pick<ConnectedWallet, "meta" | "walletClientType">): string {
@@ -34,7 +34,15 @@ export function PrivyBridge({ children }: { children: ReactNode }) {
   // Connect/Switch may adopt. Without this, a still-remembered injected wallet
   // was auto-selected the moment "Connect" was pressed after a disconnect.
   const [pendingAdopt, setPendingAdopt] = useState<string | null>(null)
-  const onboardingSinceRef = useRef<number | null>(null)
+  // Google/social login is a full-page redirect: the in-memory "Connect was
+  // pressed" marker is lost, so after a Disconnect the returning login was never
+  // adopted (the user landed back "not connected"). Resume it from storage, but
+  // only on the actual OAuth return load.
+  const [resumedSince] = useState(() => typeof window === "undefined"
+    ? null
+    : resumedOnboardingSince(readPrivyOnboarding(), window.location.search, Date.now()))
+  const onboardingSinceRef = useRef<number | null>(resumedSince)
+  const onboardingWindowRef = useRef<number | undefined>(resumedSince !== null ? OAUTH_RETURN_WINDOW_MS : undefined)
   const adopt = useCallback((address: unknown) => {
     if (typeof address === "string" && /^0x[0-9a-fA-F]{40}$/.test(address)) setPendingAdopt(address.toLowerCase())
   }, [])
@@ -178,10 +186,13 @@ export function PrivyBridge({ children }: { children: ReactNode }) {
       onboardingSince: onboardingSinceRef.current,
       currentAddress: selectedRef.current,
       now: Date.now(),
+      windowMs: onboardingWindowRef.current,
     })
     if (adoptTarget) {
       setPendingAdopt(null)
       onboardingSinceRef.current = null
+      onboardingWindowRef.current = undefined
+      markPrivyOnboarding(null)
       if (userDisconnected) {
         setUserDisconnected(false)
         markPrivyDisconnected(false)
@@ -244,6 +255,8 @@ export function PrivyBridge({ children }: { children: ReactNode }) {
     // remembered connector, can never silently reconnect the old wallet.
     setPendingAdopt(null)
     onboardingSinceRef.current = Date.now()
+    onboardingWindowRef.current = undefined
+    markPrivyOnboarding(onboardingSinceRef.current)
     clearLegacyWalletState()
     if (walletsOnly) connectWallet({ walletChainType: "ethereum-only" })
     else if (authenticated) linkWallet({ walletChainType: "ethereum-only" })
@@ -296,6 +309,8 @@ export function PrivyBridge({ children }: { children: ReactNode }) {
     clearLegacyWalletState()
     setPendingAdopt(null)
     onboardingSinceRef.current = null
+    onboardingWindowRef.current = undefined
+    markPrivyOnboarding(null)
     await clearWalletSession()
     try {
       // Forget every external connector (so the next Connect asks the
