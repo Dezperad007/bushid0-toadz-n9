@@ -42,6 +42,7 @@ export function PrivyBridge({ children }: { children: ReactNode }) {
     ? null
     : resumedOnboardingSince(readPrivyOnboarding(), window.location.search, Date.now()))
   const onboardingSinceRef = useRef<number | null>(resumedSince)
+  const connectedRef = useRef(false)
   const onboardingWindowRef = useRef<number | undefined>(resumedSince !== null ? OAUTH_RETURN_WINDOW_MS : undefined)
   const adopt = useCallback((address: unknown) => {
     if (typeof address === "string" && /^0x[0-9a-fA-F]{40}$/.test(address)) setPendingAdopt(address.toLowerCase())
@@ -248,7 +249,11 @@ export function PrivyBridge({ children }: { children: ReactNode }) {
     void enqueue(() => synchronize(selected, generation, sessionGeneration, !restoring))
   }
 
-  const chooseOnboard = useCallback((walletsOnly: boolean) => {
+  // "wallets": Connect another wallet (wallet list only, for a signed-in user).
+  // "login": the main Connect. Always offers wallets + email + Google unless a
+  //   wallet is already connected here (then it links another wallet).
+  // "fresh": Sign in with email or Google instead (switches account).
+  const chooseOnboard = useCallback(async (mode: "wallets" | "login" | "fresh") => {
     setError(null)
     // The disconnected flag is cleared only once a wallet is actually chosen
     // in the modal (see adoption above), so closing the modal, or a stale
@@ -258,10 +263,21 @@ export function PrivyBridge({ children }: { children: ReactNode }) {
     onboardingWindowRef.current = undefined
     markPrivyOnboarding(onboardingSinceRef.current)
     clearLegacyWalletState()
-    if (walletsOnly) connectWallet({ walletChainType: "ethereum-only" })
-    else if (authenticated) linkWallet({ walletChainType: "ethereum-only" })
-    else connectOrCreateWallet()
-  }, [authenticated, connectWallet, connectOrCreateWallet, linkWallet])
+    // Wallet-only list just for adding a wallet while one is connected here;
+    // with nothing connected, every entry point gets the full login.
+    if (mode === "wallets" && connectedRef.current) { connectWallet({ walletChainType: "ethereum-only" }); return }
+    if (mode !== "fresh" && authenticated && connectedRef.current) { linkWallet({ walletChainType: "ethereum-only" }); return }
+    // A Privy session that isn't connected here (e.g. a social login that
+    // never finished on our side) used to open linkWallet, which only lists
+    // wallets. End that half session so the full login (wallets + email +
+    // Google) always shows. This only signs out of Privy; no funds or keys move.
+    if (authenticated) {
+      try { await logout() } catch { /* already signed out */ }
+      onboardingSinceRef.current = Date.now()
+      markPrivyOnboarding(onboardingSinceRef.current)
+    }
+    connectOrCreateWallet()
+  }, [authenticated, connectWallet, connectOrCreateWallet, linkWallet, logout])
 
   const selectWallet = useCallback(async (address: string) => {
     const selected = wallets.find((wallet) => wallet.address.toLowerCase() === address.toLowerCase())
@@ -326,6 +342,7 @@ export function PrivyBridge({ children }: { children: ReactNode }) {
 
   const isConnected = !userDisconnected && !!activeWallet && !!establishedAddress
     && establishedAddress.toLowerCase() === activeWallet.address.toLowerCase()
+  connectedRef.current = isConnected
   const value: PrivyBridgeValue = {
     enabled: true,
     ready: ready && walletsReady,
@@ -339,8 +356,9 @@ export function PrivyBridge({ children }: { children: ReactNode }) {
     error: ready ? error : null,
     sessionError,
     sdkError: !!sdkInitError,
-    connect: () => chooseOnboard(true),
-    login: () => chooseOnboard(false),
+    connect: () => { void chooseOnboard("wallets") },
+    login: () => { void chooseOnboard("login") },
+    loginWithEmailOrSocial: () => { void chooseOnboard("fresh") },
     selectWallet,
     switchToBase,
     disconnect,

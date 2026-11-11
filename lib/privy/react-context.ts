@@ -24,6 +24,8 @@ export type PrivyBridgeValue = {
   sdkError: boolean
   connect: () => void
   login: () => void
+  /** Switch to an email/Google account: ends the current Privy session, then opens the full login. */
+  loginWithEmailOrSocial: () => void
   selectWallet: (address: string) => Promise<void>
   switchToBase: () => Promise<boolean>
   disconnect: () => Promise<void>
@@ -45,6 +47,7 @@ export const defaultPrivyBridge: PrivyBridgeValue = {
   sdkError: false,
   connect: () => {},
   login: () => {},
+  loginWithEmailOrSocial: () => {},
   selectWallet: async () => {},
   switchToBase: async () => false,
   disconnect: async () => {},

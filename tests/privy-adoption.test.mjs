@@ -84,3 +84,19 @@ test("bridge wiring: Connect saves the onboarding marker; the bridge resumes it 
   assert.match(adoption, /markPrivyOnboarding\(null\)/)
   assert.match(adoption, /markPrivyDisconnected\(false\)/)
 })
+
+test("wallet selector: with nothing connected every entry opens the full login (wallets + email + Google)", async () => {
+  const src = await readFile(new URL("../components/privy/privy-bridge.tsx", import.meta.url), "utf8")
+  const onboard = src.slice(src.indexOf("const chooseOnboard"), src.indexOf("const selectWallet"))
+  // Wallet-only modals (connectWallet / linkWallet) only while a wallet is connected here.
+  assert.match(onboard, /mode === "wallets" && connectedRef\.current\) \{ connectWallet/)
+  assert.match(onboard, /authenticated && connectedRef\.current\) \{ linkWallet/)
+  // A half-finished Privy session is ended so the full login shows, then the full login opens.
+  assert.match(onboard, /if \(authenticated\) \{\s*try \{ await logout\(\) \}/)
+  assert.match(onboard, /connectOrCreateWallet\(\)\s*\}, \[/)
+  assert.match(src, /connectedRef\.current = isConnected/)
+  assert.match(src, /loginWithEmailOrSocial: \(\) => \{ void chooseOnboard\("fresh"\) \}/)
+  const picker = await readFile(new URL("../components/privy/privy-wallet-picker.tsx", import.meta.url), "utf8")
+  assert.match(picker, /privy\.loginWithEmailOrSocial\(\)/)
+  assert.match(picker, /Use email or Google instead/)
+})

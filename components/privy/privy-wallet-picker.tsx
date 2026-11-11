@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { ExternalLink, LogOut, Plus, Wallet } from "lucide-react"
+import { ExternalLink, LogOut, Mail, Plus, Wallet } from "lucide-react"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { PRIVY_PICKER_EVENT } from "./privy-wallet-picker-store"
 import { useOptionalPrivyBridge } from "./use-privy-bridge"
@@ -120,6 +120,9 @@ export function PrivyWalletPicker() {
         )}
         <button type="button" onClick={connect} disabled={opening || pending !== null} className="flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-[#e0b23a] px-3 py-3 text-sm font-semibold text-[#001F3F] hover:bg-[#ffe9a8] disabled:opacity-60">
           <Plus className="size-4" aria-hidden /> Connect another wallet
+        </button>
+        <button type="button" onClick={() => { setOpen(false); privy.loginWithEmailOrSocial() }} disabled={opening || pending !== null} className="flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-[#e0b23a]/50 px-3 py-2 text-sm font-semibold text-[#ffe9a8] hover:bg-[#e0b23a]/10 disabled:opacity-60">
+          <Mail className="size-4" aria-hidden /> Use email or Google instead
         </button>
         {hasActive && (
           <button type="button" onClick={disconnect} disabled={pending !== null} className="flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-[#e0b23a]/30 px-3 py-2 text-sm text-[#c9d6ea] hover:bg-[#e0b23a]/10 hover:text-[#ffe9a8]">
