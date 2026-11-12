@@ -1,6 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server"
 import { ethers } from "ethers"
 import { MAX_WALLETS_PER_QUERY, fetchTobyworldNfts } from "@/lib/tobyworld-nfts"
+import { attachRarity } from "@/lib/nft-rarity"
 
 export const maxDuration = 60
 
@@ -23,7 +24,7 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const result = await fetchTobyworldNfts(addresses)
+    const result = await fetchTobyworldNfts(addresses, attachRarity)
     return NextResponse.json(result, {
       headers: { "Cache-Control": "private, max-age=60, stale-while-revalidate=120" },
     })

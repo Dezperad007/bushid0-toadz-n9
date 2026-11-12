@@ -9,6 +9,7 @@ import {
   ipfsToHttp,
   mapWithConcurrency,
   normalizeTraits,
+  type CollectionHoldings,
   type NftCollectionKey,
   type NftRarity,
   type NftTrait,
@@ -503,4 +504,34 @@ export async function runIndexBatch(
   }
 
   return (await getIndexRun(collection)) as IndexRun
+}
+
+/**
+ * Decorate ERC-721 holdings with rank/tier and per-trait frequencies from the
+ * Supabase rarity index. Skipped silently when the index hasn't been built yet.
+ */
+export async function attachRarity(grouped: CollectionHoldings[]) {
+  await Promise.all(
+    grouped
+      .filter((g) => g.collection.standard === "ERC-721" && g.items.length > 0)
+      .map(async (g) => {
+        try {
+          const enriched = await lookupRarity(
+            g.collection.key,
+            g.items.map((i) => i.tokenId),
+          )
+          for (const item of g.items) {
+            const hit = enriched.get(item.tokenId)
+            if (!hit) continue
+            item.rarity = hit.rarity
+            item.traits = item.traits.map((t) => {
+              const stat = hit.traitStats[t.traitType]?.[t.value]
+              return stat ? { ...t, count: stat.count, pct: stat.pct } : t
+            })
+          }
+        } catch (error) {
+          console.error(`[v0] rarity lookup failed for ${g.collection.key}:`, error)
+        }
+      }),
+  )
 }

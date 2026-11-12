@@ -747,7 +747,11 @@ export const MAX_WALLETS_PER_QUERY = MAX_SAVED_WALLETS + 2
  * wallet listed under `holders`; ERC-721 tokens can only live in one wallet.
  * Rarity is attached from the collection index when it has been built.
  */
-export async function fetchTobyworldNfts(owners: string | string[]): Promise<NftHoldingsResult> {
+export async function fetchTobyworldNfts(
+  owners: string | string[],
+  /** Optional server-side decorator (rarity index). Injected by callers so this module stays client-safe. */
+  enrich?: (grouped: CollectionHoldings[]) => Promise<void>,
+): Promise<NftHoldingsResult> {
   const addresses = [...new Set((Array.isArray(owners) ? owners : [owners]).map((a) => a.toLowerCase()))].slice(
     0,
     MAX_WALLETS_PER_QUERY,
@@ -797,7 +801,7 @@ export async function fetchTobyworldNfts(owners: string | string[]): Promise<Nft
     }
   })
 
-  await attachRarity(grouped)
+  if (enrich) await enrich(grouped)
 
   return {
     address: addresses[0],
@@ -811,35 +815,4 @@ export async function fetchTobyworldNfts(owners: string | string[]): Promise<Nft
     collections: grouped,
     fetchedAt: new Date().toISOString(),
   }
-}
-
-/**
- * Decorate ERC-721 holdings with rank/tier and per-trait frequencies from the
- * Supabase rarity index. Skipped silently when the index hasn't been built yet.
- */
-async function attachRarity(grouped: CollectionHoldings[]) {
-  const { lookupRarity } = await import("./nft-rarity")
-  await Promise.all(
-    grouped
-      .filter((g) => g.collection.standard === "ERC-721" && g.items.length > 0)
-      .map(async (g) => {
-        try {
-          const enriched = await lookupRarity(
-            g.collection.key,
-            g.items.map((i) => i.tokenId),
-          )
-          for (const item of g.items) {
-            const hit = enriched.get(item.tokenId)
-            if (!hit) continue
-            item.rarity = hit.rarity
-            item.traits = item.traits.map((t) => {
-              const stat = hit.traitStats[t.traitType]?.[t.value]
-              return stat ? { ...t, count: stat.count, pct: stat.pct } : t
-            })
-          }
-        } catch (error) {
-          console.error(`[v0] rarity lookup failed for ${g.collection.key}:`, error)
-        }
-      }),
-  )
 }
