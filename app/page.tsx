@@ -5,6 +5,7 @@ import { targetUsdForPoints } from "@/lib/claim-payout"
 import { useState, useEffect, useCallback, useRef } from "react"
 import { Button } from "@/components/ui/button"
 import { TobyWorldWordmark } from "@/components/tobyworld-wordmark"
+import { FanNote } from "@/components/fan-note"
 import { SafeAreaWrapper } from "@/components/safe-area-wrapper"
 import { MobileOptimizedWrapper } from "@/components/mobile-optimized-wrapper"
 import { useFarcasterSDK } from "@/hooks/use-farcaster-sdk"
@@ -612,16 +613,9 @@ export default function BushidoToadzHome() {
         setLastRefreshTime(new Date())
         setIsInitialLoad(false) // Mark initial load as complete
 
-        // Inline mobile check to avoid stale closure
-        const isMobileNow =
-          typeof window !== "undefined" &&
-          (/android|webos|iphone|ipad|ipod|blackberry|iemobile|opera mini/i.test(navigator.userAgent) ||
-            window.innerWidth <= 768)
-        const modeLabel = isMobileNow ? "Mobile" : "Desktop"
-
         // Don't wait for SDK in non-Farcaster environments
         if (!isFarcasterEnvironment && !isCoinbaseEnvironment) {
-          setStatus(`Ready to claim, toad! (${modeLabel} mode)`)
+          setStatus("Ready to claim, toad!")
           return
         }
 
@@ -633,13 +627,13 @@ export default function BushidoToadzHome() {
 
         if (sdkError) {
           console.warn("SDK Error:", sdkError)
-          setStatus("Ready to claim, toad! (Limited features)")
+          setStatus("Ready to claim, toad!")
           return
         }
 
         if (authError) {
           console.warn("Auth Error:", authError)
-          setStatus("Ready to claim, toad! (Authentication unavailable)")
+          setStatus("Ready to claim, toad!")
           return
         }
 
@@ -652,7 +646,7 @@ export default function BushidoToadzHome() {
             setTokenValue(pointsData.tokenValue)
           }
 
-          setStatus(`Connected as ${user.username || user.displayName || `FID ${user.fid}`} (${modeLabel})`)
+          setStatus(`Connected as ${user.username || user.displayName || `FID ${user.fid}`}`)
         } else if (isCoinbaseEnvironment || wallet.isConnected) {
           // For Coinbase/Base App users, try fetching points if wallet is already auto-connected
           const addr = wallet.address
@@ -663,12 +657,12 @@ export default function BushidoToadzHome() {
               setUserPoints(pointsData.points)
               setTokenValue(pointsData.tokenValue)
             }
-            setStatus(`Ready to claim, toad! (${modeLabel})`)
+            setStatus("Ready to claim, toad!")
           } else {
-            setStatus(`Ready to claim, toad! (${modeLabel} - Connect wallet to earn points)`)
+            setStatus("Ready to claim, toad! Connect a wallet to earn points.")
           }
         } else {
-          setStatus(`Ready to claim, toad! (${modeLabel})`)
+          setStatus("Ready to claim, toad!")
         }
       } catch (error) {
         console.error("Initial data loading error:", error)
@@ -2218,7 +2212,7 @@ ${shareUrl}`
   return (
     <MobileOptimizedWrapper>
       <SafeAreaWrapper>
-        <div className="agent-clearance min-h-screen relative flex justify-center items-center p-3 sm:p-5" suppressHydrationWarning>
+        <div role="main" className="agent-clearance min-h-screen relative flex justify-center items-center p-3 sm:p-5" suppressHydrationWarning>
           <div
             className="fixed inset-0 bg-cover bg-center bg-no-repeat"
             style={{ backgroundImage: "url('/images/bg-leaf.png')" }}
@@ -2252,7 +2246,7 @@ ${shareUrl}`
             onSwitch={() => setShowWalletPicker(true)}
             onDisconnect={handleDisconnectWallet}
           />
-          <div className="relative z-10 w-full max-w-md overflow-y-auto overflow-x-hidden px-1 text-center text-white max-h-[90vh] lg:max-w-6xl lg:px-4 lg:text-left">
+          <div className="relative z-10 w-full max-w-md overflow-x-hidden px-1 text-center text-white lg:max-h-[90vh] lg:overflow-y-auto lg:max-w-6xl lg:px-4 lg:text-left">
             {/* Three modules over the art: a market ticker across the top, then Your Will (left) and Pathways (right). Mobile stacks them. */}
             <div className="relative z-10 flex flex-col gap-4 lg:grid lg:grid-cols-2 lg:items-start lg:gap-6 lg:[grid-template-areas:'title_title'_'ticker_ticker'_'will_paths'_'status_status']">
 
@@ -2520,7 +2514,7 @@ ${shareUrl}`
                 
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2">
-                    <h3 className="text-base sm:text-lg font-serif tracking-wide truncate">
+                    <h2 className="text-base sm:text-lg font-serif tracking-wide truncate">
                       Welcome,{" "}
                       <span className="font-semibold">
                         {savedProfile?.displayName ||
@@ -2535,7 +2529,7 @@ ${shareUrl}`
                                 : "Toad")}
                       </span>
                       !
-                    </h3>
+                    </h2>
                     {/* Profile source badge */}
                     {savedProfile?.hasCustomProfile && (
                       <span className="text-[10px] px-1.5 py-0.5 bg-green-900/50 text-green-300 rounded-full flex-shrink-0">Custom</span>
@@ -2636,7 +2630,7 @@ ${shareUrl}`
                 <Button
                   onClick={() => handleReveal()}
                   disabled={isRefreshing}
-                  className="w-full metal-gold font-semibold transform hover:scale-[1.02] active:scale-95 disabled:transform-none py-2 sm:py-3 px-2 text-sm sm:text-base"
+                  className="w-full metal-gold font-semibold transform hover:scale-[1.02] active:scale-95 disabled:transform-none min-h-11 py-2 sm:py-3 px-2 text-sm sm:text-base"
                 >
                   <span className="truncate font-serif tracking-wide">
                     {isRefreshing
@@ -2655,7 +2649,7 @@ ${shareUrl}`
                 {(isFarcasterEnvironment || isCoinbaseEnvironment || wallet.isConnected) && (
                   <Button
                     onClick={handleShareApp}
-                    className="w-full metal-blue transform hover:scale-[1.02] active:scale-95 py-2 sm:py-3 px-2 text-sm sm:text-base"
+                    className="w-full metal-blue transform hover:scale-[1.02] active:scale-95 min-h-11 py-2 sm:py-3 px-2 text-sm sm:text-base"
                   >
                     <span className="truncate font-serif tracking-wide">Spread Toad Lore</span>
                   </Button>
@@ -2666,7 +2660,7 @@ ${shareUrl}`
                   <Button
                     onClick={handleClaimLoot}
                     disabled={isClaimingLoot}
-                    className="w-full metal-blue transform hover:scale-[1.02] active:scale-95 disabled:transform-none py-2 sm:py-3 px-2 text-sm sm:text-base"
+                    className="w-full metal-blue transform hover:scale-[1.02] active:scale-95 disabled:transform-none min-h-11 py-2 sm:py-3 px-2 text-sm sm:text-base"
                   >
                     <span className="truncate">
                       {isClaimingLoot
@@ -2679,7 +2673,7 @@ ${shareUrl}`
                 {canShowAddAppItem && (
                   <Button
                     onClick={() => void requestAddMiniApp({ notificationsOnly: hasAddedApp })}
-                    className="w-full metal-gold font-semibold transform hover:scale-[1.02] active:scale-95 py-2 sm:py-3 px-2 text-sm sm:text-base"
+                    className="w-full metal-gold font-semibold transform hover:scale-[1.02] active:scale-95 min-h-11 py-2 sm:py-3 px-2 text-sm sm:text-base"
                   >
                     <span className="truncate font-serif tracking-wide">
                       {hasAddedApp ? "Enable notifications" : "Add Bushido Toadz"}
@@ -2689,14 +2683,14 @@ ${shareUrl}`
 
                 <Button
                   onClick={() => navigateToPage("/game")}
-                  className="w-full metal-blue transform hover:scale-[1.02] active:scale-95 py-2 sm:py-3 px-2 text-sm sm:text-base"
+                  className="w-full metal-blue transform hover:scale-[1.02] active:scale-95 min-h-11 py-2 sm:py-3 px-2 text-sm sm:text-base"
                 >
                     <span className="truncate font-serif tracking-wide">SuperToby</span>
                 </Button>
 
                 <Button
                   onClick={() => navigateToPage("/leaderboard")}
-                  className="w-full metal-gold font-semibold transform hover:scale-[1.02] active:scale-95 py-2 sm:py-3 px-2 text-sm sm:text-base"
+                  className="w-full metal-gold font-semibold transform hover:scale-[1.02] active:scale-95 min-h-11 py-2 sm:py-3 px-2 text-sm sm:text-base"
                 >
                     <span className="truncate font-serif tracking-wide">Bushid0 Toadz</span>
                 </Button>
@@ -2720,6 +2714,7 @@ ${shareUrl}`
                     className="[text-shadow:0_1px_2px_rgba(0,0,0,0.85),0_0_14px_rgba(0,0,0,0.6)] drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]"
                   />
                 </Button>
+                <FanNote className="-mt-1 text-center" />
 
                 {/* Study This Dropdown */}
                 <div className="dropdown-container">
@@ -2731,7 +2726,7 @@ ${shareUrl}`
                       setShowCommunityDropdown(!showCommunityDropdown)
                       setShowMerchDropdown(false)
                     }}
-                    className="w-full metal-blue py-2 sm:py-3 px-4 rounded-md flex items-center justify-center gap-2 text-sm sm:text-base font-medium"
+                    className="w-full metal-blue min-h-11 py-2 sm:py-3 px-4 rounded-md flex items-center justify-center gap-2 text-sm sm:text-base font-medium"
                   >
                     <span className="font-serif tracking-wide">$tudy</span>
                     <svg
@@ -2850,7 +2845,7 @@ ${shareUrl}`
                       setShowMerchDropdown(!showMerchDropdown)
                       setShowCommunityDropdown(false)
                     }}
-                    className="w-full metal-blue py-2 sm:py-3 px-4 rounded-md flex items-center justify-center gap-2 text-sm sm:text-base font-medium"
+                    className="w-full metal-blue min-h-11 py-2 sm:py-3 px-4 rounded-md flex items-center justify-center gap-2 text-sm sm:text-base font-medium"
                   >
                     <span className="font-serif tracking-wide">Toad Merch</span>
                     <svg

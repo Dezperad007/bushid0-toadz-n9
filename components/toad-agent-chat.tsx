@@ -367,7 +367,7 @@ export function ToadAgentChat() {
                   onClick={clearChat}
                   aria-label="Clear the conversation"
                   title="New conversation"
-                  className="p-1 text-zinc-500 transition-colors hover:text-[#e0b23a]"
+                  className="-my-1.5 inline-flex h-11 w-11 items-center justify-center text-zinc-500 transition-colors hover:text-[#e0b23a]"
                 >
                   <RotateCcw className="h-4 w-4" />
                 </button>
@@ -376,14 +376,14 @@ export function ToadAgentChat() {
                 onClick={() => setIsExpanded((v) => !v)}
                 aria-label={isExpanded ? "Shrink the pond" : "Expand the pond"}
                 title={isExpanded ? "Shrink" : "Expand"}
-                className="hidden p-1 text-zinc-500 transition-colors hover:text-[#e0b23a] sm:block"
+                className="-my-1.5 hidden h-11 w-11 items-center justify-center text-zinc-500 transition-colors hover:text-[#e0b23a] sm:inline-flex"
               >
                 {isExpanded ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
               </button>
               <button
                 onClick={() => setIsOpen(false)}
                 aria-label="Close the toad agent"
-                className="p-1 text-zinc-500 transition-colors hover:text-white"
+                className="-my-1.5 inline-flex h-11 w-11 items-center justify-center text-zinc-500 transition-colors hover:text-white"
               >
                 <X className="h-5 w-5" />
               </button>

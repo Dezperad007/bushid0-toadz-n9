@@ -510,6 +510,10 @@ button[style*="position: absolute"][style*="bottom"] {
    bubble + its 112px orbit ring ≈ 100px. Applied to each page's own background
    container (not <body>) so the extra space keeps the page background instead of
    showing a dark strip. */
+/* The floating Toad Agent bubble sits bottom-left at every width: keep the last content clear of it. */
+.agent-clearance {
+  padding-bottom: calc(104px + env(safe-area-inset-bottom)) !important;
+}
 @media (max-width: 640px) {
   .agent-clearance {
     padding-bottom: calc(136px + env(safe-area-inset-bottom)) !important;

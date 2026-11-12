@@ -208,7 +208,7 @@ export function WalletManager({
       )}
 
       <form
-        className="mt-4 flex flex-col gap-2 sm:flex-row"
+        className="mt-4 flex flex-col gap-2 sm:flex-row lg:flex-col"
         onSubmit={(e) => {
           e.preventDefault()
           if (isValid && !atCap) save(trimmed)
@@ -225,13 +225,13 @@ export function WalletManager({
           spellCheck={false}
           autoComplete="off"
           aria-invalid={trimmed.length > 0 && !isValid}
-          className="min-w-0 flex-1 rounded border border-[#1652F0]/30 bg-[#000d1a] px-3 py-2 font-mono text-xs text-white placeholder:text-gray-600 focus:border-[#e0b23a] focus:outline-none"
+          className="min-h-11 min-w-0 flex-1 rounded border border-[#1652F0]/30 bg-[#000d1a] px-3 py-2 font-mono text-xs text-white placeholder:text-gray-600 focus:border-[#e0b23a] focus:outline-none"
         />
         <div className="flex gap-2">
           <button
             type="submit"
             disabled={!isValid || busy || atCap}
-            className="inline-flex flex-1 items-center justify-center gap-1.5 rounded bg-[#1652F0] px-4 py-2 text-sm text-white transition-colors hover:bg-[#2a66ff] disabled:cursor-not-allowed disabled:bg-gray-700 disabled:text-gray-400 sm:flex-none"
+            className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded bg-[#1652F0] px-4 py-2 text-sm text-white transition-colors hover:bg-[#2a66ff] disabled:cursor-not-allowed disabled:bg-gray-700 disabled:text-gray-400 sm:flex-none"
           >
             <Plus className="h-4 w-4" aria-hidden="true" />
             Add wallet
@@ -245,7 +245,7 @@ export function WalletManager({
               setInput("")
             }}
             title="Look without adding"
-            className="flex-1 rounded border border-[#e0b23a]/40 px-4 py-2 text-sm text-white transition-colors hover:bg-[#e0b23a]/15 disabled:cursor-not-allowed disabled:opacity-40 sm:flex-none"
+            className="min-h-11 flex-1 rounded border border-[#e0b23a]/40 px-4 py-2 text-sm text-white transition-colors hover:bg-[#e0b23a]/15 disabled:cursor-not-allowed disabled:opacity-40 sm:flex-none"
           >
             Peek
           </button>

@@ -54,7 +54,6 @@ export default function GamePage() {
   const [isPlaying, setIsPlaying] = useState(false)
   const [sessionStartTime, setSessionStartTime] = useState<number | null>(null)
   const [showGame, setShowGame] = useState(false)
-  const [isMuted, setIsMuted] = useState(false)
   const [sessionSaved, setSessionSaved] = useState(false)
   const [lastSaveTime, setLastSaveTime] = useState<number>(0)
   const [lastReceivedScore, setLastReceivedScore] = useState<number | null>(null)
@@ -268,18 +267,18 @@ export default function GamePage() {
   }, [isReady, fetchGameStats])
 
   return (
-    <div className="agent-clearance min-h-screen bg-gradient-to-br from-[#001126] via-[#06224a] to-[#000d1a] text-white p-4">
+    <main className="agent-clearance min-h-screen bg-gradient-to-br from-[#001126] via-[#06224a] to-[#000d1a] text-white p-4">
       <div className="max-w-4xl mx-auto space-y-6">
         {/* Construction Banner */}
         <div className="bg-[#e0b23a]/15 border border-[#e0b23a]/50 rounded-lg p-4 text-center">
           <p className="text-[#e0b23a] font-semibold text-sm md:text-base">
-            🔜 Under construction — game plays and activities.. stay bushidØ
+            Coming soon — more game plays and activities. Stay bushidØ
           </p>
         </div>
 
         {/* Header */}
         <div className="relative text-center space-y-2">
-          <Link href="/" className="absolute right-0 top-0 md:top-0">
+          <Link href="/" aria-label="Back to the main app" className="absolute right-0 top-0 md:top-0">
             <Button
               variant="outline"
               size="sm"
@@ -366,48 +365,39 @@ export default function GamePage() {
           <Card className="bg-slate-900/80 border-white/20 overflow-hidden">
           <CardContent className="p-0">
             {!showGame ? (
-              <div 
-                className="relative cursor-pointer group"
+              <button
+                type="button"
                 onClick={() => setShowGame(true)}
+                aria-label="Play SuperToby"
+                className="group relative block w-full cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#e0b23a]/60"
               >
-                <div style={{ position: "relative", paddingBottom: "177.78%", height: 0 }}>
-                  <video
-                    ref={(el) => {
-                      if (el) el.muted = isMuted
-                    }}
-                    autoPlay
-                    loop
-                    muted={isMuted}
-                    playsInline
-                    style={{
-                      position: "absolute",
-                      top: 0,
-                      left: 0,
-                      width: "100%",
-                      height: "100%",
-                      objectFit: "contain",
-                      backgroundColor: "#000",
-                    }}
-                    src="https://hebbkx1anhila5yf.public.blob.vercel-storage.com/20251004_161757_0002%20%281%29-tnxZOh0xIBKttpmhsWZzpH9Y0WBnaD.mp4"
+                <div
+                  className="relative flex flex-col items-center justify-center gap-6 bg-[radial-gradient(ellipse_at_50%_30%,#0a2a52_0%,#001F3F_55%,#000d1a_100%)] px-6"
+                  style={{ paddingBottom: "0", aspectRatio: "9 / 12" }}
+                >
+                  <div aria-hidden="true" className="absolute inset-3 rounded-lg border border-[#e0b23a]/40" />
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src="/icons/app-icon-round.jpg"
+                    alt=""
+                    width={144}
+                    height={144}
+                    className="h-28 w-28 rounded-full object-cover ring-2 ring-[#e0b23a]/70 shadow-[0_0_40px_rgba(224,178,58,0.35)] sm:h-36 sm:w-36"
                   />
-                  {/* Semi-transparent play text overlay */}
-                  <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                    <div className="text-white text-6xl md:text-8xl font-bold opacity-60 group-hover:opacity-80 transition-opacity drop-shadow-2xl">
-                      play▶️
-                    </div>
-                  </div>
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      setIsMuted(!isMuted)
-                    }}
-                    className="absolute top-4 right-4 bg-black/60 hover:bg-black/80 rounded-full p-3 transition-all z-10"
-                    aria-label={isMuted ? "Unmute" : "Mute"}
-                  >
-                    <span className="text-2xl">{isMuted ? "🔇" : "🔊"}</span>
-                  </button>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src="/images/bushido-toadz-wordmark.png"
+                    alt=""
+                    width={1100}
+                    height={249}
+                    className="h-10 w-auto max-w-[80%] opacity-90 sm:h-12"
+                  />
+                  <span className="flex h-16 w-16 items-center justify-center rounded-full bg-gradient-to-b from-[#f0c75a] via-[#e0b23a] to-[#b8891f] text-2xl text-[#001F3F] shadow-lg transition-transform group-hover:scale-110">
+                    ▶
+                  </span>
+                  <span className="text-xs uppercase tracking-[0.3em] text-[#e0b23a]/80">tap to play</span>
                 </div>
-              </div>
+              </button>
             ) : (
               <div style={{ position: "relative", paddingBottom: "177.78%", height: 0 }}>
                 <iframe
@@ -454,10 +444,10 @@ export default function GamePage() {
         {/* Game Tips */}
         <Card className="bg-white/10 backdrop-blur-lg border-white/20">
           <CardContent className="p-6">
-            <h3 className="text-xl font-bold mb-4 flex items-center gap-2">
+            <h2 className="text-xl font-bold mb-4 flex items-center gap-2">
               <Star className="w-6 h-6 text-[#e0b23a]" />
               Pro Tips
-            </h3>
+            </h2>
             <ul className="space-y-2 text-gray-300">
               <li>🎯 Higher scores earn more points on the main leaderboard</li>
               <li>💎 Collect treasures for bonus points</li>
@@ -468,6 +458,6 @@ export default function GamePage() {
           </CardContent>
         </Card>
       </div>
-    </div>
+    </main>
   )
 }

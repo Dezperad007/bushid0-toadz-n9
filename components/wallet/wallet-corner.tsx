@@ -53,7 +53,7 @@ export function WalletCorner({
   }
 
   const pillClass =
-    "inline-flex h-8 items-center gap-1.5 rounded-full border border-white/15 bg-[#001F3F]/70 px-3 text-xs text-white/80 backdrop-blur-md transition-colors hover:border-white/30 hover:text-white disabled:opacity-60"
+    "relative inline-flex h-8 items-center gap-1.5 rounded-full before:absolute before:inset-x-0 before:-inset-y-1.5 before:content-[''] rounded-full border border-white/15 bg-[#001F3F]/70 px-3 text-xs text-white/80 backdrop-blur-md transition-colors hover:border-white/30 hover:text-white disabled:opacity-60"
 
   if (!isConnected || !address) {
     return (
@@ -77,7 +77,7 @@ export function WalletCorner({
         <DropdownMenuTrigger asChild>
           <button type="button" disabled={isLoading} className={pillClass} aria-label="Wallet menu">
             <span
-              className={`size-1.5 rounded-full ${isOnBase ? "bg-green-400" : "bg-yellow-400"}`}
+              className={`size-1.5 rounded-full ${isOnBase ? "bg-[#3B82F6]" : "bg-yellow-400"}`}
               aria-hidden="true"
             />
             <span className="font-mono">{shortAddress(address)}</span>

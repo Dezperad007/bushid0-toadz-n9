@@ -333,7 +333,7 @@ function LeaderboardContent() {
             <div className="text-sm text-gray-400 mb-4">{error}</div>
             <Button
               onClick={() => fetchLeaderboard(currentPage, searchTerm)}
-              className="bg-[#1652F0] hover:bg-[#2a66ff]"
+              className="min-h-11 bg-[#1652F0] text-white hover:bg-[#2a66ff]"
             >
               Try Again
             </Button>
@@ -345,7 +345,7 @@ function LeaderboardContent() {
 
   return (
     <SafeAreaWrapper>
-      <div className="agent-clearance min-h-screen bg-[radial-gradient(ellipse_at_top,#0a2a52_0%,#001126_45%,#000d1a_100%)] text-white p-3 pb-24 sm:p-5">
+      <div role="main" className="agent-clearance min-h-screen bg-[radial-gradient(ellipse_at_top,#0a2a52_0%,#001126_45%,#000d1a_100%)] text-white p-3 pb-24 sm:p-5">
         <div className="max-w-4xl mx-auto">
 
           {/* Pulse animation for current user */}
@@ -370,12 +370,12 @@ function LeaderboardContent() {
                 {isLoggedIn && (
                   <Button
                     onClick={() => setShowEditProfile(true)}
-                    className="border border-[#e0b23a]/50 bg-transparent text-[#fff1b8] hover:bg-[#e0b23a]/10 text-sm"
+                    className="min-h-11 border border-[#e0b23a]/50 bg-transparent text-[#fff1b8] hover:bg-[#e0b23a]/10 text-sm"
                   >
                     Edit Profile
                   </Button>
                 )}
-                <Button onClick={() => window.history.back()} className="bg-[#1652F0] hover:bg-[#2a66ff] text-sm">
+                <Button onClick={() => window.history.back()} className="min-h-11 bg-[#1652F0] text-white hover:bg-[#2a66ff] text-sm">
                   Back
                 </Button>
               </div>
@@ -493,7 +493,7 @@ function LeaderboardContent() {
                   <Button
                     onClick={handleSaveProfile}
                     disabled={isSavingProfile || !editName.trim()}
-                    className="flex-1 bg-[#1652F0] hover:bg-[#2a66ff] disabled:opacity-50"
+                    className="text-white min-h-11 flex-1 bg-[#1652F0] hover:bg-[#2a66ff] disabled:opacity-50"
                   >
                     {isSavingProfile ? "Saving..." : "Save"}
                   </Button>
@@ -512,10 +512,10 @@ function LeaderboardContent() {
           {/* Your Position - Always visible if logged in and not in top 50 */}
           {currentUserPosition && isLoggedIn && (
             <div className="mb-6">
-              <h3 className="text-sm font-semibold text-gray-400 mb-2 flex items-center gap-2">
+              <h2 className="text-sm font-semibold text-gray-400 mb-2 flex items-center gap-2">
                 <span>Your Position</span>
                 
-              </h3>
+              </h2>
               <div className="glow-pulse bg-[#e0b23a]/10 border-2 border-[#e0b23a] rounded-xl p-3 sm:p-4">
                 <div className="flex items-center justify-between">
                   <div className="flex min-w-0 items-center gap-3 sm:gap-4">
@@ -554,6 +554,8 @@ function LeaderboardContent() {
                     key={user.fid || user.walletAddress}
                     aria-current={isSelf ? "true" : undefined}
                     className={`rounded-xl border bg-[#001F3F]/90 p-3 sm:p-4 transition-colors duration-200 hover:bg-[#0a2a52] ${
+                      user.rank > 8 ? "[contain-intrinsic-size:auto_260px] [content-visibility:auto]" : ""
+                    } ${
                       isSelf
                         ? "glow-pulse border-[#e0b23a] bg-[#e0b23a]/5"
                         : user.rank <= 3
@@ -676,7 +678,7 @@ function LeaderboardContent() {
               <Button
                 onClick={() => setCurrentPage(Math.max(1, currentPage - 1))}
                 disabled={currentPage === 1}
-                className="bg-[#1652F0] hover:bg-[#2a66ff] disabled:bg-[#001F3F] disabled:text-sky-100/40"
+                className="min-h-11 bg-[#1652F0] text-white hover:bg-[#2a66ff] disabled:bg-[#001F3F] disabled:text-sky-100/40"
               >
                 Previous
               </Button>
@@ -686,7 +688,7 @@ function LeaderboardContent() {
               <Button
                 onClick={() => setCurrentPage(currentPage + 1)}
                 disabled={currentPage >= Math.ceil(leaderboard.totalUsers / 50)}
-                className="bg-[#1652F0] hover:bg-[#2a66ff] disabled:bg-[#001F3F] disabled:text-sky-100/40"
+                className="min-h-11 bg-[#1652F0] text-white hover:bg-[#2a66ff] disabled:bg-[#001F3F] disabled:text-sky-100/40"
               >
                 Next
               </Button>

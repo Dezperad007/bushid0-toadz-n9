@@ -41,7 +41,7 @@ export function OpenInAppChip() {
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
         aria-controls="open-in-app-menu"
-        className="flex h-8 items-center gap-1 rounded-full border border-white/15 bg-black/50 px-2.5 text-[11px] font-medium text-blue-100 backdrop-blur-sm transition-colors hover:bg-black/70"
+        className="relative flex h-8 items-center gap-1 rounded-full before:absolute before:inset-x-0 before:-inset-y-1.5 before:content-[''] border border-white/15 bg-black/50 px-2.5 text-[11px] font-medium text-blue-100 backdrop-blur-sm transition-colors hover:bg-black/70"
       >
         <ExternalLink className="h-3 w-3" aria-hidden />
         Open in app
