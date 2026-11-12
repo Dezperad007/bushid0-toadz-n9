@@ -1,11 +1,11 @@
 {
   "name": "BushidØ Toadz",
   "short_name": "BushidØ Toadz",
-  "description": "Track TOBY, TABOSHI, PATIENCE, and BUSHID0TOADZ7 tokens with real-time market data",
+  "description": "Live TOBY, TABOSHI, PATIENCE and BUSHID0TOADZ7 market data, daily riddles, points and rewards on Base",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#001F3F",
-  "theme_color": "#7B61FF",
+  "theme_color": "#001F3F",
   "orientation": "portrait",
   "scope": "/",
   "lang": "en",

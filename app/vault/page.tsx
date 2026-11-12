@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation"
 import { ArrowLeft } from "lucide-react"
 import { SafeAreaWrapper } from "@/components/safe-area-wrapper"
 import { TobyWorldWordmark } from "@/components/tobyworld-wordmark"
+import { FanNote } from "@/components/fan-note"
 import { CornerOrnaments, VaultGallery, revealedCollections, useVaultHoldings, walletArtifactCounts } from "@/components/vault/vault-gallery"
 import {
   WalletManager,
@@ -131,6 +132,7 @@ function VaultContent() {
                 <p className="max-w-xl text-sm leading-relaxed text-gray-200 text-pretty [text-shadow:0_1px_6px_rgba(0,0,0,0.9)] sm:text-base">
                   Land Deeds, Taboshi and Seeds, gathered from every wallet. Kept with their traits and rank.
                 </p>
+                <FanNote />
               </div>
             </div>
           </header>

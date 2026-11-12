@@ -70,7 +70,7 @@ export const TOBYWORLD_NFT_COLLECTIONS: Record<NftCollectionKey, NftCollectionMe
     shortName: "Land Deeds",
     address: "0x0495601af6f86efb14c9d478ea46b2aa09cb164a",
     standard: "ERC-721",
-    tagline: "Deeds to canonical land in TobyWorld. Own a piece of the map.",
+    tagline: "Land deeds on the TobyWorld map, listed from your wallets.",
     fallbackImage: "/nft/taboshi-seed.png",
   },
 }
