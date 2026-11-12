@@ -1,4 +1,5 @@
 import { parseJsonBody, badJsonResponse } from "@/lib/json-body"
+import { isClientAwardableActivity } from "@/lib/points-activity-policy"
 import { type NextRequest, NextResponse } from "next/server"
 import { getVerifiedFid, getVerifiedIdentity } from "@/lib/verified-identity"
 import { walletToFid } from "@/lib/wallet-fid"
@@ -151,6 +152,10 @@ export async function POST(request: NextRequest) {
 
     if (!activityType) {
       return NextResponse.json({ error: "Activity type required", code: "MISSING_ACTIVITY_TYPE" }, { status: 400 })
+    }
+    // Clients may only request the repeatable, cooldown-guarded activities.
+    if (!isClientAwardableActivity(activityType)) {
+      return NextResponse.json({ error: "Unknown activity type", code: "INVALID_ACTIVITY_TYPE" }, { status: 400 })
     }
 
 

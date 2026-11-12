@@ -1,5 +1,6 @@
 import { type NextRequest, NextResponse } from "next/server"
 import { createClient } from "@supabase/supabase-js"
+import { isInternalRequest } from "@/lib/internal-auth"
 import { baseAppProfileService } from "@/lib/base-app-profile"
 
 // Force dynamic rendering for this route
@@ -608,6 +609,10 @@ async function computeLeaderboard(request: NextRequest): Promise<NextResponse<Le
 
 // Database stats endpoint
 export async function DELETE(request: NextRequest) {
+  // Whole-table stats scan with the service key: operators only.
+  if (!isInternalRequest(request)) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  }
   try {
 
     // Get comprehensive stats from Supabase

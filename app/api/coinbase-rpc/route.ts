@@ -1,5 +1,6 @@
 import { parseJsonBody, badJsonResponse } from "@/lib/json-body"
 import { type NextRequest, NextResponse } from "next/server"
+import { isAllowedRpcMethod, validateRpcRequest } from "@/lib/rpc-allowlist"
 
 // Coinbase Developer Platform configuration
 // CDP Node RPC embeds the client key in the URL; COINBASE_RPC_URL overrides it if set.
@@ -31,8 +32,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   try {
     const __jb28 = await parseJsonBody(request)
     if (!__jb28.ok) return badJsonResponse()
-    const body: CoinbaseRPCRequest = __jb28.data
-
+    const checked = validateRpcRequest(__jb28.data)
+    if (!checked.ok) return NextResponse.json({ error: checked.error }, { status: 400 })
+    const body = checked.request
 
     const response = await fetch(COINBASE_API_URL, {
       method: "POST",
@@ -76,6 +78,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   const method = searchParams.get("method") || "eth_blockNumber"
   const address = searchParams.get("address")
   const contractAddress = searchParams.get("contract")
+  if (!isAllowedRpcMethod(method)) return NextResponse.json({ error: "Method not allowed" }, { status: 400 })
 
   try {
     let params: any[] = []

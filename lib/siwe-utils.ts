@@ -32,6 +32,11 @@ export async function verifySIWESignature(
       return { valid: false, error: "SIWE domain mismatch" }
     }
 
+    // Chain binding: this app only ever issues Base (8453) sign-in messages.
+    if (message.chainId !== 8453) {
+      return { valid: false, error: "SIWE chain mismatch" }
+    }
+
     // Freshness: reject messages issued more than 10 minutes ago (or in the future).
     const issuedAt = new Date(message.issuedAt).getTime()
     if (!Number.isFinite(issuedAt) || Date.now() - issuedAt > 10 * 60 * 1000 || issuedAt - Date.now() > 60 * 1000) {

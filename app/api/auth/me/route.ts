@@ -21,10 +21,11 @@ async function resolveUser(fid: number) {
     let userProfile: any = {}
 
     try {
+      if (!process.env.NEYNAR_API_KEY) throw new Error("NEYNAR_API_KEY not configured")
       const neynarResponse = await fetch(`https://api.neynar.com/v2/farcaster/user/bulk?fids=${fid}`, {
         headers: {
           accept: "application/json",
-          api_key: process.env.NEYNAR_API_KEY || "NEYNAR_API_DOCS",
+          api_key: process.env.NEYNAR_API_KEY,
         },
       })
 

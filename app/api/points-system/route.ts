@@ -1,6 +1,6 @@
 import { parseJsonBody, badJsonResponse } from "@/lib/json-body"
 import { type NextRequest, NextResponse } from "next/server"
-import { db, TOKEN_CONVERSION, calculateTokenValue } from "../../../lib/database"
+import { db, COOLDOWN_COLUMNS, TOKEN_CONVERSION, calculateTokenValue } from "../../../lib/database"
 import { isInternalRequest } from "@/lib/internal-auth"
 
 // Activity point values
@@ -253,7 +253,47 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Invalid activity type" }, { status: 400 })
     }
 
-    const activityResult = await db.addActivity(fid, activityType, pointsToAward, metadata)
+    // One-time bonus: only if this account has never received it.
+    if (activityType === "first_time" && (await db.hasActivity(fid, "first_time"))) {
+      return NextResponse.json({
+        success: false,
+        pointsEarned: 0,
+        onCooldown: true,
+        message: "This one-time bonus was already claimed",
+        totalPoints: user.total_points,
+        availablePoints: user.available_points,
+      })
+    }
+
+    // Take the cooldown slot atomically BEFORE crediting, so two requests fired at
+    // once cannot both be paid (the status check above is only a fast path).
+    const cooldownColumn = COOLDOWN_COLUMNS[activityType]
+    const previousStamp = cooldownColumn ? ((user as unknown as Record<string, string | null | undefined>)[cooldownColumn] ?? null) : null
+    let slotStamp: string | null = null
+    if (cooldownColumn && activityType in COOLDOWN_HOURS) {
+      const slot = await db.claimCooldownSlot(fid, activityType, COOLDOWN_HOURS[activityType as keyof typeof COOLDOWN_HOURS])
+      if (slot === null) {
+        return NextResponse.json({
+          success: false,
+          pointsEarned: 0,
+          onCooldown: true,
+          hoursLeft: Math.max(hoursLeft, 1),
+          message: "You already claimed this reward. Try again later",
+          totalPoints: user.total_points,
+          availablePoints: user.available_points,
+        })
+      }
+      slotStamp = slot ?? null
+    }
+
+    let activityResult
+    try {
+      activityResult = await db.addActivity(fid, activityType, pointsToAward, metadata)
+    } catch (awardError) {
+      // The slot was taken but nothing was credited: give it back so they can retry.
+      if (slotStamp) await db.releaseCooldownSlot(fid, activityType, slotStamp, previousStamp).catch(() => {})
+      throw awardError
+    }
 
     if (!activityResult) {
       console.error("[v0] Failed to add activity")
@@ -283,7 +323,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       {
         error: "Failed to add activity",
-        details: errorMessage,
       },
       { status: 500 },
     )

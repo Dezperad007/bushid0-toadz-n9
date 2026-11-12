@@ -1,4 +1,5 @@
 import { type NextRequest, NextResponse } from 'next/server'
+import { MAX_SLIPPAGE_BPS } from '@/lib/swap-limits'
 import { buildSwapTxs, validateBalance, quoteSwap } from '@/lib/swap-service'
 import { resolveToken, isAddress, NATIVE_ETH, formatUnits } from '@/lib/base-tokens'
 import { getTokenByAddress } from '@/lib/base-tokens'
@@ -28,8 +29,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'A valid wallet address is required.' }, { status: 400 })
   }
   const slippage = Number(slippageBps)
-  if (!Number.isFinite(slippage) || slippage <= 0 || slippage > 5000) {
-    return NextResponse.json({ error: 'slippageBps must be between 1 and 5000.' }, { status: 400 })
+  if (!Number.isFinite(slippage) || slippage <= 0 || slippage > MAX_SLIPPAGE_BPS) {
+    return NextResponse.json({ error: `slippageBps must be between 1 and ${MAX_SLIPPAGE_BPS} (${MAX_SLIPPAGE_BPS / 100}%).` }, { status: 400 })
   }
 
   // Always re-quote when given a pair so the route can't be stale.

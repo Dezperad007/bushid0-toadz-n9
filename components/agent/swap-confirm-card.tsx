@@ -4,6 +4,7 @@ import { useState } from "react"
 import { ArrowDown, Loader2, ShieldAlert, TriangleAlert, ExternalLink, Check, Route } from "lucide-react"
 import { TokenTrustBadge, TrustAcknowledge } from "@/components/token-trust-badge"
 import { needsAcknowledge, type TokenTrust } from "@/lib/token-trust"
+import { WARN_SLIPPAGE_BPS } from "@/lib/swap-limits"
 import { useFarcasterSDK } from "@/hooks/use-farcaster-sdk"
 import { isUserRejection, prepareSigner, sendSequential, waitForSwap, type UnsignedTx } from "@/lib/wallet-tx"
 
@@ -156,7 +157,11 @@ export function SwapConfirmCard({ data }: { data: SwapConfirmData }) {
           tone={impactSevere ? "bad" : impactWarn ? "warn" : "ok"}
         />
         <Row label="Network fee" value={`~$${data.gasUsd.toFixed(4)}`} />
-        <Row label="Max slippage" value={`${(data.slippageBps / 100).toFixed(2)}%`} />
+        <Row
+          label="Max slippage"
+          value={`${(data.slippageBps / 100).toFixed(2)}%${data.slippageBps > WARN_SLIPPAGE_BPS ? " (high)" : ""}`}
+          tone={data.slippageBps > WARN_SLIPPAGE_BPS ? "warn" : "ok"}
+        />
         {data.feeBps > 0 && (
           <Row
             label={`Platform fee (${data.feeBps / 100}%)`}

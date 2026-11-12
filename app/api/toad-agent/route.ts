@@ -21,10 +21,12 @@ import { getTokenInfo, searchTokens, getTrendingTokens as fetchTrending } from '
 import { parseUnits } from '@/lib/base-tokens'
 import { pickDailyMessage, pickDailyRiddle } from '@/lib/toby-lore'
 import { rateLimit, sharedRateLimit, clientIp, type RateLimitResult } from '@/lib/rate-limit'
+import { agentSlippageBps } from '@/lib/swap-limits'
 import { getVerifiedIdentity } from '@/lib/verified-identity'
 import { searchLorePosts } from '@/lib/lore-x'
 import { getVaultOwnerKey } from '@/lib/vault-identity'
 import { isSealedNft, fetchTobyworldNfts } from '@/lib/tobyworld-nfts'
+import { attachRarity } from "@/lib/nft-rarity"
 import { listVaultWalletsUnion } from '@/lib/vault-wallets'
 
 /** Connected wallet + the visitor's saved vault wallets (same list the vault page uses), deduped. */
@@ -42,7 +44,7 @@ async function resolveUserWallets(req: Request, connected: string): Promise<{ ad
   return out
 }
 
-export const maxDuration = 30
+export const maxDuration = 60
 
 /**
  * Unified token registry for the agent.
@@ -1087,7 +1089,7 @@ CONVERSATION TURN: ${isFirstTurn ? 'FIRST reply. You may open with ONE short mys
             slippagePercent: z
               .number()
               .nullable()
-              .describe('Slippage tolerance in percent. Null = 1%. Use 0.5 for stables, 2-3 for thin memecoins.'),
+              .describe('Slippage tolerance in percent. Null = 1%. Use 0.5 for stables, 2-3 for thin memecoins. Capped at 5%.'),
           }),
           execute: async ({ fromToken, toToken, amount, slippagePercent }) => {
 
@@ -1119,9 +1121,7 @@ CONVERSATION TURN: ${isFirstTurn ? 'FIRST reply. You may open with ONE short mys
             if (!result.ok) return { error: result.error }
 
             const q = result.quote
-            const slippageBps = Math.round(
-              Math.min(Math.max(slippagePercent ?? 1, 0.05), 50) * 100,
-            )
+            const slippageBps = agentSlippageBps(slippagePercent)
 
             return {
               // The client watches for this marker to render the confirm card.
@@ -1263,7 +1263,7 @@ CONVERSATION TURN: ${isFirstTurn ? 'FIRST reply. You may open with ONE short mys
           execute: async ({ includeSealed }) => {
             try {
               const wallets = userWallets
-              const data: any = await fetchTobyworldNfts(wallets.map((w) => w.address))
+              const data: any = await fetchTobyworldNfts(wallets.map((w) => w.address), attachRarity)
               const labelOf = (addr: string) => {
                 const w = wallets.find((x) => x.address === String(addr).toLowerCase())
                 return w ? `${w.label} (${w.address.slice(0, 6)}…${w.address.slice(-4)})` : addr
