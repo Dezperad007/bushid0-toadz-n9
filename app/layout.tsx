@@ -1,5 +1,5 @@
 import type React from "react"
-import type { Metadata } from "next"
+import type { Metadata, Viewport } from "next"
 import { Raleway, Cinzel } from 'next/font/google'
 import "./globals.css"
 import { ThemeProvider } from "@/components/theme-provider"
@@ -17,8 +17,8 @@ const logoUrl = `${baseUrl}/bushido-toadz-logo.png`
 export const metadata: Metadata = {
   title: "BushidØ Toadz - be bushido • study toad lore",
   description:
-    "be bushido • study toad lore - Track TOBY, TABOSHI, and PATIENCE token holders with real-time market data. Earn points, claim rewards, and discover ancient toad lore!",
-  keywords: ["TOBY", "TABOSHI", "PATIENCE", "Base", "Farcaster", "Coinbase", "DeFi", "Toad", "Bushido Toadz", "Bushido"],
+    "be bushido • study toad lore - live TOBY, TABOSHI and PATIENCE market data, daily riddles, points and rewards. Discover ancient toad lore!",
+  keywords: ["TOBY", "TABOSHI", "PATIENCE", "Base", "Farcaster", "Toad", "Bushido Toadz", "Bushido"],
   authors: [{ name: "Toad Gang" }],
   creator: "Toad Gang",
   publisher: "Toad Gang",
@@ -91,9 +91,6 @@ export const metadata: Metadata = {
       "max-snippet": -1,
     },
   },
-  verification: {
-    google: "your-google-verification-code",
-  },
   other: {
     // Farcaster Mini App embed (JSON format per latest spec)
     "fc:miniapp": JSON.stringify({
@@ -136,12 +133,14 @@ export const metadata: Metadata = {
       splashImageUrl: `${baseUrl}/api/app-icon?v=3`,
       splashBackgroundColor: "#001F3F",
     }),
-
-    "og:title": "BushidØ Toadz - be bushido • study toad lore",
-    "og:description": "🐸 be bushido. study the lore. 🟦 toby · 🍃 taboshi · 🔺 patience — live markets, daily riddles and elemental rewards. ⛩️",
-    "og:image": `${baseUrl}/bushido-toadz-og.jpg`,
   },
-    generator: 'v0.app'
+}
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: "#001F3F",
 }
 
 export default function RootLayout({
@@ -152,19 +151,6 @@ export default function RootLayout({
   return (
     <html lang="en" className={`${raleway.variable} ${cinzel.variable} antialiased`} suppressHydrationWarning>
       <head>
-        <link rel="icon" href="/favicon.ico" type="image/x-icon" sizes="48x48" />
-        <link rel="icon" href="/icon-48.png" type="image/png" sizes="48x48" />
-        <link rel="icon" href="/icon-72.png" type="image/png" sizes="72x72" />
-        <link rel="icon" href="/icon-96.png" type="image/png" sizes="96x96" />
-        <link rel="icon" href="/icon-144.png" type="image/png" sizes="144x144" />
-        <link rel="icon" href="/icon-192.png" type="image/png" sizes="192x192" />
-        <link rel="icon" href="/icon-512.png" type="image/png" sizes="512x512" />
-        <link rel="icon" href="/bushido-toadz-logo.png" type="image/png" sizes="1024x1024" />
-        <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180" />
-        <link rel="apple-touch-icon" href="/bushido-toadz-logo.png" sizes="1024x1024" />
-        <link rel="apple-touch-startup-image" href="/splash-icon.png" />
-
-        <link rel="shortcut icon" href="/favicon.ico" />
 
         <link rel="manifest" href="/manifest.json" />
 
@@ -175,14 +161,9 @@ export default function RootLayout({
         />
         <meta name="application-name" content="Bushido Toadz" />
         <meta name="apple-mobile-web-app-title" content="Bushido Toadz" />
-        <meta name="theme-color" content="#001F3F" />
         <meta name="mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-        <meta
-          name="viewport"
-          content="width=device-width, initial-scale=1, viewport-fit=cover"
-        />
 
         <link rel="dns-prefetch" href="//farcaster.xyz" />
         <link rel="dns-prefetch" href="//coinbase.com" />

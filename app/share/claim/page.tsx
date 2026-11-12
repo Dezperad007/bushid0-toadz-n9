@@ -20,9 +20,17 @@ function parse(params: { symbol?: string; amount?: string; usd?: string }) {
 export async function generateMetadata({ searchParams }: { searchParams: SearchParams }): Promise<Metadata> {
   const sp = await searchParams
   const { visual, amount, usd } = parse(sp)
-  const imageUrl = `${BASE_URL}/api/claim-image?symbol=${encodeURIComponent(visual.symbol)}&amount=${amount}&usd=${usd}`
-  const title = `${formatTokenAmount(amount)} ${visual.displayName} claimed (${formatUsd(usd)})`
-  const description = `${visual.tagline}. Claim your own elemental tokens on BushidØ Toadz.`
+  // No claim details (bare /share/claim link): use a neutral card instead of "0.000 TOBY claimed".
+  const hasClaim = amount > 0
+  const imageUrl = hasClaim
+    ? `${BASE_URL}/api/claim-image?symbol=${encodeURIComponent(visual.symbol)}&amount=${amount}&usd=${usd}`
+    : `${BASE_URL}/bushido-toadz-og.jpg`
+  const title = hasClaim
+    ? `${formatTokenAmount(amount)} ${visual.displayName} claimed (${formatUsd(usd)})`
+    : "Elemental claim · BushidØ Toadz"
+  const description = hasClaim
+    ? `${visual.tagline}. Claim your own elemental tokens on BushidØ Toadz.`
+    : "Earn points with your toads, then cast the elemental runes to claim TOBY, TABOSHI or PATIENCE on BushidØ Toadz."
 
   return {
     title,
