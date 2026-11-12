@@ -62,7 +62,7 @@ async function makeRPCCall(method: string, params: any[] = []): Promise<any> {
 
       const headers: Record<string, string> = {
         "Content-Type": "application/json",
-        "User-Agent": "ToadTracker/1.0",
+        "User-Agent": "BushidoToadz/1.0",
       }
 
       // Add authorization for Coinbase API

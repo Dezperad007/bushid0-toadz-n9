@@ -149,7 +149,7 @@ async function getPrice(symbolRaw: string, internalBaseUrl: string): Promise<Pri
     try {
       const r = await fetch(
         `https://api.coingecko.com/api/v3/simple/price?ids=${token.coingeckoId}&vs_currencies=usd&include_24hr_change=true&include_market_cap=true`,
-        { headers: { 'User-Agent': 'ToadTracker/1.0' } },
+        { headers: { 'User-Agent': 'BushidoToadz/1.0' } },
       )
       if (r.ok) {
         const data = await r.json()
@@ -173,7 +173,7 @@ async function getPrice(symbolRaw: string, internalBaseUrl: string): Promise<Pri
   if (token.address) {
     try {
       const r = await fetch(`https://api.dexscreener.com/latest/dex/tokens/${token.address}`, {
-        headers: { 'User-Agent': 'ToadTracker/1.0' },
+        headers: { 'User-Agent': 'BushidoToadz/1.0' },
       })
       if (r.ok) {
         const j = await r.json()
@@ -316,7 +316,7 @@ async function searchTokenOnBase(query: string): Promise<any> {
   const known = TOKENS[q.toUpperCase()]
   try {
     const r = await fetch(`https://api.dexscreener.com/latest/dex/search?q=${encodeURIComponent(q)}`, {
-      headers: { 'User-Agent': 'ToadTracker/1.0' },
+      headers: { 'User-Agent': 'BushidoToadz/1.0' },
     })
     if (!r.ok) return known ? { results: [knownToResult(q.toUpperCase(), known)] } : { results: [] }
     const j = await r.json()
