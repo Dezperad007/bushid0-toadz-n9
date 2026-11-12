@@ -4,7 +4,7 @@ import { createClient } from "@supabase/supabase-js"
 import { sendBaseAppNotifications, sendBaseDashboardNotifications } from "@/lib/base-app-notifications"
 import { authorizeNotificationSender, isVercelCronRequest } from "@/lib/notification-auth"
 import { pickDailyMessage, pickDailyRiddle, utcDayNumber, DAILY_MESSAGES } from "@/lib/toby-lore"
-import { appendRun, hasRunToday, utcDayKey, type NotificationRun } from "@/lib/notification-run-log"
+import { appendRun, getRecentRuns, hasRunToday, utcDayKey, type NotificationRun } from "@/lib/notification-run-log"
 import { easternHour, isEasternSendHour, SEND_HOUR_ET } from "@/lib/notification-schedule"
 
 export const dynamic = "force-dynamic"
@@ -94,6 +94,12 @@ export async function GET(request: NextRequest) {
   if (denied) return denied
 
   const url = new URL(request.url)
+
+  // Read-only: recent run summaries (same CRON_SECRET gate as sending). Never sends anything.
+  if (url.searchParams.get("runs") === "1") {
+    return NextResponse.json({ runs: await getRecentRuns(14) })
+  }
+
   const isCron = isVercelCronRequest(request)
   const force = url.searchParams.get("force") === "1"
   const previewOnly = url.searchParams.get("preview") === "1"
@@ -186,6 +192,17 @@ export async function GET(request: NextRequest) {
   }
 
   await appendRun(run)
+
+  // One summary line per channel so "did the 9 AM run work?" is answerable from runtime logs.
+  console.log(
+    `[notifications] ${dayKey} ${run.trigger} farcaster(neynar) ok=${run.neynar.ok} delivered=${run.neynar.delivered ?? 0} failed=${run.neynar.failed ?? 0}${run.neynar.error ? ` error=${run.neynar.error}` : ""}`,
+  )
+  console.log(
+    `[notifications] ${dayKey} ${run.trigger} baseAppTokens attempted=${run.baseTokens.attempted} successful=${run.baseTokens.successful}${run.baseTokens.error ? ` error=${run.baseTokens.error}` : ""}`,
+  )
+  console.log(
+    `[notifications] ${dayKey} ${run.trigger} baseDashboard audience=${run.baseDashboard.audience} sent=${run.baseDashboard.sent} failed=${run.baseDashboard.failed}${run.baseDashboard.error ? ` error=${run.baseDashboard.error}` : ""}`,
+  )
 
   const success = neynar.ok || baseTokens.successful > 0 || baseDashboard.sent > 0
 
