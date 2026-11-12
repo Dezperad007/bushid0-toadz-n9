@@ -209,7 +209,7 @@ function handleExternalLink(url: string) {
   }
 }
 
-export default function ToadTracker() {
+export default function BushidoToadzHome() {
   const [holderCounts, setHolderCounts] = useState<HolderCounts>({
     tobyHolders: "[Loading...]",
     taboshiHolders: "[Loading...]",
@@ -2256,7 +2256,7 @@ ${shareUrl}`
             {/* Three modules over the art: a market ticker across the top, then Your Will (left) and Pathways (right). Mobile stacks them. */}
             <div className="relative z-10 flex flex-col gap-4 lg:grid lg:grid-cols-2 lg:items-start lg:gap-6 lg:[grid-template-areas:'title_title'_'ticker_ticker'_'will_paths'_'status_status']">
 
-            <h1 className="flex justify-center lg:justify-start lg:[grid-area:title]">
+            <h1 className="flex justify-center pt-10 sm:pt-0 lg:justify-start lg:[grid-area:title]">
                 <span className="sr-only">Bushid∅ Toadz</span>
                 <img
                   src="/images/bushido-toadz-wordmark.png"
@@ -2560,7 +2560,7 @@ ${shareUrl}`
 
               {/* Enhanced User Stats with Claims History */}
               <div className="grid grid-cols-2 gap-2 text-xs sm:text-sm lg:text-base">
-                <div className="font-semibold text-green-400">
+                <div className={`font-semibold ${wallet.isConnected || isAuthenticated ? "text-green-400" : "text-[#e0b23a]"}`}>
                   Available Points: {!pointsRevealed && (wallet.isConnected || isAuthenticated)
                     ? "?"
                     : userPoints?.availablePoints?.toLocaleString() || (wallet.isConnected || isAuthenticated ? "0" : "Connect to see")}

@@ -2,7 +2,7 @@
  * Builder Code for Toad Agent on Base.dev
  * 
  * This code is used for ERC-8021 attribution to track all onchain
- * transactions made by the Toad Tracker distribution system.
+ * transactions made by the Bushido Toadz distribution system.
  * 
  * Register your agent at: https://api.base.dev/v1/agents/builder-codes
  * Docs: https://docs.base.org/ai-agents/setup/agent-builder-codes

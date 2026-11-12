@@ -342,7 +342,7 @@ export function ToadAgentChat() {
             <div className="flex items-center gap-3">
               <div className="relative h-10 w-10 shrink-0">
                 <div className="relative h-10 w-10 overflow-hidden rounded-full ring-1 ring-[#e0b23a]/50">
-                  <Image src={AVATAR_SRC} alt="" fill sizes="40px" className="object-cover" />
+                  <Image src={AVATAR_SRC} alt="Toad Agent" fill sizes="40px" className="object-cover" />
                 </div>
                 <span
                   className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-[#000d1a] ${
@@ -422,7 +422,7 @@ export function ToadAgentChat() {
               <Backdrop />
               <div className="relative flex flex-col items-center gap-3 py-8 text-center">
                 <div className="relative h-20 w-20 overflow-hidden rounded-full ring-2 ring-[#e0b23a]/50 shadow-[0_0_30px_rgba(224,178,58,0.35)]">
-                  <Image src={AVATAR_SRC} alt="" fill sizes="80px" className="object-cover" />
+                  <Image src={AVATAR_SRC} alt="Toad Agent" fill sizes="80px" className="object-cover" />
                 </div>
                 <p className="text-sm text-zinc-200">*ribbit* Enter the swamp to begin</p>
                 <p className="text-xs text-zinc-400">Tap Reveal on the home page and this toad will find your pond.</p>
@@ -495,7 +495,7 @@ export function ToadAgentChat() {
                     return (
                       <div key={message.id} className={`flex gap-2 ${isExpanded ? "max-w-[85%]" : "w-full"}`}>
                         <div className="relative mt-1 h-6 w-6 shrink-0 overflow-hidden rounded-full ring-1 ring-[#e0b23a]/40">
-                          <Image src={AVATAR_SRC} alt="" fill sizes="24px" className="object-cover" />
+                          <Image src={AVATAR_SRC} alt="Toad Agent" fill sizes="24px" className="object-cover" />
                         </div>
                         <div className="min-w-0 flex-1">
                           {text && (
@@ -514,7 +514,7 @@ export function ToadAgentChat() {
                   {isLoading && messages.length > 0 && messages[messages.length - 1].role === "user" && (
                     <div className="flex gap-2">
                       <div className="relative mt-1 h-6 w-6 shrink-0 overflow-hidden rounded-full ring-1 ring-[#e0b23a]/40">
-                        <Image src={AVATAR_SRC} alt="" fill sizes="24px" className="object-cover" />
+                        <Image src={AVATAR_SRC} alt="Toad Agent" fill sizes="24px" className="object-cover" />
                       </div>
                       <div className="rounded-2xl rounded-tl-md border border-[#e0b23a]/15 bg-[#001126]/90 px-4 py-3 backdrop-blur-sm">
                         <div className="flex gap-1.5">
