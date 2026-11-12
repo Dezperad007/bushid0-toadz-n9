@@ -7,6 +7,14 @@ if (!supabaseUrl || !supabaseKey) {
   throw new Error("Missing Supabase environment variables")
 }
 
+
+/** user_profiles columns that hold each activity's last claim time (also the atomic cooldown slot). */
+export const COOLDOWN_COLUMNS: Record<string, string> = {
+  daily_login: "last_login_claim",
+  market_refresh: "last_reveal_claim",
+  app_share: "last_share_claim",
+}
+
 export const supabase = createClient(supabaseUrl, supabaseKey, {
   auth: {
     persistSession: false,
@@ -277,12 +285,7 @@ export class PointsDatabase {
       await this.addPoints(fid, pointsEarned)
 
       // Update the cooldown timestamp for this activity type
-      const cooldownColumn: Record<string, string> = {
-        daily_login: "last_login_claim",
-        market_refresh: "last_reveal_claim",
-        app_share: "last_share_claim",
-      }
-      const column = cooldownColumn[activityType]
+      const column = COOLDOWN_COLUMNS[activityType]
       if (column) {
         const { error: cooldownError } = await supabase
           .from("user_profiles")
@@ -314,6 +317,44 @@ export class PointsDatabase {
       console.error("Error in addActivity:", error)
       throw error
     }
+  }
+
+  /**
+   * Atomically take this activity's cooldown slot: one conditional UPDATE that
+   * only succeeds when the last claim is older than the cooldown. Two requests
+   * fired at once can no longer both be credited (the check-then-add race).
+   * Returns the stamp written, or null when the slot is taken (on cooldown).
+   */
+  async claimCooldownSlot(fid: number, activityType: string, cooldownHours: number): Promise<string | null | undefined> {
+    const column = COOLDOWN_COLUMNS[activityType]
+    if (!column) return undefined // no slot column for this type
+    const stamp = new Date().toISOString()
+    const cutoff = new Date(Date.now() - cooldownHours * 3_600_000).toISOString()
+    const { data, error } = await supabase
+      .from("user_profiles")
+      .update({ [column]: stamp })
+      .eq("fid", fid)
+      .or(`${column}.is.null,${column}.lt.${cutoff}`)
+      .select("fid")
+    if (error) throw error
+    return data && data.length > 0 ? stamp : null
+  }
+
+  /** Give the slot back if awarding failed after it was taken. */
+  async releaseCooldownSlot(fid: number, activityType: string, stamp: string, previous: string | null): Promise<void> {
+    const column = COOLDOWN_COLUMNS[activityType]
+    if (!column) return
+    await supabase.from("user_profiles").update({ [column]: previous }).eq("fid", fid).eq(column, stamp)
+  }
+
+  async hasActivity(fid: number, activityType: string): Promise<boolean> {
+    const { count, error } = await supabase
+      .from("user_activities")
+      .select("id", { count: "exact", head: true })
+      .eq("fid", fid)
+      .eq("activity_type", activityType)
+    if (error) throw error
+    return (count ?? 0) > 0
   }
 
   // Get user activities

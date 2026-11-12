@@ -1,6 +1,7 @@
 import { parseJsonBody, badJsonResponse } from "@/lib/json-body"
 import { type NextRequest, NextResponse } from "next/server"
 import { getVerifiedIdentity } from "@/lib/verified-identity"
+import { checkClaimCaps, claimPriceConfig } from "@/lib/claim-price-safety"
 import type { SIWEMessage } from "@/lib/siwe-utils"
 import { createClient } from "@supabase/supabase-js"
 import { pointsDatabase } from "@/lib/database"
@@ -837,14 +838,30 @@ async function handleClaim(request: NextRequest) {
       )
     }
 
-    const currentTokenPrice = stock.find((s) => s.symbol === selectedToken.symbol)?.priceUsd ?? (await getCurrentTokenPrice(selectedToken.symbol))
+    // Only the SAFE price checked by getDistributionStock (liquidity, deviation,
+    // caps). No stale fallback: without one the claim pauses with points kept.
+    const currentTokenPrice = stock.find((s) => s.symbol === selectedToken.symbol && s.inStock)?.priceUsd ?? 0
 
     const targetDollarValue = targetUsdForPoints(selectedToken.symbol, pointsToUse)
 
-    const tokensToDistributeRaw = targetDollarValue / currentTokenPrice
+    const tokensToDistributeRaw = currentTokenPrice > 0 ? targetDollarValue / currentTokenPrice : NaN
     // CRITICAL: Truncate to 8 decimal places to prevent NUMERIC_FAULT errors in ethers.js
     // This ensures the amount can be safely converted to wei without overflow/underflow
     const tokensToDistribute = Math.floor(tokensToDistributeRaw * 100000000) / 100000000
+
+    // Hard per-claim caps (USD and tokens), re-checked on the exact payout amount.
+    const capCheck = checkClaimCaps(selectedToken.symbol, targetDollarValue, tokensToDistribute, claimPriceConfig())
+    if (!(currentTokenPrice > 0) || !capCheck.ok) {
+      console.error(`[claim-price] Refusing payout for FID ${userFid} (${selectedToken.symbol}): ${capCheck.ok ? "no safe price" : capCheck.reason}`)
+      return NextResponse.json(
+        {
+          success: false,
+          pointsPreserved: true,
+          error: "Rewards are paused for a moment while prices settle. Your points are safe -- please try again later.",
+        },
+        { status: 503 },
+      )
+    }
 
 
     // SERVER-SIDE DISTRIBUTION: Send tokens directly from the distribution wallet

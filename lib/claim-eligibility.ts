@@ -57,7 +57,31 @@ const FALLBACK_PRICES: Record<string, number> = {
 }
 
 import { targetUsdForPoints } from "./claim-payout"
+import { checkClaimCaps, claimPriceConfig, pickMostLiquidBasePair, resolveSafeClaimPrice, type DexPair } from "./claim-price-safety"
 export { targetUsdForPoints }
+
+async function fetchDexPairs(address: string): Promise<DexPair[] | null> {
+  const res = await fetch(`https://api.dexscreener.com/latest/dex/tokens/${address}`, {
+    headers: { Accept: "application/json" },
+    next: { revalidate: 30 },
+  })
+  if (!res.ok) throw new Error(`DexScreener ${res.status}`)
+  const data = await res.json()
+  return Array.isArray(data?.pairs) ? data.pairs : null
+}
+
+async function loadRecentLiveClaims(symbol: string, sinceIso: string) {
+  const { data, error } = await supabase
+    .from("token_claims")
+    .select("points_used, amount")
+    .eq("token_symbol", symbol)
+    .eq("is_live", true)
+    .gte("created_at", sinceIso)
+    .order("created_at", { ascending: false })
+    .limit(7)
+  if (error) throw error
+  return data ?? []
+}
 
 export async function getCurrentTokenPrice(symbol: string): Promise<number> {
   const token = (CLAIM_TOKENS as Record<string, ClaimToken>)[symbol]
@@ -70,9 +94,10 @@ export async function getCurrentTokenPrice(symbol: string): Promise<number> {
     })
     if (!res.ok) throw new Error("DexScreener fetch failed")
     const data = await res.json()
-    const pair = data.pairs?.find((p: any) => p.chainId === "base") || data.pairs?.[0]
-    if (pair?.priceUsd) return parseFloat(pair.priceUsd)
-    return FALLBACK_PRICES[symbol] || 0.000001
+    // Display estimate only. Payouts use resolveSafeClaimPrice (no fallbacks).
+    const best = pickMostLiquidBasePair(data.pairs, token.contractAddress, 0)
+    if (best) return best.price
+    return claimPriceConfig().fixedPrices[symbol] ?? FALLBACK_PRICES[symbol] ?? 0.000001
   } catch (error) {
     console.error("[v0] Price fetch error:", error)
     return FALLBACK_PRICES[symbol] || 0.000001
@@ -116,6 +141,8 @@ export interface TokenStock {
   priceUsd: number
   /** True only when the balance was READ and covers the payout. Unknown is not in stock. */
   inStock: boolean
+  /** Set when the token is paused by the price safety checks or per-claim caps. */
+  pausedReason?: string
   balanceUnknown: boolean
 }
 
@@ -157,17 +184,36 @@ export async function getDistributionStock(points: number): Promise<TokenStock[]
   const balanceOfData = iface.encodeFunctionData("balanceOf", [distributionWallet])
 
   const tokens = Object.values(CLAIM_TOKENS)
+  const cfg = claimPriceConfig()
   // Prices come from DexScreener (separate host, no shared rate limit) so those
-  // can safely run in parallel.
-  const prices = await Promise.all(tokens.map((t) => getCurrentTokenPrice(t.symbol)))
+  // can safely run in parallel. A token without a SAFE price is paused, never
+  // priced from a stale fallback.
+  const prices = await Promise.all(tokens.map((t) => resolveSafeClaimPrice(t.symbol, t.contractAddress, cfg, {
+    fetchPairs: fetchDexPairs,
+    loadRecentClaims: loadRecentLiveClaims,
+    usdForPoints: (p) => targetUsdForPoints(t.symbol, p),
+  })))
 
   const results: TokenStock[] = []
   for (let i = 0; i < tokens.length; i++) {
     const token = tokens[i]
-    const price = prices[i]
+    const safe = prices[i]
+    const usd = targetUsdForPoints(token.symbol, points)
+    if (!safe.ok) {
+      console.warn(`[claim-price] ${token.symbol} paused: ${safe.reason}`)
+      results.push({ symbol: token.symbol, contractAddress: token.contractAddress, balance: null, needed: 0, priceUsd: 0, balanceUnknown: true, inStock: false, pausedReason: safe.reason })
+      continue
+    }
+    const price = safe.price
+    const needed = usd / price
+    const caps = checkClaimCaps(token.symbol, usd, needed, cfg)
+    if (!caps.ok) {
+      console.warn(`[claim-price] ${token.symbol} over cap: ${caps.reason}`)
+      results.push({ symbol: token.symbol, contractAddress: token.contractAddress, balance: null, needed, priceUsd: price, balanceUnknown: true, inStock: false, pausedReason: caps.reason })
+      continue
+    }
     const raw = await readBalanceWithRetry(token.contractAddress, balanceOfData)
     const balance = raw === null ? null : Number(ethers.formatUnits(raw, 18))
-    const needed = targetUsdForPoints(token.symbol, points) / price
     const SAFETY_MARGIN = 1.05
     results.push({
       symbol: token.symbol,
