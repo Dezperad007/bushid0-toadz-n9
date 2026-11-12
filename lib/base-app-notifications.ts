@@ -1,4 +1,5 @@
 import { createClient } from "@supabase/supabase-js"
+import { notificationsAuthHeaders, notificationsAuthMode } from "@/lib/base-notifications-auth"
 
 // Base App client fid. Base App forked off the Farcaster Mini App platform and
 // no longer relays notifications through Neynar -- instead it follows the
@@ -145,6 +146,9 @@ export async function sendBaseAppNotifications(params: {
 // ---------------------------------------------------------------------------
 
 const BASE_DASHBOARD_BASE = "https://dashboard.base.org/api/v1/notifications"
+const BASE_DASHBOARD_PATH = "/api/v1/notifications"
+/** Stop retrying a rate-limited / unavailable page or batch after this many tries in a row. */
+const MAX_BACKOFF_RETRIES = 5
 
 export interface DashboardSendResult {
   configured: boolean
@@ -153,6 +157,8 @@ export interface DashboardSendResult {
   sent: number
   failed: number
   errors: string[]
+  /** True when the dashboard rejected our credentials (401/403): nothing was sent. */
+  authFailed?: boolean
 }
 
 function getBaseAppUrl(): string | undefined {
@@ -161,15 +167,25 @@ function getBaseAppUrl(): string | undefined {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
+export interface OptedInUsersResult {
+  addresses: string[]
+  authFailed: boolean
+  error?: string
+}
+
+function describeAuthFailure(status: number, body: string): string {
+  return `Base Dashboard rejected our credentials (${status}) using ${notificationsAuthMode()} auth: ${body.slice(0, 120)}`
+}
+
 // Fetch every wallet address that has notifications enabled for this app,
 // following pagination. Returns a de-duplicated, lowercased list.
-export async function fetchBaseAppOptedInUsers(): Promise<string[]> {
-  const apiKey = process.env.BASE_NOTIFICATIONS_API_KEY
+export async function fetchBaseAppOptedInUsersDetailed(): Promise<OptedInUsersResult> {
   const appUrl = getBaseAppUrl()
-  if (!apiKey || !appUrl) return []
+  if (notificationsAuthMode() === "none" || !appUrl) return { addresses: [], authFailed: false, error: "not configured" }
 
   const addresses = new Set<string>()
   let cursor: string | undefined
+  let backoffs = 0
   // Safety cap on pages to avoid runaway loops (500/page * 40 = 20k users).
   for (let page = 0; page < 40; page++) {
     const params = new URLSearchParams({
@@ -179,19 +195,31 @@ export async function fetchBaseAppOptedInUsers(): Promise<string[]> {
     })
     if (cursor) params.set("cursor", cursor)
 
-    const res = await fetch(`${BASE_DASHBOARD_BASE}/app/users?${params.toString()}`, {
-      headers: { "x-api-key": apiKey },
-    })
+    let res: Response
+    try {
+      res = await fetch(`${BASE_DASHBOARD_BASE}/app/users?${params.toString()}`, {
+        headers: notificationsAuthHeaders("GET", `${BASE_DASHBOARD_PATH}/app/users`),
+      })
+    } catch (err: any) {
+      return { addresses: Array.from(addresses), authFailed: false, error: err?.message || "users fetch failed" }
+    }
 
     if (res.status === 429) {
-      // Rate limited -- wait and retry this page.
+      // Rate limited -- wait and retry this page, but never forever.
+      if (++backoffs > MAX_BACKOFF_RETRIES) {
+        return { addresses: Array.from(addresses), authFailed: false, error: "users fetch rate limited too long" }
+      }
       await sleep(3500)
       page--
       continue
     }
+    backoffs = 0
     if (!res.ok) {
-      console.error(`[v0] Base Dashboard users fetch ${res.status}:`, (await res.text()).slice(0, 200))
-      break
+      const text = (await res.text().catch(() => "")).slice(0, 200)
+      const authFailed = res.status === 401 || res.status === 403
+      const error = authFailed ? describeAuthFailure(res.status, text) : `users fetch ${res.status}: ${text}`
+      console.error(`[base-notifications] ${error}`)
+      return { addresses: Array.from(addresses), authFailed, error }
     }
 
     const json = await res.json().catch(() => ({}))
@@ -204,7 +232,11 @@ export async function fetchBaseAppOptedInUsers(): Promise<string[]> {
     await sleep(3200)
   }
 
-  return Array.from(addresses)
+  return { addresses: Array.from(addresses), authFailed: false }
+}
+
+export async function fetchBaseAppOptedInUsers(): Promise<string[]> {
+  return (await fetchBaseAppOptedInUsersDetailed()).addresses
 }
 
 // Sends a Base App notification to all opted-in users via the Dashboard API.
@@ -223,10 +255,9 @@ export async function sendBaseDashboardNotifications(params: {
     errors: [],
   }
 
-  const apiKey = process.env.BASE_NOTIFICATIONS_API_KEY
   const appUrl = getBaseAppUrl()
-  if (!apiKey || !appUrl) {
-    result.errors.push("BASE_NOTIFICATIONS_API_KEY or app URL not configured")
+  if (notificationsAuthMode() === "none" || !appUrl) {
+    result.errors.push("Base notifications credential or app URL not configured")
     return result
   }
   result.configured = true
@@ -234,12 +265,19 @@ export async function sendBaseDashboardNotifications(params: {
   let targetPath = params.targetPath
   if (targetPath && !targetPath.startsWith("/")) targetPath = `/${targetPath}`
 
-  const audience = await fetchBaseAppOptedInUsers()
+  const found = await fetchBaseAppOptedInUsersDetailed()
+  const audience = found.addresses
   result.audience = audience.length
+  if (found.error && found.error !== "not configured") result.errors.push(found.error)
+  if (found.authFailed) {
+    result.authFailed = true
+    return result // credentials are rejected: sending would fail the same way
+  }
   if (audience.length === 0) return result
 
   // Send in batches of up to 1,000 addresses (API max), spacing requests to stay
   // within the 20 req/min shared rate limit.
+  let backoffs = 0
   for (let i = 0; i < audience.length; i += 1000) {
     const batch = audience.slice(i, i + 1000)
     result.attempted += batch.length
@@ -255,16 +293,28 @@ export async function sendBaseDashboardNotifications(params: {
     try {
       const res = await fetch(`${BASE_DASHBOARD_BASE}/send`, {
         method: "POST",
-        headers: { "x-api-key": apiKey, "Content-Type": "application/json" },
+        headers: { ...notificationsAuthHeaders("POST", `${BASE_DASHBOARD_PATH}/send`), "Content-Type": "application/json" },
         body: JSON.stringify(body),
       })
 
       if (res.status === 429 || res.status === 503) {
-        // Rate limited / temporarily unavailable -- back off and retry this batch.
+        // Rate limited / temporarily unavailable -- back off and retry this batch, but not forever.
+        if (++backoffs > MAX_BACKOFF_RETRIES) {
+          result.errors.push(`send ${res.status}: giving up after ${MAX_BACKOFF_RETRIES} retries`)
+          result.failed += audience.length - i
+          break
+        }
         await sleep(4000)
         i -= 1000
         result.attempted -= batch.length
         continue
+      }
+      backoffs = 0
+      if (res.status === 401 || res.status === 403) {
+        result.authFailed = true
+        result.errors.push(describeAuthFailure(res.status, (await res.text().catch(() => "")).slice(0, 120)))
+        result.failed += audience.length - i
+        break
       }
 
       const json = await res.json().catch(() => ({}))
