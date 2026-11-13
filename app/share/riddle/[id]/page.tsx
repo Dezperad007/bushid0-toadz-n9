@@ -36,7 +36,7 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
     title,
     description,
     openGraph: { title, description, images: [{ url: imageUrl, width: 1200, height: 800 }] },
-    twitter: { card: "summary_large_image", title, description, images: [imageUrl], site: "@toadgod1017" },
+    twitter: { card: "summary_large_image", title, description, images: [imageUrl], site: "@Bushid0toadz7" },
     other: {
       "fc:miniapp": JSON.stringify(launch),
       "fc:frame": JSON.stringify({ ...launch, button: { ...launch.button, action: { ...launch.button.action, type: "launch_frame" } } }),

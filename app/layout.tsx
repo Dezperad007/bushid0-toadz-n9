@@ -77,8 +77,8 @@ export const metadata: Metadata = {
     description:
       "🐸 be bushido. study the lore. 🟦 toby · 🍃 taboshi · 🔺 patience — live markets, daily riddles, elemental runes and points for the toadgang. ⛩️",
     images: [`${baseUrl}/bushido-toadz-og.jpg`],
-    creator: "@toadgod1017",
-    site: "@toadgod1017",
+    creator: "@Bushid0toadz7",
+    site: "@Bushid0toadz7",
   },
   robots: {
     index: true,
