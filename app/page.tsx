@@ -2890,19 +2890,6 @@ ${shareUrl}`
                         onClick={(e) => {
                           e.preventDefault()
                           e.stopPropagation()
-                          handleExternalLink("https://shop.slice.so/store/2571")
-                          setTimeout(() => setShowMerchDropdown(false), 100)
-                        }}
-                        className="w-full text-left px-4 py-3 text-white hover:bg-gray-700 transition-colors text-sm flex items-center gap-2 border-t border-gray-700"
-                      >
-                        Messy Store
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.preventDefault()
-                          e.stopPropagation()
                           handleExternalLink("https://www.etsy.com/shop/uttdesigns/?etsrc=sdt")
                           setTimeout(() => setShowMerchDropdown(false), 100)
                         }}
