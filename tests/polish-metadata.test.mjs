@@ -31,8 +31,8 @@ test("user agents are renamed", () => {
   }
 })
 
-test("fan-made note and softened vault tagline", () => {
-  assert.match(read("components/fan-note.tsx"), /not affiliated with Tobyworld/)
+test("community note and softened vault tagline", () => {
+  assert.match(read("components/fan-note.tsx"), /Community made app/)
   assert.doesNotMatch(read("lib/tobyworld-nfts.ts"), /Own a piece of the map/)
 })
 

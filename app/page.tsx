@@ -2714,7 +2714,6 @@ ${shareUrl}`
                     className="[text-shadow:0_1px_2px_rgba(0,0,0,0.85),0_0_14px_rgba(0,0,0,0.6)] drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]"
                   />
                 </Button>
-                <FanNote className="-mt-1 text-center" />
 
                 {/* Study This Dropdown */}
                 <div className="dropdown-container">
@@ -3201,6 +3200,7 @@ ${shareUrl}`
             )}
           </div>
         </div>
+        <FanNote />
         </div>
         <XHandleLink />
         
