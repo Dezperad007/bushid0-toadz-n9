@@ -3200,7 +3200,7 @@ ${shareUrl}`
             )}
           </div>
         </div>
-        <FanNote />
+        <FanNote className="absolute inset-x-0 bottom-0" />
         </div>
         <XHandleLink />
         
