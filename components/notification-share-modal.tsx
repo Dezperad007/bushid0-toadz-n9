@@ -20,9 +20,11 @@ interface NotificationShareModalProps {
   seed?: number | null
   /** In-app cast composer (Farcaster / Base App). Return true if it handled the cast. */
   onCast?: (text: string, embeds: string[]) => Promise<boolean>
+  /** Inside a Farcaster / Base mini app the webview's share sheet is unreliable, so offer Copy instead. */
+  inMiniApp?: boolean
 }
 
-export function NotificationShareModal({ isOpen, onClose, seed, onCast }: NotificationShareModalProps) {
+export function NotificationShareModal({ isOpen, onClose, seed, onCast, inMiniApp = false }: NotificationShareModalProps) {
   const [day, setDay] = useState(0)
   const [riddleIndex, setRiddleIndex] = useState(0)
   const [revealed, setRevealed] = useState(false)
@@ -79,10 +81,13 @@ export function NotificationShareModal({ isOpen, onClose, seed, onCast }: Notifi
     if (!navigator.share) return handleCopy()
     try {
       await navigator.share({ title: `${riddle.emoji} a riddle from the sacred pond`, text: shareText, url: shareUrl })
-    } catch {
-      // user dismissed the share sheet
+    } catch (err) {
+      // A dismissed sheet is fine; anything else (blocked webview, unsupported) falls back to copying.
+      if ((err as { name?: string } | null)?.name !== "AbortError") await handleCopy()
     }
   }
+
+  const showNativeShare = !inMiniApp && typeof navigator !== "undefined" && typeof navigator.share === "function"
 
   return (
     <div
@@ -158,35 +163,27 @@ export function NotificationShareModal({ isOpen, onClose, seed, onCast }: Notifi
             <Button onClick={handlePost} className="metal-blue w-full rounded-xl py-3 font-medium">
               Post on X
             </Button>
-            {typeof navigator !== "undefined" && "share" in navigator ? (
+            {showNativeShare ? (
               <Button onClick={handleNativeShare} className="metal-blue w-full rounded-xl py-3 font-medium">
                 <Share2 className="mr-2 h-4 w-4" />
                 Share
               </Button>
             ) : (
               <Button onClick={handleCopy} className="metal-blue w-full rounded-xl py-3 font-medium">
-                <Copy className="mr-2 h-4 w-4" />
-                Copy
+                {copied ? (
+                  <>
+                    <Check className="mr-2 h-4 w-4 text-[#e0b23a]" />
+                    Copied 📜
+                  </>
+                ) : (
+                  <>
+                    <Copy className="mr-2 h-4 w-4" />
+                    Copy
+                  </>
+                )}
               </Button>
             )}
           </div>
-          <Button
-            onClick={handleCopy}
-            variant="outline"
-            className="w-full rounded-xl border-sky-400/30 bg-transparent py-3 font-medium text-white hover:bg-white/5"
-          >
-            {copied ? (
-              <>
-                <Check className="mr-2 h-4 w-4 text-[#e0b23a]" />
-                Copied 📜
-              </>
-            ) : (
-              <>
-                <Copy className="mr-2 h-4 w-4" />
-                Copy to Clipboard
-              </>
-            )}
-          </Button>
         </div>
       </div>
     </div>

@@ -3196,6 +3196,7 @@ ${shareUrl}`
   isOpen={showNotificationShare}
   onClose={() => setShowNotificationShare(false)}
   seed={notificationShareSeed}
+  inMiniApp={!!sdk && isSDKReady && isMiniAppEnvironment}
   onCast={async (text, embeds) => {
     if (!sdk?.actions?.composeCast) return false
     await sdk.actions.composeCast({ text, embeds: embeds as [string] })
