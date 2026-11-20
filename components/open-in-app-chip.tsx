@@ -4,6 +4,7 @@ import { useState } from "react"
 import { ChevronDown, ExternalLink } from "lucide-react"
 
 import { PRIMARY_URL, PRIMARY_HOST } from "@/lib/app-domains"
+import { WebPushToggle } from "@/components/push/web-push-toggle"
 
 const APP_DOMAIN = PRIMARY_HOST
 
@@ -70,6 +71,7 @@ export function OpenInAppChip() {
             <span className="h-2 w-2 rounded-full bg-[#8A63D2]" aria-hidden />
             Farcaster
           </a>
+          <WebPushToggle variant="menu" />
         </div>
       )}
     </div>
