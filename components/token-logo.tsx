@@ -6,11 +6,13 @@ import { getAddress } from "viem"
 const NATIVE = "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
 const WETH = "0x4200000000000000000000000000000000000006"
 
-/** Local art for the TobyWorld trio (and ETH), keyed by contract so a symbol clash can never pick it up. */
+/** Local art for the TobyWorld trio, $bushid0toadz7 (and ETH), keyed by contract so a symbol clash can never pick it up. */
 export const TOKEN_LOGO_OVERRIDES: Record<string, string> = {
   "0xb8d98a102b0079b69ffbc760c8d857a31653e56e": "/tokens/toby.png",
   "0x3a1a33cf4553db61f0db2c1e1721cd480b02789f": "/tokens/taboshi-leaf.png",
   "0x6d96f18f00b815b2109a3766e79f6a7ad7785624": "/tokens/patience-triangle.png",
+  // Current coin art from its onchain Zora metadata (contractURI image), saved locally.
+  "0x28736234cb2d7b305ce07157f6bc07daca08f3b7": "/tokens/bushid0toadz7.png",
   [NATIVE]: "https://assets.coingecko.com/coins/images/279/small/ethereum.png",
 }
 

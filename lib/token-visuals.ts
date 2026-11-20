@@ -64,7 +64,7 @@ const VISUALS: Record<string, TokenVisual> = {
   BUSHID0TOADZ7: {
     symbol: "BUSHID0TOADZ7",
     displayName: "BUSHID0TOADZ7",
-    image: "/tokens/bushidotoadz.png",
+    image: "/tokens/bushid0toadz7.png",
     motion: "ascend",
     accent: "#e0b23a",
     accentSoft: "#ffe14d",
