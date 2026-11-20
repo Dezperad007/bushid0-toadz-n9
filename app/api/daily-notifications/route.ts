@@ -6,6 +6,7 @@ import { authorizeNotificationSender, isVercelCronRequest } from "@/lib/notifica
 import { pickDailyMessage, pickDailyRiddle, utcDayNumber, DAILY_MESSAGES } from "@/lib/toby-lore"
 import { appendRun, getRecentRuns, hasRunToday, utcDayKey, type NotificationRun } from "@/lib/notification-run-log"
 import { easternHour, isEasternSendHour, SEND_HOUR_ET } from "@/lib/notification-schedule"
+import { sendDailyWebPush } from "@/lib/web-push-server"
 
 export const dynamic = "force-dynamic"
 export const maxDuration = 60
@@ -89,7 +90,11 @@ function dailyUuid(dayKey: string, messageIndex: number): string {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`
 }
 
+// Stop starting new web push sends this long after the request began (maxDuration is 60s).
+const WEB_PUSH_BUDGET_MS = 45_000
+
 export async function GET(request: NextRequest) {
+  const startedAt = Date.now()
   const denied = authorizeNotificationSender(request)
   if (denied) return denied
 
@@ -191,6 +196,29 @@ export async function GET(request: NextRequest) {
     error: baseDashboard.errors[0],
   }
 
+  // Standard Web Push (installed PWA / normal browsers): after the Neynar send,
+  // the same title, body and tap target that Farcaster users got today.
+  const webPush = await sendDailyWebPush(
+    { title: message.title, body: message.body, url: targetUrl, tag: `bt-daily-${dayKey}` },
+    startedAt + WEB_PUSH_BUDGET_MS,
+  ).catch((err) => ({
+    configured: false,
+    audience: 0,
+    sent: 0,
+    failed: 0,
+    removed: 0,
+    skipped: 0,
+    error: err?.message || "web push threw",
+  }))
+  run.webPush = {
+    audience: webPush.audience,
+    sent: webPush.sent,
+    failed: webPush.failed,
+    removed: webPush.removed,
+    skipped: webPush.skipped,
+    error: webPush.error,
+  }
+
   await appendRun(run)
 
   // One summary line per channel so "did the 9 AM run work?" is answerable from runtime logs.
@@ -204,7 +232,11 @@ export async function GET(request: NextRequest) {
     `[notifications] ${dayKey} ${run.trigger} baseDashboard audience=${run.baseDashboard.audience} sent=${run.baseDashboard.sent} failed=${run.baseDashboard.failed}${run.baseDashboard.error ? ` error=${run.baseDashboard.error}` : ""}`,
   )
 
-  const success = neynar.ok || baseTokens.successful > 0 || baseDashboard.sent > 0
+  console.log(
+    `[notifications] ${dayKey} ${run.trigger} webPush audience=${webPush.audience} sent=${webPush.sent} failed=${webPush.failed} removed=${webPush.removed}${webPush.error ? ` error=${webPush.error}` : ""}`,
+  )
+
+  const success = neynar.ok || baseTokens.successful > 0 || baseDashboard.sent > 0 || webPush.sent > 0
 
   return NextResponse.json(
     {
@@ -217,6 +249,7 @@ export async function GET(request: NextRequest) {
         neynar: run.neynar,
         baseAppTokens: run.baseTokens,
         baseDashboard: run.baseDashboard,
+        webPush: run.webPush,
       },
       audience: stats,
     },

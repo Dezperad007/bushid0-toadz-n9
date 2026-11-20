@@ -16,6 +16,8 @@ export interface NotificationRun {
   neynar: { ok: boolean; delivered?: number; failed?: number; error?: string }
   baseTokens: { attempted: number; successful: number; error?: string }
   baseDashboard: { audience: number; sent: number; failed: number; error?: string }
+  /** Standard Web Push (PWA / browser). Optional: runs logged before it existed have none. */
+  webPush?: { audience: number; sent: number; failed: number; removed: number; skipped?: number; error?: string }
 }
 
 const LOG_PATH = "notifications/daily-runs.json"
