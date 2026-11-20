@@ -26,6 +26,8 @@ const LIMITS: Array<[prefix: string, perMinute: number]> = [
   ["/api/send-notification", 10],
   ["/api/notification-status", 30],
   ["/api/toad-agent", 20],
+  ["/api/web-push/test", 3],
+  ["/api/web-push", 10],
   ["/api/", 120],
 ]
 /** Server-to-server endpoints (Vercel cron, Farcaster webhooks) are not IP-limited. */
