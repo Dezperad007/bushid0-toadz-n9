@@ -58,7 +58,7 @@ export function WebPushPrompt() {
         <div>
           <p className="font-serif text-sm font-semibold tracking-wide text-[#e0b23a]">Turn on daily notifications</p>
           <p className="mt-1 text-xs leading-relaxed text-blue-100/85">
-            {note ?? "One short toad lore drop each morning at 9 AM ET. Turn it off any time from the menu."}
+            {note ?? "One short toad lore drop each morning at 9 AM ET. Turn it off any time at the bottom of the page."}
           </p>
         </div>
       </div>
@@ -73,7 +73,7 @@ export function WebPushPrompt() {
               if (r.ok) setHidden(true)
               else if (r.reason === "denied") setNote("Notifications are blocked for this site. You can allow them in your browser settings.")
               else if (r.reason === "default") setHidden(true)
-              else setNote("Couldn't turn notifications on right now. Try again later from the menu.")
+              else setNote("Couldn't turn notifications on right now. Try again later from the bottom of the page.")
             }}
             className="min-h-11 flex-1 rounded-lg bg-gradient-to-b from-[#f3cf6a] to-[#c8961f] px-3 text-sm font-semibold text-[#001F3F] disabled:opacity-60"
           >
