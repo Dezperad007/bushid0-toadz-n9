@@ -368,9 +368,7 @@ function HoldingTile({
       ? "Not yet held"
       : is1155
         ? `${c.uniqueCount} ${c.uniqueCount === 1 ? "form" : "forms"}`
-        : headline === 1
-            ? "Token"
-            : "Tokens"
+        : "\u00a0" // just the number; the blank line keeps card heights even
   return (
     <button
       type="button"
