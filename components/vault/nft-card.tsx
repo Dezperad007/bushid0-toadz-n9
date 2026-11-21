@@ -2,7 +2,6 @@
 
 import { useState } from "react"
 import { Layers, Lock, Play } from "lucide-react"
-import { RarityBadge } from "@/components/vault/rarity-badge"
 import type { OwnedNft } from "@/lib/tobyworld-nfts"
 
 interface NftCardProps {
@@ -53,12 +52,6 @@ export function NftCard({ nft, index, onSelect, holderLabel, sealed = false }: N
               #{nft.tokenId.length > 6 ? nft.tokenId.slice(0, 6) : nft.tokenId}
             </span>
             <span className="text-[10px] uppercase tracking-[0.2em] text-gray-500">No image</span>
-          </div>
-        )}
-
-        {nft.rarity && !sealed && (
-          <div className="absolute left-2 top-2">
-            <RarityBadge rarity={nft.rarity} />
           </div>
         )}
 
