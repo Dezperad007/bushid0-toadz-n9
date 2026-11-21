@@ -222,7 +222,7 @@ export const LORE_RIDDLES: LoreRiddle[] = [
   {
     id: "the-disciplined-toad",
     title: "One Reflection",
-    emoji: "🐸",
+    emoji: "🪞",
     riddle: "The pond holds a thousand reflections, but only one returns each dawn. Who is it?",
     answer: "You, the disciplined toad",
   },
@@ -314,12 +314,11 @@ export function pickRiddle(seed: number): { index: number; riddle: LoreRiddle } 
 /** Cast / post / copy text for a riddle. The link carries the riddle image as its embed. */
 export function riddleShareText(riddle: LoreRiddle, shareUrl?: string): string {
   const lines = [
-    `${riddle.emoji} a riddle from the sacred pond 🐸`,
+    `${riddle.emoji} a riddle from a pond`,
     "",
     riddle.riddle,
     "",
     "only those who study the lore will understand. 📜",
-    "answer beneath the torii ⛩️ keep it to yourself. 🤫",
     "",
     "🔺🍃🟦 bushidØ toadz",
   ]

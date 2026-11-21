@@ -16,8 +16,8 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
   const riddle = findRiddle((await params).id)
   if (!riddle) return {}
   const imageUrl = riddleImageUrl(riddle, BASE_URL)
-  const title = `${riddle.emoji} ${riddle.title} · a riddle from the sacred pond`
-  const description = `${riddle.riddle} 🐸 only those who study the lore will understand.`
+  const title = `${riddle.emoji} ${riddle.title} · a riddle from a pond`
+  const description = `${riddle.riddle} only those who study the lore will understand.`
   const launch = {
     version: "1",
     imageUrl,
@@ -51,7 +51,7 @@ export default async function ShareRiddlePage({ params }: { params: Params }) {
   return (
     <main className="agent-clearance flex min-h-screen flex-col items-center justify-center gap-6 bg-[#001126] px-6 py-12">
       <header className="text-center">
-        <p className="text-xs uppercase tracking-[0.3em] text-[#e0b23a]">a riddle from the sacred pond</p>
+        <p className="text-xs uppercase tracking-[0.3em] text-[#e0b23a]">a riddle from a pond</p>
         <h1 className="mt-2 text-balance text-2xl font-bold text-white">
           {riddle.emoji} {riddle.title}
         </h1>

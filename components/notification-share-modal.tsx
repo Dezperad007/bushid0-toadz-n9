@@ -80,7 +80,7 @@ export function NotificationShareModal({ isOpen, onClose, seed, onCast, inMiniAp
   const handleNativeShare = async () => {
     if (!navigator.share) return handleCopy()
     try {
-      await navigator.share({ title: `${riddle.emoji} a riddle from the sacred pond`, text: shareText, url: shareUrl })
+      await navigator.share({ title: `${riddle.emoji} a riddle from a pond`, text: shareText, url: shareUrl })
     } catch (err) {
       // A dismissed sheet is fine; anything else (blocked webview, unsupported) falls back to copying.
       if ((err as { name?: string } | null)?.name !== "AbortError") await handleCopy()
@@ -151,7 +151,7 @@ export function NotificationShareModal({ isOpen, onClose, seed, onCast, inMiniAp
         </div>
 
         <p className="mb-4 text-center text-xs text-sky-100/50">
-          share the riddle. keep the answer. 🤫 let the pond decide who is bushido.
+          share the riddle. let the pond decide who is bushido.
         </p>
 
         <div className="flex flex-col gap-2.5">
