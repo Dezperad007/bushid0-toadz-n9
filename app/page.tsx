@@ -29,6 +29,7 @@ import { XHandleLink } from "@/components/x-handle-link"
 import { getTimeUntilSundayReset } from "@/lib/weekly-reset"
 import { ethers } from "ethers" // Import ethers
 import { NotificationShareModal } from "@/components/notification-share-modal"
+import { captureNotifShareIntent, clearNotifShareIntent, peekNotifShareIntent } from "@/lib/notif-share-intent"
 import { TokenClaimReveal } from "@/components/token-claim-reveal"
 import { getTokenVisual, formatTokenAmount, formatUsd } from "@/lib/token-visuals"
 import {
@@ -327,22 +328,12 @@ export default function BushidoToadzHome() {
     return () => window.removeEventListener("resize", checkMobile)
   }, [])
 
-  // Check if user arrived from a notification with share param
+  // Check if user arrived from a notification with share param.
+  // The intent is captured before the URL is cleaned, so the browser's second
+  // mount (legacy tree -> Privy tree) still opens the modal with the same seed.
   useEffect(() => {
     if (typeof window === "undefined") return
-    
-    const urlParams = new URLSearchParams(window.location.search)
-    const notifParam = urlParams.get("notif")
-    const shareParam = urlParams.get("share")
-    const dayParam = urlParams.get("d")
-    
-    if (notifParam === "daily" && shareParam === "1") {
-      // Show the notification share modal, seeded with the message they tapped
-      // `d` = UTC day number the notification was sent; the modal derives that day's riddle.
-      const day = Number(dayParam)
-      setNotificationShareSeed(dayParam && Number.isInteger(day) ? day : null)
-      setShowNotificationShare(true)
-      
+    if (captureNotifShareIntent(window.location.search)) {
       // Clean up URL params without triggering navigation
       const url = new URL(window.location.href)
       url.searchParams.delete("notif")
@@ -350,6 +341,13 @@ export default function BushidoToadzHome() {
       url.searchParams.delete("m")
       url.searchParams.delete("d")
       window.history.replaceState({}, "", url.toString())
+    }
+    const intent = peekNotifShareIntent()
+    if (intent) {
+      // Show the notification share modal, seeded with the day they tapped
+      // `d` = UTC day number the notification was sent; the modal derives that day's riddle.
+      setNotificationShareSeed(intent.seed)
+      setShowNotificationShare(true)
     }
   }, [])
 
@@ -3194,7 +3192,10 @@ ${shareUrl}`
         {/* Notification Share Modal */}
 <NotificationShareModal
   isOpen={showNotificationShare}
-  onClose={() => setShowNotificationShare(false)}
+  onClose={() => {
+    clearNotifShareIntent()
+    setShowNotificationShare(false)
+  }}
   seed={notificationShareSeed}
   inMiniApp={!!sdk && isSDKReady && isMiniAppEnvironment}
   onCast={async (text, embeds) => {
