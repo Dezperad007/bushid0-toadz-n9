@@ -87,10 +87,6 @@ export function NftDetailSheet({ nft, walletNames, onClose, onOpenExternal }: Nf
                         <span className="text-sm text-gray-400"> / {nft.rarity.outOf.toLocaleString()}</span>
                       </div>
                     </div>
-                    <div className="text-right text-[10px] leading-relaxed text-gray-400">
-                      <div>OpenRarity score</div>
-                      <div className="font-mono text-xs text-[#fff1b8]">{nft.rarity.score.toFixed(4)}</div>
-                    </div>
                   </div>
                 )}
               </div>
