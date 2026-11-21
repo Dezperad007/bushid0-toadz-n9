@@ -65,3 +65,8 @@ test("page wires capture -> clean URL -> open, and close consumes; tap URLs use 
   assert.match(route, /url: targetUrl/)
   assert.match(readFileSync(join(root, "public/sw.js"), "utf8"), /openWindow\(target\)/)
 })
+
+test("the push opt-in card stays out of the way of a notification-tap modal", () => {
+  const prompt = readFileSync(join(root, "components/push/web-push-prompt.tsx"), "utf8")
+  assert.match(prompt, /if \(!note && peekNotifShareIntent\(\)\) return null/)
+})
