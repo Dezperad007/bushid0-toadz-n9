@@ -361,7 +361,6 @@ function HoldingTile({
   const is1155 = c.collection.standard === "ERC-1155"
   const headline = is1155 ? c.totalUnits : c.uniqueCount
   const shown = useCountUp(unavailable ? 0 : headline)
-  const best = c.items.reduce<OwnedNft["rarity"]>((b, n) => (n.rarity && (!b || n.rarity.rank < b.rank) ? n.rarity : b), null)
   const empty = !unavailable && headline === 0
   const sub = unavailable
     ? "Unreadable"
@@ -369,9 +368,7 @@ function HoldingTile({
       ? "Not yet held"
       : is1155
         ? `${c.uniqueCount} ${c.uniqueCount === 1 ? "form" : "forms"}`
-        : best
-          ? `Rank #${best.rank.toLocaleString()}`
-          : headline === 1
+        : headline === 1
             ? "Token"
             : "Tokens"
   return (
