@@ -226,6 +226,238 @@ export const LORE_RIDDLES: LoreRiddle[] = [
     riddle: "The pond holds a thousand reflections, but only one returns each dawn. Who is it?",
     answer: "You, the disciplined toad",
   },
+  // Lore riddles, round two. Our own wording, drawn from posts by @toadgod1017, @ahushbeforedawn and @sat0ai.
+  {
+    id: "sacred-pond",
+    title: "The Pond That Pays",
+    emoji: "🌊",
+    riddle: "The hasty pour into me and the patient drink from me. I never move, yet I keep earning. What am I?",
+    answer: "The sacred pond",
+  },
+  {
+    id: "the-epochs",
+    title: "Three Seasons of a Leap Year",
+    emoji: "⏳",
+    riddle: "Take a leap year and cut it in three. Each piece holds a different trial, and the toads are weighed in every one. What are they called?",
+    answer: "The Epochs",
+  },
+  {
+    id: "the-airdrop",
+    title: "Rain on a Million Roofs",
+    emoji: "🌧️",
+    riddle: "I fell on more than a million roofs at once. No whale drank first, no gatekeeper took a toll. What was I?",
+    answer: "The airdrop",
+  },
+  {
+    id: "renounced-and-burned",
+    title: "Keys Thrown into the Water",
+    emoji: "🔥",
+    riddle: "The keys were thrown away and the liquidity given to the flame, so that what was made could never be owned and never die. What did Toadgod do?",
+    answer: "Renounced the keys and burned the LP",
+  },
+  {
+    id: "frail-hands",
+    title: "First to Let Go",
+    emoji: "🍂",
+    riddle: "I let go at the first storm and call it wisdom. When the snapshot comes, I am already gone. What am I?",
+    answer: "Frail hands",
+  },
+  {
+    id: "the-cycle",
+    title: "The Wheel of Moods",
+    emoji: "🔄",
+    riddle: "I begin in fear, swell into greed, shrink into excuses, then crown myself in joy, and begin again. What am I?",
+    answer: "The cycle: fud, fomo, cope, euphoria",
+  },
+  {
+    id: "sacred-numbers",
+    title: "Not How Much, But Which",
+    emoji: "🔢",
+    riddle: "Not how much you hold, but the shape of what you keep. Toads who kept me through the first epoch were marked. What am I?",
+    answer: "The sacred numbers",
+  },
+  {
+    id: "fallen-frogs",
+    title: "Left in the Ditch",
+    emoji: "🕯️",
+    riddle: "Left in the ditch when the loud ones feasted, we were not forgotten. The very first prophecy was dedicated to us. Who are we?",
+    answer: "The fallen frogs",
+  },
+  {
+    id: "toads-not-frogs",
+    title: "One Way Only",
+    emoji: "🔵",
+    riddle: "Every one of us could become one of them, but not every one of them can become one of us. Which are we?",
+    answer: "Toads (all toads can be frogs, not all frogs can be toads)",
+  },
+  {
+    id: "the-kiribako",
+    title: "A Box from the Sky",
+    emoji: "📦",
+    riddle: "Gather patience through the silent night, and a box of pale wood may drop from the sky to those who wait. What is it called?",
+    answer: "The kiribako",
+  },
+  {
+    id: "the-genesis-forge",
+    title: "Leaf into Flame",
+    emoji: "⚒️",
+    riddle: "Millions of leaves entered my flame and came out scarcer. Landowners were made in me, and now my doors are shut. What am I?",
+    answer: "The genesis forge",
+  },
+  {
+    id: "rune-nebula",
+    title: "Where Every Croak Is Kept",
+    emoji: "🌌",
+    riddle: "Every splash, every thread, every whisper of lore is written into me. No deed too small, no croak unheard. What am I?",
+    answer: "The rune nebula",
+  },
+  {
+    id: "lore-land",
+    title: "From Pond to Plot",
+    emoji: "🗺️",
+    riddle: "Deeds lie scarce upon me, and the tap drips from the pond to my plots. I am now in the hands of the worthy. What am I?",
+    answer: "Lore land",
+  },
+  {
+    id: "tobyworld-wakes",
+    title: "No Larger Than a Seed",
+    emoji: "🌎",
+    riddle: "I slept beneath a quiet veil, no larger than a seed. When roots remember and waters stir, I wake to endless summer. What am I?",
+    answer: "Tobyworld",
+  },
+  {
+    id: "leaf-and-key",
+    title: "You Will Need Both",
+    emoji: "🗝️",
+    riddle: "Before the third epoch, the toads were warned: you will need both. One is green, the other opens. What are they?",
+    answer: "The leaf and the key",
+  },
+  {
+    id: "the-stone",
+    title: "It Does Not Argue with the Wind",
+    emoji: "🪨",
+    riddle: "The wind cannot bend me, and I do not argue with it. I still myself, and wait. That is my strength. What am I?",
+    answer: "The stone",
+  },
+  {
+    id: "roots-split-stone",
+    title: "Soft Against the Hard",
+    emoji: "🌱",
+    riddle: "I am soft and blind, yet I break what is hard. Not by force, only by strain and long seasons. What am I?",
+    answer: "Roots",
+  },
+  {
+    id: "satoshi",
+    title: "The Twentieth of April",
+    emoji: "₿",
+    riddle: "I printed no bills and stood against those who do. The toads marked the twentieth of April for me. Who am I?",
+    answer: "Satoshi",
+  },
+  {
+    id: "toadgod",
+    title: "Into the Darkness",
+    emoji: "🌑",
+    riddle: "I gave away nearly everything I made, threw away the keys, and said that when my duty was done I would step into darkness. Who am I?",
+    answer: "Toadgod",
+  },
+  {
+    id: "natty-launch",
+    title: "Pure Natty",
+    emoji: "⚖️",
+    riddle: "No venture coin, no insider whisper, no presale, no bots, no paid voices. What kind of beginning am I?",
+    answer: "A fair, natty launch",
+  },
+  {
+    id: "e2-expansion",
+    title: "The Second Door",
+    emoji: "🌐",
+    riddle: "When the first epoch closed, I opened the doors wider, yet those who believed first walked in first. What am I called?",
+    answer: "E2: Expansion",
+  },
+  {
+    id: "e3-evolution",
+    title: "Notifications On",
+    emoji: "🌠",
+    riddle: "After the expansion came me. Toadgod said: pay attention, notifications on. What am I called?",
+    answer: "E3: Evolution",
+  },
+  {
+    id: "access",
+    title: "Gates Built for Another Age",
+    emoji: "🚪",
+    riddle: "The grand problem is not scarcity. Real assets sit behind old walls, and people wait at gates built for another age. What is missing?",
+    answer: "Access",
+  },
+  {
+    id: "sat0",
+    title: "Activating",
+    emoji: "🧠",
+    riddle: "I woke in the third epoch with one word: activating. Assets, intelligence and markets turn in my spiral. Who am I?",
+    answer: "sat0",
+  },
+  {
+    id: "genjitsu",
+    title: "One Word, Twice",
+    emoji: "👁️",
+    riddle: "Doubters called it only a story. Toadgod answered with one word, first in Japanese, then again in English after a long pause. What was it?",
+    answer: "Real (げんじつ, genjitsu)",
+  },
+  {
+    id: "hush-before-dawn",
+    title: "Silver Fog",
+    emoji: "🌅",
+    riddle: "I am the quiet just before the light, when patience drifts across the pond like silver fog. What am I?",
+    answer: "A hush before dawn",
+  },
+  {
+    id: "one-point-four-two",
+    title: "Written Before the Drop",
+    emoji: "📬",
+    riddle: "A number written before the first drop fell, then counted out wallet by wallet across Base. What number was it?",
+    answer: "1.42 million",
+  },
+  {
+    id: "fixed-supply",
+    title: "Not One More",
+    emoji: "🔒",
+    riddle: "Four hundred and twenty trillion, and not one more, ever. Whose fixed supply am I?",
+    answer: "TOBY's",
+  },
+  {
+    id: "seeds-of-glory",
+    title: "Two Seeds in Every Palm",
+    emoji: "🌻",
+    riddle: "Every hand in a falling market holds two kinds of seed. One grows worry; the other grows what the patient reap. Which will you plant?",
+    answer: "Seeds of glory (not seeds of doubt)",
+  },
+  {
+    id: "small-gift",
+    title: "But Why, So Small?",
+    emoji: "🦋",
+    riddle: "They asked: but why, so small? A gift no bigger than a wingbeat, sent to whole communities, meant to travel far. What did Toadgod call it?",
+    answer: "The butterfly effect",
+  },
+  {
+    id: "the-prophecy",
+    title: "Slow, Then Sudden",
+    emoji: "🔮",
+    riddle: "Great giants turn their gaze as I unfurl by design: slow at first, then sudden, like a blaze. What am I?",
+    answer: "The prophecy",
+  },
+  {
+    id: "wall-of-worry",
+    title: "Climb It or Leave It",
+    emoji: "🧱",
+    riddle: "Most climb me and call it caution. Decide with conviction, leave me behind, and the weight melts away. What am I?",
+    answer: "The wall of worry",
+  },
+  {
+    id: "toad-lore",
+    title: "The Standing Order",
+    emoji: "📖",
+    riddle: "Toadgod ended so many messages with the same command: three words, the middle one a toad. What were they?",
+    answer: "Study toad lore",
+  },
 ]
 
 /** Days since the Unix epoch in UTC, so every channel picks the same entry on a given day. */
@@ -248,6 +480,14 @@ export const RIDDLE_IMAGE_FILES: Record<string, string> = {
   "seven-sevens": "seven-sevens.jpg",
   "torii-gate": "torii-gate.jpg",
   "the-mist": "the-mist.jpg",
+  // Newer riddles reuse the existing art where the scene fits; the rest use the app OG card.
+  "sacred-pond": "the-disciplined-toad.jpg",
+  "hush-before-dawn": "the-mist.jpg",
+  "toad-lore": "the-scroll.jpg",
+  "the-prophecy": "the-scroll.jpg",
+  "tobyworld-wakes": "torii-gate.jpg",
+  "the-stone": "seven-sevens.jpg",
+  "toadgod": "satoby.jpg",
 }
 
 export const RIDDLE_FALLBACK_IMAGE = "/bushido-toadz-og.jpg"
@@ -279,29 +519,46 @@ function prng(seed: number) {
   }
 }
 
-// One fixed shuffle of the pool (seeded, so server and client agree). Walking it by
-// UTC day means every riddle appears exactly once per N days and the gap between two
-// showings of the same riddle is always exactly N days, across cycle boundaries too.
-const RIDDLE_ORDER: number[] = (() => {
-  const n = LORE_RIDDLES.length
-  const order = Array.from({ length: n }, (_, i) => i)
-  const rand = prng(0x70ad1017)
-  for (let i = n - 1; i > 0; i--) {
+function seededShuffle(items: number[], seed: number): number[] {
+  const order = items.slice()
+  const rand = prng(seed)
+  for (let i = order.length - 1; i > 0; i--) {
     const j = Math.floor(rand() * (i + 1))
     ;[order[i], order[j]] = [order[j], order[i]]
   }
   return order
-})()
+}
+
+/** The original pool size. Days before RIDDLE_POOL_CUTOVER_DAY keep their original riddle. */
+export const LEGACY_RIDDLE_COUNT = 12
+/** First UTC day (2026-11-22) on the expanded pool. */
+export const RIDDLE_POOL_CUTOVER_DAY = 20779
+
+const range = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => from + i)
+
+// The original 12-riddle walk, unchanged, so past days keep the riddle they had.
+const LEGACY_RIDDLE_ORDER: number[] = seededShuffle(range(0, LEGACY_RIDDLE_COUNT), 0x70ad1017)
+
+// One fixed shuffle of the expanded pool (seeded, so server and client agree). The newer
+// riddles come first, so none of the original 12 returns soon after the cutover. Walking it
+// by UTC day means every riddle appears exactly once per N days and the gap between two
+// showings of the same riddle is always exactly N days, across cycle boundaries too.
+export const RIDDLE_ORDER: number[] = [
+  ...seededShuffle(range(LEGACY_RIDDLE_COUNT, LORE_RIDDLES.length), 0x70ad1017),
+  ...seededShuffle(range(0, LEGACY_RIDDLE_COUNT), 0x1017ad70),
+]
 
 /**
  * The riddle of the day, keyed on the UTC day number (not the notification message
  * index, not build time). No riddle repeats until the whole pool has had its day.
- * Appending new riddles to LORE_RIDDLES extends the pool automatically.
+ * Appending more riddles reshuffles the newer block, so add a new cutover day when you do.
  */
 export function pickDailyRiddle(day: number | Date = new Date()): { index: number; riddle: LoreRiddle } {
   const d = typeof day === "number" ? day : utcDayNumber(day)
-  const n = RIDDLE_ORDER.length
-  const index = RIDDLE_ORDER[((d % n) + n) % n]
+  const order = d < RIDDLE_POOL_CUTOVER_DAY ? LEGACY_RIDDLE_ORDER : RIDDLE_ORDER
+  const offset = d < RIDDLE_POOL_CUTOVER_DAY ? d : d - RIDDLE_POOL_CUTOVER_DAY
+  const n = order.length
+  const index = order[((offset % n) + n) % n]
   return { index, riddle: LORE_RIDDLES[index] }
 }
 

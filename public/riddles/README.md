@@ -4,4 +4,5 @@ Riddle share art. Each file is 1200x800 (3:2, required by fc:miniapp embeds), JP
 3. Check: `node scripts/check-riddle-embeds.mjs [http://localhost:3000]`.
 Unregistered riddles fall back to `/bushido-toadz-og.jpg`.
 Have art: satoby, the-disciplined-toad, the-scroll, seven-sevens, torii-gate, the-mist
-Still need art: patience, taboshi-leaf, blue-toad, lily-pad, three-sisters, bushido-code
+Reuse existing art (mapped in RIDDLE_IMAGE_FILES): sacred-pond, hush-before-dawn, toad-lore, the-prophecy, tobyworld-wakes, the-stone, toadgod
+Still need art: patience, taboshi-leaf, blue-toad, lily-pad, three-sisters, bushido-code, plus the other newer riddles on the OG fallback
