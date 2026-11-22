@@ -18,6 +18,7 @@ export interface NotificationRun {
   baseDashboard: { audience: number; sent: number; failed: number; error?: string }
   /** Standard Web Push (PWA / browser). Optional: runs logged before it existed have none. */
   webPush?: { audience: number; sent: number; failed: number; removed: number; skipped?: number; error?: string }
+  telegram?: { ok: boolean; messageId?: number; method?: string; skipped?: string; error?: string }
 }
 
 const LOG_PATH = "notifications/daily-runs.json"

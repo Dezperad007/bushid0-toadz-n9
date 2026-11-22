@@ -3,7 +3,8 @@ import { createHash } from "crypto"
 import { createClient } from "@supabase/supabase-js"
 import { sendBaseAppNotifications, sendBaseDashboardNotifications } from "@/lib/base-app-notifications"
 import { authorizeNotificationSender, isVercelCronRequest } from "@/lib/notification-auth"
-import { pickDailyMessage, pickDailyRiddle, utcDayNumber, DAILY_MESSAGES } from "@/lib/toby-lore"
+import { pickDailyMessage, pickDailyRiddle, riddleImageUrl, utcDayNumber, DAILY_MESSAGES } from "@/lib/toby-lore"
+import { buildTelegramDailyPost, sendTelegramDailyPost, DEFAULT_TELEGRAM_CHAT_ID } from "@/lib/telegram-daily"
 import { appendRun, getRecentRuns, hasRunToday, utcDayKey, type NotificationRun } from "@/lib/notification-run-log"
 import { easternHour, isEasternSendHour, SEND_HOUR_ET } from "@/lib/notification-schedule"
 import { sendDailyWebPush } from "@/lib/web-push-server"
@@ -138,8 +139,17 @@ export async function GET(request: NextRequest) {
     })
   }
 
+  const dailyRiddle = pickDailyRiddle(dayNumber).riddle
+  const telegramPost = buildTelegramDailyPost({
+    chatId: process.env.TELEGRAM_CHAT_ID || DEFAULT_TELEGRAM_CHAT_ID,
+    message,
+    riddle: dailyRiddle,
+    imageUrl: riddleImageUrl(dailyRiddle, baseUrl),
+    targetUrl,
+  })
+
   if (previewOnly) {
-    return NextResponse.json({ preview: true, dayKey, messageIndex, message, riddleId: pickDailyRiddle(dayNumber).riddle.id, targetUrl })
+    return NextResponse.json({ preview: true, dayKey, messageIndex, message, riddleId: dailyRiddle.id, targetUrl, telegram: telegramPost })
   }
 
   // Guard against the same-day double send (cron retry, or cron + manual).
@@ -219,6 +229,19 @@ export async function GET(request: NextRequest) {
     error: webPush.error,
   }
 
+  // Community Telegram group: after the Neynar and web push sends. At most one post per UTC day,
+  // even on ?force=1 re-runs (add &telegram=1 to post again). Failures are logged, never fatal.
+  const telegramForce = url.searchParams.get("telegram") === "1"
+  const alreadyPosted = !telegramForce && (await getRecentRuns(3).catch(() => [] as NotificationRun[])).some(
+    (r) => r.dayKey === dayKey && r.telegram?.ok,
+  )
+  run.telegram = alreadyPosted
+    ? { ok: true, skipped: `already posted for ${dayKey}` }
+    : await sendTelegramDailyPost(telegramPost, process.env.TELEGRAM_BOT_TOKEN).catch(() => ({ ok: false, error: "telegram threw" }))
+  console.log(
+    `[notifications] ${dayKey} ${run.trigger} telegram ok=${run.telegram.ok}${run.telegram.messageId ? ` message_id=${run.telegram.messageId}` : ""}${run.telegram.skipped ? ` skipped=${run.telegram.skipped}` : ""}${run.telegram.error ? ` error=${run.telegram.error}` : ""}`,
+  )
+
   await appendRun(run)
 
   // One summary line per channel so "did the 9 AM run work?" is answerable from runtime logs.
@@ -236,7 +259,8 @@ export async function GET(request: NextRequest) {
     `[notifications] ${dayKey} ${run.trigger} webPush audience=${webPush.audience} sent=${webPush.sent} failed=${webPush.failed} removed=${webPush.removed}${webPush.error ? ` error=${webPush.error}` : ""}`,
   )
 
-  const success = neynar.ok || baseTokens.successful > 0 || baseDashboard.sent > 0 || webPush.sent > 0
+  const success =
+    neynar.ok || baseTokens.successful > 0 || baseDashboard.sent > 0 || webPush.sent > 0 || (run.telegram.ok && !run.telegram.skipped)
 
   return NextResponse.json(
     {
@@ -250,6 +274,7 @@ export async function GET(request: NextRequest) {
         baseAppTokens: run.baseTokens,
         baseDashboard: run.baseDashboard,
         webPush: run.webPush,
+        telegram: run.telegram,
       },
       audience: stats,
     },
