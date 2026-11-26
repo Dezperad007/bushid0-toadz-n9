@@ -56,11 +56,12 @@ export function WalletCorner({
     "relative inline-flex h-8 items-center gap-1.5 rounded-full before:absolute before:inset-x-0 before:-inset-y-1.5 before:content-[''] rounded-full border border-white/15 bg-[#001F3F]/70 px-3 text-xs text-white/80 backdrop-blur-md transition-colors hover:border-white/30 hover:text-white disabled:opacity-60"
 
   if (!isConnected || !address) {
+    const retrySignIn = Boolean(privy.enabled && privy.sessionError && privy.selectedAddress)
     return (
       <div className="fixed right-3 top-3 z-30" style={{ top: "max(0.75rem, env(safe-area-inset-top))" }}>
-        <button type="button" onClick={onConnect} disabled={isLoading} className={pillClass} aria-label="Connect wallet">
+        <button type="button" onClick={onConnect} disabled={isLoading} className={pillClass} aria-label={retrySignIn ? "Retry wallet sign-in" : "Connect wallet"}>
           <Wallet className="size-3.5" aria-hidden="true" />
-          <span>{isLoading ? "Connecting…" : "Connect"}</span>
+          <span>{isLoading ? "Connecting…" : retrySignIn ? "Retry sign-in" : "Connect"}</span>
         </button>
       </div>
     )

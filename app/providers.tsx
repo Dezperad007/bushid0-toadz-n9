@@ -8,6 +8,7 @@ import { base } from "viem/chains"
 import { wagmiConfig } from "@/lib/wagmi-config"
 import { isPrivyEnabled } from "@/lib/privy/client-env"
 import { immediateHostMode } from "@/lib/privy/environment"
+import { rememberPrivyOAuthReturn } from "@/lib/privy/selection"
 import { PrivyRoutingModeContext, resolvePrivyRoutingMode, type PrivyRoutingMode } from "@/lib/privy/routing-mode"
 import dynamic from "next/dynamic"
 
@@ -22,6 +23,10 @@ export function Providers({ children }: { children: React.ReactNode }) {
   const [mode, setMode] = useState<"pending" | "legacy" | "browser">(isPrivyEnabled ? "pending" : "legacy")
   useEffect(() => {
     if (!isPrivyEnabled) return
+    // Finish a Google/social redirect immediately: Privy must mount to
+    // exchange ?privy_oauth_* (and we remember the flag in case the SDK
+    // later strips the query string). Do not wait on the mini-app probe.
+    if (rememberPrivyOAuthReturn(window.location.search)) { setMode("browser"); return }
     // Coinbase Wallet's in-app browser keeps its existing injected wallet rail.
     // Resolve it immediately: leaving it "pending" would block the wallet hook,
     // the SDK probe and the agent forever.

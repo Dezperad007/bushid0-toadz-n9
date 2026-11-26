@@ -109,3 +109,8 @@ test("stored wallet addresses are validated and storage failures are safe", () =
   config.markPrivyDisconnected(true)
   config.rememberActivePrivyWallet(null)
 })
+
+test("Google OAuth return skips the mini-app probe so Privy can mount and finish login", async () => {
+  const providers = await requireRead("../app/providers.tsx")
+  assert.match(providers, /rememberPrivyOAuthReturn\(window\.location\.search\)\) \{ setMode\("browser"\); return \}/)
+})

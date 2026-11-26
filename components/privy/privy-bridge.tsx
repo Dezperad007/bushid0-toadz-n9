@@ -20,7 +20,7 @@ import {
 import {
   beginPrivyWalletTransition, createPrivyWalletSession, retryPrivyWalletSession,
 } from "@/lib/privy/session"
-import { chooseAdoptionTarget, choosePrivyWallet, OAUTH_RETURN_WINDOW_MS, resumedOnboardingSince } from "@/lib/privy/selection"
+import { chooseAdoptionTarget, choosePrivyWallet, OAUTH_RETURN_WINDOW_MS, privyUserWalletAddress, resumedOnboardingSince, isPrivyOAuthReturn, hasPrivyOAuthReturnFlag, clearPrivyOAuthReturnFlag, rememberPrivyOAuthReturn } from "@/lib/privy/selection"
 import { PrivyBridgeContext, type PrivyBridgeValue, type PrivyWalletView } from "@/lib/privy/react-context"
 
 function walletName(wallet: Pick<ConnectedWallet, "meta" | "walletClientType">): string {
@@ -38,9 +38,16 @@ export function PrivyBridge({ children }: { children: ReactNode }) {
   // pressed" marker is lost, so after a Disconnect the returning login was never
   // adopted (the user landed back "not connected"). Resume it from storage, but
   // only on the actual OAuth return load.
-  const [resumedSince] = useState(() => typeof window === "undefined"
-    ? null
-    : resumedOnboardingSince(readPrivyOnboarding(), window.location.search, Date.now()))
+  const [resumedSince] = useState(() => {
+    if (typeof window === "undefined") return null
+    rememberPrivyOAuthReturn(window.location.search)
+    return resumedOnboardingSince(
+      readPrivyOnboarding(),
+      window.location.search,
+      Date.now(),
+      isPrivyOAuthReturn(window.location.search) || hasPrivyOAuthReturnFlag(),
+    )
+  })
   const onboardingSinceRef = useRef<number | null>(resumedSince)
   const connectedRef = useRef(false)
   const onboardingWindowRef = useRef<number | undefined>(resumedSince !== null ? OAUTH_RETURN_WINDOW_MS : undefined)
@@ -50,7 +57,7 @@ export function PrivyBridge({ children }: { children: ReactNode }) {
   const { connectWallet } = useConnectWallet({ onSuccess: ({ wallet }) => adopt(wallet.address) })
   const { connectOrCreateWallet } = useConnectOrCreateWallet({ onSuccess: ({ wallet }) => adopt(wallet.address) })
   useLinkAccount({ onSuccess: ({ linkedAccount }) => { if (linkedAccount.type === "wallet") adopt((linkedAccount as { address?: string }).address) } })
-  useLogin({ onComplete: ({ user, wasAlreadyAuthenticated }) => { if (!wasAlreadyAuthenticated && onboardingSinceRef.current !== null) adopt(user.wallet?.address) } })
+  useLogin({ onComplete: ({ user }) => { if (onboardingSinceRef.current !== null) adopt(privyUserWalletAddress(user)) } })
   useCreateWallet({ onSuccess: ({ wallet }) => { if (onboardingSinceRef.current !== null) adopt(wallet.address) } })
   const { wallets, ready: walletsReady } = useWallets()
   const { setActiveWallet } = useSetActiveWallet()
@@ -193,7 +200,7 @@ export function PrivyBridge({ children }: { children: ReactNode }) {
       setPendingAdopt(null)
       onboardingSinceRef.current = null
       onboardingWindowRef.current = undefined
-      markPrivyOnboarding(null)
+      markPrivyOnboarding(null); clearPrivyOAuthReturnFlag()
       if (userDisconnected) {
         setUserDisconnected(false)
         markPrivyDisconnected(false)
@@ -267,17 +274,24 @@ export function PrivyBridge({ children }: { children: ReactNode }) {
     // with nothing connected, every entry point gets the full login.
     if (mode === "wallets" && connectedRef.current) { connectWallet({ walletChainType: "ethereum-only" }); return }
     if (mode !== "fresh" && authenticated && connectedRef.current) { linkWallet({ walletChainType: "ethereum-only" }); return }
-    // A Privy session that isn't connected here (e.g. a social login that
-    // never finished on our side) used to open linkWallet, which only lists
-    // wallets. End that half session so the full login (wallets + email +
-    // Google) always shows. This only signs out of Privy; no funds or keys move.
+    // A Google/email login can leave Privy authenticated with an embedded
+    // wallet that this app never adopted (redirect return, delayed wallet
+    // creation, or a stale connectedAt). Connect must finish that session,
+    // not log the user out of the wallet they just made.
+    if (mode !== "fresh" && authenticated && !connectedRef.current) {
+      const existing = wallets.find((wallet) => isEmbeddedWallet(wallet.walletClientType)) ?? wallets[0]
+      if (existing) { adopt(existing.address); return }
+    }
+    // Authenticated with no wallet (or "use email or Google instead"): end the
+    // half session so the full login (wallets + email + Google) can show.
+    // This only signs out of Privy; no funds or keys move.
     if (authenticated) {
       try { await logout() } catch { /* already signed out */ }
       onboardingSinceRef.current = Date.now()
       markPrivyOnboarding(onboardingSinceRef.current)
     }
     connectOrCreateWallet()
-  }, [authenticated, connectWallet, connectOrCreateWallet, linkWallet, logout])
+  }, [adopt, authenticated, connectWallet, connectOrCreateWallet, linkWallet, logout, wallets])
 
   const selectWallet = useCallback(async (address: string) => {
     const selected = wallets.find((wallet) => wallet.address.toLowerCase() === address.toLowerCase())
@@ -326,7 +340,7 @@ export function PrivyBridge({ children }: { children: ReactNode }) {
     setPendingAdopt(null)
     onboardingSinceRef.current = null
     onboardingWindowRef.current = undefined
-    markPrivyOnboarding(null)
+    markPrivyOnboarding(null); clearPrivyOAuthReturnFlag()
     await clearWalletSession()
     try {
       // Forget every external connector (so the next Connect asks the

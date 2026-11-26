@@ -684,6 +684,10 @@ export default function BushidoToadzHome() {
     if (authLoading) return // wait for Quick Auth to settle before choosing the wallet path
 
     const addr = wallet.address
+    // Drop the previous wallet's points immediately so a switch never flashes the wrong total.
+    setUserPoints(null)
+    setTokenValue(null)
+    setCooldownStatus(null)
 
     const syncPointsFromServer = async () => {
       try {
@@ -738,7 +742,11 @@ export default function BushidoToadzHome() {
   useEffect(() => {
     const fid = user?.fid
     const addr = wallet.address
-    if (!fid && !addr) return
+    if (!fid && !addr) {
+      setSavedProfile(null)
+      return
+    }
+    setSavedProfile(null)
 
     const loadSavedProfile = async () => {
       try {

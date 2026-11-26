@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import { readFile } from "node:fs/promises"
-import { chooseAdoptionTarget, ONBOARDING_WINDOW_MS, OAUTH_RETURN_WINDOW_MS, isPrivyOAuthReturn, resumedOnboardingSince } from "../lib/privy/selection.ts"
+import { chooseAdoptionTarget, ONBOARDING_WINDOW_MS, OAUTH_RETURN_WINDOW_MS, isPrivyOAuthReturn, resumedOnboardingSince, privyUserWalletAddress } from "../lib/privy/selection.ts"
 
 const A = `0x${"a".repeat(40)}`
 const B = `0x${"b".repeat(40)}`
@@ -76,7 +76,8 @@ test("bridge wiring: Connect saves the onboarding marker; the bridge resumes it 
   const src = await readFile(new URL("../components/privy/privy-bridge.tsx", import.meta.url), "utf8")
   const onboard = src.slice(src.indexOf("const chooseOnboard"), src.indexOf("const selectWallet"))
   assert.match(onboard, /markPrivyOnboarding\(onboardingSinceRef\.current\)/)
-  assert.match(src, /resumedOnboardingSince\(readPrivyOnboarding\(\), window\.location\.search/)
+  assert.match(src, /resumedOnboardingSince\(/)
+  assert.match(src, /isPrivyOAuthReturn\(window\.location\.search\) \|\| hasPrivyOAuthReturnFlag\(\)/)
   assert.match(src, /useRef<number \| null>\(resumedSince\)/)
   const disconnect = src.slice(src.indexOf("const disconnect = useCallback"), src.indexOf("const isConnected ="))
   assert.match(disconnect, /markPrivyOnboarding\(null\)/)
@@ -91,12 +92,42 @@ test("wallet selector: with nothing connected every entry opens the full login (
   // Wallet-only modals (connectWallet / linkWallet) only while a wallet is connected here.
   assert.match(onboard, /mode === "wallets" && connectedRef\.current\) \{ connectWallet/)
   assert.match(onboard, /authenticated && connectedRef\.current\) \{ linkWallet/)
-  // A half-finished Privy session is ended so the full login shows, then the full login opens.
+  // A half-finished Google/email session is adopted, not logged out.
+  assert.match(onboard, /mode !== "fresh" && authenticated && !connectedRef\.current/)
+  assert.match(onboard, /adopt\(existing\.address\)/)
+  assert.match(onboard, /isEmbeddedWallet\(wallet\.walletClientType\)/)
+  // Logout only when there is no wallet to adopt, or the user asked to switch account.
   assert.match(onboard, /if \(authenticated\) \{\s*try \{ await logout\(\) \}/)
   assert.match(onboard, /connectOrCreateWallet\(\)\s*\}, \[/)
+  assert.match(src, /useLogin\(\{ onComplete: \(\{ user \}\) => \{ if \(onboardingSinceRef\.current !== null\) adopt\(privyUserWalletAddress\(user\)\)/)
   assert.match(src, /connectedRef\.current = isConnected/)
   assert.match(src, /loginWithEmailOrSocial: \(\) => \{ void chooseOnboard\("fresh"\) \}/)
   const picker = await readFile(new URL("../components/privy/privy-wallet-picker.tsx", import.meta.url), "utf8")
   assert.match(picker, /privy\.loginWithEmailOrSocial\(\)/)
   assert.match(picker, /Use email or Google instead/)
+})
+
+test("re-login with the same Google account adopts the existing embedded wallet even if connectedAt is old", () => {
+  const wallets = [{ address: B, connectedAt: now - 86_400_000, walletClientType: "privy" }]
+  const state = { pendingAdopt: null, onboardingSince: now, currentAddress: null, now: now + 2_000 }
+  assert.equal(chooseAdoptionTarget(wallets, state)?.address, B)
+  // A stale injected connector is still never adopted.
+  assert.equal(chooseAdoptionTarget([{ address: A, connectedAt: now - 86_400_000, walletClientType: "metamask" }], state), null)
+})
+
+test("privyUserWalletAddress prefers the embedded wallet on the user object", () => {
+  assert.equal(privyUserWalletAddress({ wallet: { address: A } }), A)
+  assert.equal(privyUserWalletAddress({
+    linkedAccounts: [
+      { type: "google_oauth", address: undefined },
+      { type: "wallet", address: A, walletClientType: "metamask" },
+      { type: "wallet", address: B, walletClientType: "privy" },
+    ],
+  }), B)
+  assert.equal(privyUserWalletAddress({ linkedAccounts: [] }), undefined)
+})
+
+test("OAuth return detection still works when a caller passes the session flag after the URL was stripped", () => {
+  assert.equal(resumedOnboardingSince(String(now), "", now + 1_000, true), now)
+  assert.equal(resumedOnboardingSince(String(now), "", now + 1_000, false), null)
 })

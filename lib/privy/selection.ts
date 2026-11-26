@@ -6,6 +6,22 @@ export type PrivySelection = {
   walletClientType?: string
 }
 
+export function isEmbeddedSelection(wallet: Pick<PrivySelection, "embedded" | "isEmbedded" | "walletClientType">): boolean {
+  return wallet.embedded === true || wallet.isEmbedded === true || (wallet.walletClientType ?? "").startsWith("privy") || wallet.walletClientType === "embedded"
+}
+
+/** Address of the embedded (or first) wallet on a Privy user, if any. */
+export function privyUserWalletAddress(user: {
+  wallet?: { address?: string } | null
+  linkedAccounts?: ReadonlyArray<{ type?: string; address?: string; walletClientType?: string; connectorType?: string }>
+} | null | undefined): string | undefined {
+  if (user?.wallet?.address) return user.wallet.address
+  const accounts = user?.linkedAccounts ?? []
+  const wallets = accounts.filter((account) => account.type === "wallet" && typeof account.address === "string")
+  const embedded = wallets.find((account) => isEmbeddedSelection({ walletClientType: account.walletClientType ?? account.connectorType }))
+  return (embedded ?? wallets[0])?.address
+}
+
 /** Selection is deterministic. A restored wallet must precede a 30-second
  * new-connection preference, otherwise reconnect can undo the user's choice. */
 export function choosePrivyWallet<T extends PrivySelection>(
@@ -18,7 +34,14 @@ export function choosePrivyWallet<T extends PrivySelection>(
     : null
   const newest = [...wallets].sort((a, b) => b.connectedAt - a.connectedAt)[0]
   // A new wallet is a deliberate choice, except for the ordinary page restore.
-  if (identity.currentAddress) return find(identity.currentAddress)
+  if (identity.currentAddress) {
+    const current = find(identity.currentAddress)
+    if (current) return current
+    // accountsChanged: the selected address left the connector. Follow the
+    // replacement instead of staying stuck on a wallet that is no longer there.
+    if (newest.connectedAt > identity.now - 30_000) return newest
+    return find(identity.rememberedAddress) ?? find(identity.wagmiAddress) ?? newest
+  }
   const remembered = find(identity.rememberedAddress)
   // Only a genuinely new wallet outranks the remembered selection. A connector
   // can refresh the existing wallet's connectedAt field during restoration; that
@@ -26,7 +49,7 @@ export function choosePrivyWallet<T extends PrivySelection>(
   if (newest.connectedAt > identity.now - 30_000 && newest.address.toLowerCase() !== remembered?.address.toLowerCase()) return newest
   if (remembered) return remembered
   if (newest.connectedAt > identity.now - 30_000) return newest
-  return remembered ?? find(identity.wagmiAddress) ?? wallets.find((wallet) => !(wallet.embedded ?? wallet.isEmbedded ?? wallet.walletClientType?.startsWith("privy"))) ?? wallets[0]
+  return remembered ?? find(identity.wagmiAddress) ?? wallets.find((wallet) => !isEmbeddedSelection(wallet)) ?? wallets[0]
 }
 
 /** After an explicit Connect / "Connect another wallet", only the wallet the
@@ -48,9 +71,14 @@ export function chooseAdoptionTarget<T extends PrivySelection>(
   const since = state.onboardingSince
   if (since === null || state.now - since >= (state.windowMs ?? ONBOARDING_WINDOW_MS)) return null
   const current = state.currentAddress?.toLowerCase() ?? null
-  return [...wallets]
+  const fresh = [...wallets]
     .filter((wallet) => wallet.connectedAt >= since && wallet.address.toLowerCase() !== current)
     .sort((a, b) => b.connectedAt - a.connectedAt)[0] ?? null
+  if (fresh) return fresh
+  // Re-login with the same Google/email account reuses the existing embedded
+  // wallet, whose connectedAt is often the original creation time (too old to
+  // look "fresh"). Adopt that wallet, never a stale injected one.
+  return wallets.find((wallet) => isEmbeddedSelection(wallet) && wallet.address.toLowerCase() !== current) ?? null
 }
 
 /** True when this page load is the return leg of a Privy OAuth redirect. */
@@ -59,11 +87,30 @@ export function isPrivyOAuthReturn(search: string): boolean {
   return params.has("privy_oauth_code") || params.has("privy_oauth_state")
 }
 
+/** Survives Privy stripping ?privy_oauth_* from the URL, and the brief
+ * legacy-tree probe that runs before Privy mounts on this app. */
+export const PRIVY_OAUTH_RETURN_FLAG = "bt_privy_oauth_return"
+
+export function rememberPrivyOAuthReturn(search: string): boolean {
+  if (!isPrivyOAuthReturn(search)) return false
+  try { sessionStorage.setItem(PRIVY_OAUTH_RETURN_FLAG, "1") } catch { /* storage may be blocked */ }
+  return true
+}
+
+export function hasPrivyOAuthReturnFlag(): boolean {
+  try { return sessionStorage.getItem(PRIVY_OAUTH_RETURN_FLAG) === "1" } catch { return false }
+}
+
+export function clearPrivyOAuthReturnFlag(): void {
+  try { sessionStorage.removeItem(PRIVY_OAUTH_RETURN_FLAG) } catch { /* ignore */ }
+}
+
 /** The onboarding start saved before an OAuth redirect, if this load is its
  * return and it is recent enough. Anything else (plain reloads included) never
- * resumes onboarding, so a stale remembered wallet still can't be auto-adopted. */
-export function resumedOnboardingSince(stored: string | null, search: string, now: number): number | null {
-  if (!stored || !isPrivyOAuthReturn(search)) return null
+ * resumes onboarding, so a stale remembered wallet still can't be auto-adopted.
+ * `oauthReturn` lets the caller pass a session flag after Privy strips the URL. */
+export function resumedOnboardingSince(stored: string | null, search: string, now: number, oauthReturn = isPrivyOAuthReturn(search)): number | null {
+  if (!stored || !oauthReturn) return null
   const since = Number(stored)
   if (!Number.isFinite(since) || since > now || now - since >= OAUTH_RETURN_WINDOW_MS) return null
   return since

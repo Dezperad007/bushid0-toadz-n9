@@ -25,3 +25,11 @@ test("A-B-A keeps old session callbacks unable to select a disconnected address"
   assert.equal(choosePrivyWallet(wallets, { currentAddress: B.address, rememberedAddress: A.address, now: 100_000 })?.address, B.address)
   assert.equal(choosePrivyWallet(wallets, { currentAddress: A.address, rememberedAddress: B.address, now: 200_000 })?.address, A.address)
 })
+
+test("accountsChanged: when the selected address leaves the connector, follow the replacement", () => {
+  const C = { address: `0x${"c".repeat(40)}`, connectedAt: 9_900, isEmbedded: false }
+  // A was selected, the connector switched A -> C.
+  assert.equal(choosePrivyWallet([C, B], { currentAddress: A.address, rememberedAddress: A.address, now: 10_000 })?.address, C.address)
+  // The still-selected address stays selected when it is still in the list.
+  assert.equal(choosePrivyWallet([C, A], { currentAddress: A.address, rememberedAddress: A.address, now: 10_000 })?.address, A.address)
+})
