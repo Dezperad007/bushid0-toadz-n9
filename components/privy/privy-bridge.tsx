@@ -12,10 +12,11 @@ import { clearWalletSession } from "@/lib/siwe-core"
 import { clearWalletSessionToken } from "@/lib/auth-fetch"
 import { markPrivyBridgeActive, setPrivyHostMode } from "@/lib/privy/bridge-status"
 import { registerPrivyProvider } from "@/lib/privy/provider"
-import { clearLegacyWalletState, markUserDisconnected, writeActiveWallet } from "@/lib/wallet-providers"
+import { clearLegacyWalletState, clearWagmiConnectionStorage, markUserDisconnected, writeActiveWallet } from "@/lib/wallet-providers"
 import {
   isEmbeddedWallet, markPrivyDisconnected, readActivePrivyWallet,
   rememberActivePrivyWallet, wasPrivyDisconnected, markPrivyOnboarding, readPrivyOnboarding,
+  WALLET_SETUP_TIMEOUT_MS,
 } from "@/lib/privy/config"
 import {
   beginPrivyWalletTransition, createPrivyWalletSession, retryPrivyWalletSession,
@@ -54,11 +55,24 @@ export function PrivyBridge({ children }: { children: ReactNode }) {
   const adopt = useCallback((address: unknown) => {
     if (typeof address === "string" && /^0x[0-9a-fA-F]{40}$/.test(address)) setPendingAdopt(address.toLowerCase())
   }, [])
-  const { connectWallet } = useConnectWallet({ onSuccess: ({ wallet }) => adopt(wallet.address) })
-  const { connectOrCreateWallet } = useConnectOrCreateWallet({ onSuccess: ({ wallet }) => adopt(wallet.address) })
-  useLinkAccount({ onSuccess: ({ linkedAccount }) => { if (linkedAccount.type === "wallet") adopt((linkedAccount as { address?: string }).address) } })
-  useLogin({ onComplete: ({ user }) => { if (onboardingSinceRef.current !== null) adopt(privyUserWalletAddress(user)) } })
-  useCreateWallet({ onSuccess: ({ wallet }) => { if (onboardingSinceRef.current !== null) adopt(wallet.address) } })
+  const cancelOnboardingRef = useRef<() => void>(() => {})
+  const { connectWallet } = useConnectWallet({
+    onSuccess: ({ wallet }) => adopt(wallet.address),
+    onError: () => cancelOnboardingRef.current(),
+  })
+  const { connectOrCreateWallet } = useConnectOrCreateWallet({
+    onSuccess: ({ wallet }) => adopt(wallet.address),
+    onError: () => cancelOnboardingRef.current(),
+  })
+  useLinkAccount({
+    onSuccess: ({ linkedAccount }) => { if (linkedAccount.type === "wallet") adopt((linkedAccount as { address?: string }).address) },
+    onError: () => cancelOnboardingRef.current(),
+  })
+  useLogin({
+    onComplete: ({ user }) => { if (onboardingSinceRef.current !== null) adopt(privyUserWalletAddress(user)) },
+    onError: () => cancelOnboardingRef.current(),
+  })
+  const { createWallet } = useCreateWallet({ onSuccess: ({ wallet }) => { if (onboardingSinceRef.current !== null) adopt(wallet.address) } })
   const { wallets, ready: walletsReady } = useWallets()
   const { setActiveWallet } = useSetActiveWallet()
   const { address: wagmiAddress } = useAccount()
@@ -77,6 +91,13 @@ export function PrivyBridge({ children }: { children: ReactNode }) {
   const generationRef = useRef(0)
   const queueRef = useRef<Promise<unknown>>(Promise.resolve())
   const previousAuthRef = useRef<boolean | null>(null)
+  const walletsRef = useRef(wallets)
+  walletsRef.current = wallets
+  const staleAddressesRef = useRef<Set<string>>(new Set())
+  const createWalletRef = useRef(createWallet)
+  createWalletRef.current = createWallet
+  const [walletSetupStuck, setWalletSetupStuck] = useState(false)
+  const setupStartedAtRef = useRef<number | null>(null)
   const activeWallet = wallets.find((wallet) => wallet.address.toLowerCase() === selectedAddress?.toLowerCase()) ?? null
 
   const viewWallets: PrivyWalletView[] = wallets.map((wallet) => ({
@@ -94,6 +115,7 @@ export function PrivyBridge({ children }: { children: ReactNode }) {
     setSelectedAddress(null)
     setEstablishedAddress(null)
     setChainId(null)
+    setBusy(false)
     registerPrivyProvider(null)
     markPrivyBridgeActive(false)
     writeActiveWallet(null)
@@ -120,6 +142,22 @@ export function PrivyBridge({ children }: { children: ReactNode }) {
     rememberActivePrivyWallet(null)
     setSessionError(false)
   }, [invalidate])
+
+  const cancelOnboarding = useCallback(() => {
+    // Closing or canceling the Privy/Coinbase modal must not leave a half
+    // session or a remembered connector that auto-opens on the next Connect.
+    setPendingAdopt(null)
+    onboardingSinceRef.current = null
+    onboardingWindowRef.current = undefined
+    markPrivyOnboarding(null)
+    clearPrivyOAuthReturnFlag()
+    setupStartedAtRef.current = null
+    setWalletSetupStuck(false)
+    setBusy(false)
+    setError(null)
+    clearWagmiConnectionStorage()
+  }, [])
+  cancelOnboardingRef.current = cancelOnboarding
 
   const synchronize = useCallback(async (
     selected: ConnectedWallet,
@@ -189,18 +227,28 @@ export function PrivyBridge({ children }: { children: ReactNode }) {
     const authChanged = previousAuthRef.current !== null && previousAuthRef.current !== authenticated
     if (authChanged) forget()
     previousAuthRef.current = authenticated
+    // Once the previous session's wallets have actually left the list, they
+    // can be forgotten: a later re-login with the same Google account reuses
+    // the same address and must be allowed to adopt it.
+    if (staleAddressesRef.current.size && ![...staleAddressesRef.current].some((address) => wallets.some((wallet) => wallet.address.toLowerCase() === address))) {
+      staleAddressesRef.current = new Set()
+    }
     const adoptTarget = chooseAdoptionTarget(wallets, {
       pendingAdopt,
       onboardingSince: onboardingSinceRef.current,
       currentAddress: selectedRef.current,
       now: Date.now(),
       windowMs: onboardingWindowRef.current,
+      ignoreAddresses: [...staleAddressesRef.current],
     })
     if (adoptTarget) {
       setPendingAdopt(null)
       onboardingSinceRef.current = null
       onboardingWindowRef.current = undefined
       markPrivyOnboarding(null); clearPrivyOAuthReturnFlag()
+      staleAddressesRef.current = new Set()
+      setupStartedAtRef.current = null
+      setWalletSetupStuck(false)
       if (userDisconnected) {
         setUserDisconnected(false)
         markPrivyDisconnected(false)
@@ -260,6 +308,53 @@ export function PrivyBridge({ children }: { children: ReactNode }) {
   // "login": the main Connect. Always offers wallets + email + Google unless a
   //   wallet is already connected here (then it links another wallet).
   // "fresh": Sign in with email or Google instead (switches account).
+  const snapshotStaleWallets = useCallback(() => {
+    staleAddressesRef.current = new Set(walletsRef.current.map((wallet) => wallet.address.toLowerCase()))
+  }, [])
+
+  const endPrivySession = useCallback(async () => {
+    snapshotStaleWallets()
+    forget()
+    setUserDisconnected(true)
+    markPrivyDisconnected(true)
+    markUserDisconnected(true)
+    setPendingAdopt(null)
+    setWalletSetupStuck(false)
+    setupStartedAtRef.current = null
+    clearLegacyWalletState()
+    clearWagmiConnectionStorage()
+    await clearWalletSession()
+    try {
+      await Promise.all(walletsRef.current.filter((wallet) => !isEmbeddedWallet(wallet.walletClientType)).map(async (wallet) => {
+        try { wallet.disconnect() } catch { /* connector already gone */ }
+      }))
+      if (authenticated) await logout()
+    } finally {
+      await clearWalletSession()
+    }
+  }, [authenticated, forget, logout, snapshotStaleWallets])
+
+  const retryWalletSetup = useCallback(async () => {
+    setError(null)
+    setWalletSetupStuck(false)
+    setupStartedAtRef.current = Date.now()
+    const existing = walletsRef.current.find((wallet) => isEmbeddedWallet(wallet.walletClientType)) ?? walletsRef.current[0]
+    if (existing) { adopt(existing.address); return }
+    if (selectedRef.current) {
+      const selected = walletsRef.current.find((wallet) => wallet.address.toLowerCase() === selectedRef.current)
+      if (selected) { adopt(selected.address); return }
+    }
+    try {
+      const wallet = await createWalletRef.current()
+      adopt(wallet?.address)
+    } catch (cause) {
+      const existingAfter = walletsRef.current.find((wallet) => isEmbeddedWallet(wallet.walletClientType)) ?? walletsRef.current[0]
+      if (existingAfter) { adopt(existingAfter.address); return }
+      setWalletSetupStuck(true)
+      setError(cause instanceof Error ? cause.message : "Still setting up your wallet. Please retry.")
+    }
+  }, [adopt])
+
   const chooseOnboard = useCallback(async (mode: "wallets" | "login" | "fresh") => {
     setError(null)
     // The disconnected flag is cleared only once a wallet is actually chosen
@@ -270,6 +365,7 @@ export function PrivyBridge({ children }: { children: ReactNode }) {
     onboardingWindowRef.current = undefined
     markPrivyOnboarding(onboardingSinceRef.current)
     clearLegacyWalletState()
+    if (!connectedRef.current) clearWagmiConnectionStorage()
     // Wallet-only list just for adding a wallet while one is connected here;
     // with nothing connected, every entry point gets the full login.
     if (mode === "wallets" && connectedRef.current) { connectWallet({ walletChainType: "ethereum-only" }); return }
@@ -281,17 +377,23 @@ export function PrivyBridge({ children }: { children: ReactNode }) {
     if (mode !== "fresh" && authenticated && !connectedRef.current) {
       const existing = wallets.find((wallet) => isEmbeddedWallet(wallet.walletClientType)) ?? wallets[0]
       if (existing) { adopt(existing.address); return }
+      // Brand-new Google/email: the embedded wallet is still being created.
+      // Logging out here used to abort Privy's "Creating your wallet" step.
+      if (onboardingSinceRef.current !== null) {
+        setupStartedAtRef.current ??= Date.now()
+        void retryWalletSetup()
+        return
+      }
     }
-    // Authenticated with no wallet (or "use email or Google instead"): end the
-    // half session so the full login (wallets + email + Google) can show.
-    // This only signs out of Privy; no funds or keys move.
+    // "Use email or Google instead", or a leftover session with no wallet to
+    // finish: end Privy fully so the next Google account starts clean.
     if (authenticated) {
-      try { await logout() } catch { /* already signed out */ }
+      await endPrivySession()
       onboardingSinceRef.current = Date.now()
       markPrivyOnboarding(onboardingSinceRef.current)
     }
     connectOrCreateWallet()
-  }, [adopt, authenticated, connectWallet, connectOrCreateWallet, linkWallet, logout, wallets])
+  }, [adopt, authenticated, connectWallet, connectOrCreateWallet, endPrivySession, linkWallet, retryWalletSetup, wallets])
 
   const selectWallet = useCallback(async (address: string) => {
     const selected = wallets.find((wallet) => wallet.address.toLowerCase() === address.toLowerCase())
@@ -330,13 +432,17 @@ export function PrivyBridge({ children }: { children: ReactNode }) {
   }, [activeWallet])
 
   const disconnect = useCallback(async () => {
+    snapshotStaleWallets()
     forget()
     setUserDisconnected(true)
     setError(null)
     setBusy(false)
+    setWalletSetupStuck(false)
+    setupStartedAtRef.current = null
     markPrivyDisconnected(true)
     markUserDisconnected(true)
     clearLegacyWalletState()
+    clearWagmiConnectionStorage()
     setPendingAdopt(null)
     onboardingSinceRef.current = null
     onboardingWindowRef.current = undefined
@@ -352,7 +458,25 @@ export function PrivyBridge({ children }: { children: ReactNode }) {
     } finally {
       await clearWalletSession()
     }
-  }, [authenticated, logout, wallets, forget])
+  }, [authenticated, logout, wallets, forget, snapshotStaleWallets])
+
+  // Brand-new Google/email accounts: Privy shows an uncloseable "Creating your
+  // wallet" screen until create() resolves. If it hangs, or the wallet never
+  // appears in useWallets, offer Retry instead of spinning forever.
+  const waitingForWallet = Boolean(
+    !userDisconnected && authenticated && !establishedAddress && (onboardingSinceRef.current !== null || busy || walletSetupStuck),
+  )
+  useEffect(() => {
+    if (!waitingForWallet) {
+      setupStartedAtRef.current = null
+      if (walletSetupStuck) setWalletSetupStuck(false)
+      return
+    }
+    setupStartedAtRef.current ??= Date.now()
+    const remaining = WALLET_SETUP_TIMEOUT_MS - (Date.now() - setupStartedAtRef.current)
+    const timer = setTimeout(() => setWalletSetupStuck(true), Math.max(0, remaining))
+    return () => clearTimeout(timer)
+  }, [waitingForWallet, walletSetupStuck, walletsKey, pendingAdopt, busy, authenticated, userDisconnected, establishedAddress])
 
   const isConnected = !userDisconnected && !!activeWallet && !!establishedAddress
     && establishedAddress.toLowerCase() === activeWallet.address.toLowerCase()
@@ -370,12 +494,15 @@ export function PrivyBridge({ children }: { children: ReactNode }) {
     error: ready ? error : null,
     sessionError,
     sdkError: !!sdkInitError,
+    walletSetupPending: waitingForWallet && !walletSetupStuck,
+    walletSetupStuck,
     connect: () => { void chooseOnboard("wallets") },
     login: () => { void chooseOnboard("login") },
     loginWithEmailOrSocial: () => { void chooseOnboard("fresh") },
     selectWallet,
     switchToBase,
     disconnect,
+    retryWalletSetup: () => { void retryWalletSetup() },
     clearSessionError: () => setSessionError(false),
   }
   return <PrivyBridgeContext.Provider value={value}>{children}</PrivyBridgeContext.Provider>

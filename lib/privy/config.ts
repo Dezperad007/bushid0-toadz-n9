@@ -5,6 +5,9 @@ export const PRIVY_DISCONNECTED_KEY = "bt_privy_disconnected"
 /** When Connect/login was pressed; survives the Google/social OAuth redirect. */
 export const PRIVY_ONBOARDING_KEY = "bt_privy_onboarding"
 
+/** If a new embedded wallet hasn't appeared by then, offer Retry instead of spinning forever. */
+export const WALLET_SETUP_TIMEOUT_MS = 15_000
+
 export const PRIVY_APPEARANCE = {
   theme: "#001F3F",
   accentColor: "#e0b23a",

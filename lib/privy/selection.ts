@@ -62,23 +62,36 @@ export const ONBOARDING_WINDOW_MS = 180_000
 export const OAUTH_RETURN_WINDOW_MS = 15 * 60_000
 export function chooseAdoptionTarget<T extends PrivySelection>(
   wallets: readonly T[],
-  state: { pendingAdopt: string | null; onboardingSince: number | null; currentAddress: string | null; now: number; windowMs?: number },
+  state: {
+    pendingAdopt: string | null
+    onboardingSince: number | null
+    currentAddress: string | null
+    now: number
+    windowMs?: number
+    /** Addresses left over from the previous Privy session (Google A → B). Never auto-adopted. */
+    ignoreAddresses?: readonly string[]
+  },
 ): T | null {
+  const ignored = new Set((state.ignoreAddresses ?? []).map((address) => address.toLowerCase()))
+  const usable = wallets.filter((wallet) => !ignored.has(wallet.address.toLowerCase()))
   if (state.pendingAdopt) {
     const pending = state.pendingAdopt.toLowerCase()
-    return wallets.find((wallet) => wallet.address.toLowerCase() === pending) ?? null
+    // A success callback may name a leftover wallet from the session we just ended.
+    if (ignored.has(pending)) return null
+    return usable.find((wallet) => wallet.address.toLowerCase() === pending) ?? null
   }
   const since = state.onboardingSince
   if (since === null || state.now - since >= (state.windowMs ?? ONBOARDING_WINDOW_MS)) return null
   const current = state.currentAddress?.toLowerCase() ?? null
-  const fresh = [...wallets]
+  const fresh = [...usable]
     .filter((wallet) => wallet.connectedAt >= since && wallet.address.toLowerCase() !== current)
     .sort((a, b) => b.connectedAt - a.connectedAt)[0] ?? null
   if (fresh) return fresh
   // Re-login with the same Google/email account reuses the existing embedded
   // wallet, whose connectedAt is often the original creation time (too old to
-  // look "fresh"). Adopt that wallet, never a stale injected one.
-  return wallets.find((wallet) => isEmbeddedSelection(wallet) && wallet.address.toLowerCase() !== current) ?? null
+  // look "fresh"). Adopt that wallet, never a stale injected one, and never a
+  // leftover from the account we just signed out of.
+  return usable.find((wallet) => isEmbeddedSelection(wallet) && wallet.address.toLowerCase() !== current) ?? null
 }
 
 /** True when this page load is the return leg of a Privy OAuth redirect. */

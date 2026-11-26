@@ -39,8 +39,9 @@ test("bridge wiring: Connect does not clear the disconnected flag before a choic
   const src = await readFile(new URL("../components/privy/privy-bridge.tsx", import.meta.url), "utf8")
   const onboard = src.slice(src.indexOf("const chooseOnboard"), src.indexOf("const selectWallet"))
   assert.doesNotMatch(onboard, /setUserDisconnected\(false\)|markPrivyDisconnected\(false\)/)
-  assert.match(src, /useConnectWallet\(\{ onSuccess/)
-  assert.match(src, /useConnectOrCreateWallet\(\{ onSuccess/)
+  assert.match(src, /useConnectWallet\(\{/)
+  assert.match(src, /useConnectOrCreateWallet\(\{/)
+  assert.match(src, /onSuccess: \(\{ wallet \}\) => adopt\(wallet.address\)/)
   const disconnect = src.slice(src.indexOf("const disconnect = useCallback"), src.indexOf("const isConnected ="))
   assert.match(disconnect, /wallet\.disconnect\(\)/)
   assert.match(disconnect, /logout\(\)/)
@@ -96,10 +97,12 @@ test("wallet selector: with nothing connected every entry opens the full login (
   assert.match(onboard, /mode !== "fresh" && authenticated && !connectedRef\.current/)
   assert.match(onboard, /adopt\(existing\.address\)/)
   assert.match(onboard, /isEmbeddedWallet\(wallet\.walletClientType\)/)
-  // Logout only when there is no wallet to adopt, or the user asked to switch account.
-  assert.match(onboard, /if \(authenticated\) \{\s*try \{ await logout\(\) \}/)
+  // Logout only when switching accounts or there is no wallet to finish: endPrivySession.
+  assert.match(onboard, /await endPrivySession\(\)/)
+  assert.match(src, /if \(authenticated\) await logout\(\)/)
   assert.match(onboard, /connectOrCreateWallet\(\)\s*\}, \[/)
-  assert.match(src, /useLogin\(\{ onComplete: \(\{ user \}\) => \{ if \(onboardingSinceRef\.current !== null\) adopt\(privyUserWalletAddress\(user\)\)/)
+  assert.match(src, /useLogin\(\{/)
+  assert.match(src, /onComplete: \(\{ user \}\) => \{ if \(onboardingSinceRef\.current !== null\) adopt\(privyUserWalletAddress\(user\)\)/)
   assert.match(src, /connectedRef\.current = isConnected/)
   assert.match(src, /loginWithEmailOrSocial: \(\) => \{ void chooseOnboard\("fresh"\) \}/)
   const picker = await readFile(new URL("../components/privy/privy-wallet-picker.tsx", import.meta.url), "utf8")
@@ -130,4 +133,39 @@ test("privyUserWalletAddress prefers the embedded wallet on the user object", ()
 test("OAuth return detection still works when a caller passes the session flag after the URL was stripped", () => {
   assert.equal(resumedOnboardingSince(String(now), "", now + 1_000, true), now)
   assert.equal(resumedOnboardingSince(String(now), "", now + 1_000, false), null)
+})
+
+test("switching Google accounts never auto-adopts a leftover embedded wallet from the previous session", () => {
+  const wallets = [{ address: B, connectedAt: now - 86_400_000, walletClientType: "privy" }]
+  const state = { pendingAdopt: null, onboardingSince: now, currentAddress: null, now: now + 2_000, ignoreAddresses: [B] }
+  assert.equal(chooseAdoptionTarget(wallets, state), null)
+  // A success callback that still names the old wallet is also ignored.
+  assert.equal(chooseAdoptionTarget(wallets, { ...state, pendingAdopt: B }), null)
+  // A newly created wallet for the next account is adopted.
+  const next = `0x${"c".repeat(40)}`
+  assert.equal(chooseAdoptionTarget(
+    [...wallets, { address: next, connectedAt: now + 10, walletClientType: "privy" }],
+    state,
+  )?.address, next)
+})
+
+test("bridge wiring: mid-create Connect retries setup instead of logging out; disconnect clears wagmi connectors", async () => {
+  const src = await readFile(new URL("../components/privy/privy-bridge.tsx", import.meta.url), "utf8")
+  const onboard = src.slice(src.indexOf("const chooseOnboard"), src.indexOf("const selectWallet"))
+  assert.match(onboard, /void retryWalletSetup\(\)/)
+  assert.match(onboard, /if \(!connectedRef\.current\) clearWagmiConnectionStorage\(\)/)
+  assert.match(src, /onError: \(\) => cancelOnboardingRef\.current\(\)/)
+  assert.match(src, /const cancelOnboarding = useCallback/)
+  assert.match(src, /clearWagmiConnectionStorage\(\)/)
+  const disconnect = src.slice(src.indexOf("const disconnect = useCallback"), src.indexOf("const isConnected =") > -1 ? src.indexOf("const waitingForWallet") : src.length)
+  assert.match(disconnect, /clearWagmiConnectionStorage\(\)/)
+  const entry = await readFile(new URL("../components/privy/privy-entry.tsx", import.meta.url), "utf8")
+  assert.match(entry, /Still setting up your wallet/)
+  assert.match(entry, /retryWalletSetup/)
+  const corner = await readFile(new URL("../components/wallet/wallet-corner.tsx", import.meta.url), "utf8")
+  // The Switch wallet trigger must stay tappable even while a session is loading.
+  const trigger = corner.slice(corner.indexOf("aria-label=\"Wallet menu\"" ) - 80, corner.indexOf("aria-label=\"Wallet menu\"") + 40)
+  assert.doesNotMatch(trigger, /disabled=\{isLoading\}/)
+  assert.match(corner, /openPrivyWalletPicker/)
+  assert.match(corner, /min-h-11 cursor-pointer/)
 })

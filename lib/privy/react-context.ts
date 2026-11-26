@@ -22,6 +22,8 @@ export type PrivyBridgeValue = {
   error: string | null
   sessionError: boolean
   sdkError: boolean
+  walletSetupPending: boolean
+  walletSetupStuck: boolean
   connect: () => void
   login: () => void
   /** Switch to an email/Google account: ends the current Privy session, then opens the full login. */
@@ -29,6 +31,7 @@ export type PrivyBridgeValue = {
   selectWallet: (address: string) => Promise<void>
   switchToBase: () => Promise<boolean>
   disconnect: () => Promise<void>
+  retryWalletSetup: () => void
   clearSessionError: () => void
 }
 
@@ -45,12 +48,15 @@ export const defaultPrivyBridge: PrivyBridgeValue = {
   error: null,
   sessionError: false,
   sdkError: false,
+  walletSetupPending: false,
+  walletSetupStuck: false,
   connect: () => {},
   login: () => {},
   loginWithEmailOrSocial: () => {},
   selectWallet: async () => {},
   switchToBase: async () => false,
   disconnect: async () => {},
+  retryWalletSetup: () => {},
   clearSessionError: () => {},
 }
 

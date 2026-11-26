@@ -460,6 +460,23 @@ export function hostControlsWallet(method: WalletMethod | null | undefined): boo
   return method === "farcaster" || (method === "coinbase" && coinbaseIsHost())
 }
 
+/** Wagmi and Coinbase SDK keys that would otherwise auto-reopen the last connector. */
+export const WAGMI_CONNECTOR_STORAGE_PATTERN = /^(wagmi\.|wc@|WCM_|WALLETCONNECT_|-walletlink:|CBWSDK|cbwsdk\.?|coinbaseWallet)/i
+
+export function clearWagmiConnectionStorage(): void {
+  if (typeof window === "undefined") return
+  const wipe = (storage: Storage) => {
+    const keys: string[] = []
+    for (let i = 0; i < storage.length; i++) {
+      const key = storage.key(i)
+      if (key && WAGMI_CONNECTOR_STORAGE_PATTERN.test(key)) keys.push(key)
+    }
+    for (const key of keys) storage.removeItem(key)
+  }
+  try { wipe(window.localStorage) } catch { /* storage may be blocked */ }
+  try { wipe(window.sessionStorage) } catch { /* storage may be blocked */ }
+}
+
 /** Best-effort: tell the wallet we're done so it won't auto-approve `eth_accounts` next time. */
 export function clearLegacyWalletState() {
   try {

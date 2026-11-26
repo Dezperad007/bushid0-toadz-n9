@@ -17,12 +17,21 @@ export function PrivyWalletPicker() {
   const [copied, setCopied] = useState(false)
   const [opening, setOpening] = useState(false)
 
+  const [queued, setQueued] = useState(false)
   useEffect(() => {
-    const onOpen = () => { setLocalError(""); setOpen(true) }
+    const onOpen = () => {
+      setLocalError("")
+      if (!privy.enabled) return
+      if (!privy.ready) { setQueued(true); return }
+      setOpen(true)
+    }
     window.addEventListener(PRIVY_PICKER_EVENT, onOpen)
     return () => window.removeEventListener(PRIVY_PICKER_EVENT, onOpen)
-  }, [])
-  if (!privy.enabled || !privy.ready) return null
+  }, [privy.enabled, privy.ready])
+  useEffect(() => {
+    if (privy.enabled && privy.ready && queued) { setOpen(true); setQueued(false) }
+  }, [privy.enabled, privy.ready, queued])
+  if (!privy.enabled) return null
 
   const active = privy.wallets.find((wallet) => wallet.address.toLowerCase() === (privy.address ?? privy.selectedAddress)?.toLowerCase())
   const hasActive = Boolean(active)
@@ -74,8 +83,8 @@ export function PrivyWalletPicker() {
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen} modal={false}>
-      <DialogContent className="max-w-sm border-[#e0b23a]/40 bg-[#001F3F] text-white">
+    <Dialog open={open && privy.ready} onOpenChange={setOpen} modal={false}>
+      <DialogContent className="z-[10000] max-w-sm border-[#e0b23a]/40 bg-[#001F3F] text-white">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 font-serif tracking-wide text-[#ffe9a8]">
             <Wallet className="size-5 text-[#e0b23a]" aria-hidden /> Your wallets
@@ -89,7 +98,7 @@ export function PrivyWalletPicker() {
             const selected = wallet.address.toLowerCase() === privy.address?.toLowerCase()
             return (
               <li key={`${wallet.isEmbedded}:${wallet.address}`}>
-                <button type="button" disabled={pending !== null || privy.isLoading} onClick={() => select(wallet.address)} className={row} aria-pressed={selected}>
+                <button type="button" disabled={pending !== null} onClick={() => select(wallet.address)} className={row} aria-pressed={selected}>
                   <span className="flex size-8 shrink-0 items-center justify-center rounded-full border border-[#e0b23a]/50 bg-[#001F3F] text-[#ffe9a8]">
                     <Wallet className="size-4" aria-hidden />
                   </span>

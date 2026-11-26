@@ -2488,6 +2488,24 @@ ${shareUrl}`
                       Switch to Base Network
                     </Button>
                   )}
+                  {privyBridge.enabled && (
+                    <div className="flex gap-2 pt-2">
+                      <button
+                        type="button"
+                        onClick={() => { void wallet.switchWallet() }}
+                        className="min-h-11 flex-1 rounded-lg border border-[#e0b23a]/50 bg-[#06224a]/70 px-3 py-2 text-xs font-semibold text-[#ffe9a8] hover:bg-[#e0b23a]/10"
+                      >
+                        Switch wallet
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleDisconnectWallet}
+                        className="min-h-11 flex-1 rounded-lg border border-[#e0b23a]/30 px-3 py-2 text-xs text-[#c9d6ea] hover:bg-[#e0b23a]/10 hover:text-[#ffe9a8]"
+                      >
+                        Disconnect
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
             </div>

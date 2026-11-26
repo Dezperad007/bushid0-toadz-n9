@@ -32,15 +32,34 @@ export function PrivyEntry({ children = null }: { children?: React.ReactNode }) 
     }
     return <span className="text-xs text-[#c9d6ea]">Preparing wallet…</span>
   }
+  if (privy.walletSetupStuck || (privy.walletSetupPending && !privy.selectedAddress)) {
+    return (
+      <div role="status" className="flex w-full flex-col items-center gap-2 rounded-lg border border-[#e0b23a]/40 px-3 py-3 text-center text-xs text-[#c9d6ea]">
+        {privy.walletSetupStuck
+          ? "Still setting up your wallet…"
+          : "Setting up your wallet…"}
+        {privy.walletSetupStuck && (
+          <button type="button" onClick={() => privy.retryWalletSetup()} className="divine-cta min-h-11 w-full rounded-lg px-3 py-2 text-sm font-semibold">
+            Retry
+          </button>
+        )}
+      </div>
+    )
+  }
   if (privy.isLoading && privy.selectedAddress && !privy.sessionError) {
     return (
-      <div role="status" className="flex min-h-11 w-full items-center justify-center rounded-lg border border-[#e0b23a]/40 px-3 py-3 text-sm text-[#ffe9a8]">
+      <div role="status" className="flex w-full flex-col items-center gap-2 rounded-lg border border-[#e0b23a]/40 px-3 py-3 text-center text-sm text-[#ffe9a8]">
         Confirm the sign-in in your wallet…
+        {privy.walletSetupStuck && (
+          <button type="button" onClick={() => privy.retryWalletSetup()} className="divine-cta min-h-11 w-full rounded-lg px-3 py-2 text-xs font-semibold text-[#001F3F]">
+            Retry
+          </button>
+        )}
       </div>
     )
   }
   return (
-    <button type="button" onClick={privy.sessionError && privy.selectedAddress ? retry : privy.login} className="divine-cta flex min-h-11 w-full items-center justify-center gap-2 rounded-lg px-3 py-3 text-sm font-semibold">
+    <button type="button" onClick={privy.sessionError && privy.selectedAddress ? retry : privy.walletSetupStuck ? () => privy.retryWalletSetup() : privy.login} className="divine-cta flex min-h-11 w-full items-center justify-center gap-2 rounded-lg px-3 py-3 text-sm font-semibold">
       {privy.sessionError ? "Retry wallet sign-in" : "Connect to enter the swamp"}
     </button>
   )

@@ -114,3 +114,21 @@ test("Google OAuth return skips the mini-app probe so Privy can mount and finish
   const providers = await requireRead("../app/providers.tsx")
   assert.match(providers, /rememberPrivyOAuthReturn\(window\.location\.search\)\) \{ setMode\("browser"\); return \}/)
 })
+
+test("clearWagmiConnectionStorage drops wagmi and Coinbase keys, not app keys", async () => {
+  const src = await requireRead("../lib/wallet-providers.ts")
+  assert.match(src, /export function clearWagmiConnectionStorage/)
+  assert.match(src, /export const WAGMI_CONNECTOR_STORAGE_PATTERN/)
+  const pattern = /^(wagmi\.|wc@|WCM_|WALLETCONNECT_|-walletlink:|CBWSDK|cbwsdk\.?|coinbaseWallet)/i
+  assert.equal(pattern.test("wagmi.recentConnectorId"), true)
+  assert.equal(pattern.test("wagmi.store"), true)
+  assert.equal(pattern.test("-walletlink:https://www.walletlink.org:session:id"), true)
+  assert.equal(pattern.test("cbwsdk.store"), true)
+  assert.equal(pattern.test("coinbaseWalletSDK"), true)
+  assert.equal(pattern.test("bt_privy_active_wallet"), false)
+})
+
+test("a stuck embedded-wallet setup offers Retry after 15 seconds", async () => {
+  const { WALLET_SETUP_TIMEOUT_MS } = await load("../lib/privy/config.ts")
+  assert.equal(WALLET_SETUP_TIMEOUT_MS, 15_000)
+})
