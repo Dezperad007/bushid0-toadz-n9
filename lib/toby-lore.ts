@@ -480,6 +480,7 @@ export const RIDDLE_IMAGE_FILES: Record<string, string> = {
   "seven-sevens": "seven-sevens.jpg",
   "torii-gate": "torii-gate.jpg",
   "the-mist": "the-mist.jpg",
+  "the-epochs": "the-epochs.jpg",
   // Newer riddles reuse the existing art where the scene fits; the rest use the app OG card.
   "sacred-pond": "the-disciplined-toad.jpg",
   "hush-before-dawn": "the-mist.jpg",
