@@ -14,6 +14,8 @@ export const ROUTE_LIMITS = {
   "tokens-search": { limit: 90, windowMs: 60_000 },
   "tokens-verify": { limit: 90, windowMs: 60_000 },
   "coinbase-rpc": { limit: 120, windowMs: 60_000 },
+  "wallet-activity": { limit: 30, windowMs: 60_000 },
+  "wallet-recipient": { limit: 60, windowMs: 60_000 },
 } as const
 export type RouteLimitName = keyof typeof ROUTE_LIMITS
 
