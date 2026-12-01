@@ -177,7 +177,7 @@ test("cron route: web push runs after Neynar and the 9 AM gate, dedupe and auth 
   assert.match(route, /export const maxDuration = 60/)
   assert.match(route, /run\.webPush = \{/)
   // Dedupe rule unchanged (web push does not affect hasRunToday).
-  assert.match(read("lib/notification-run-log.ts"), /r\.neynar\.ok \|\| r\.baseDashboard\.sent > 0 \|\| r\.baseTokens\.successful > 0\)\)/)
+  assert.match(read("lib/notification-run-log.ts"), /r\.neynar\.ok \|\| r\.baseTokens\.successful > 0\)\)/)
 })
 
 test("service worker handles push and notificationclick and only opens our origin", () => {

@@ -1,12 +1,14 @@
 import { parseJsonBody, badJsonResponse } from "@/lib/json-body"
 import { type NextRequest, NextResponse } from "next/server"
-import { sendBaseDashboardNotifications } from "@/lib/base-app-notifications"
 import { authorizeNotificationSender } from "@/lib/notification-auth"
+import { mergeNeynarStats, pollNeynarCampaignStats, publishNeynarNotification } from "@/lib/neynar-notifications"
 
-const NEYNAR_API_KEY = process.env.NEYNAR_API_KEY!
+export const maxDuration = 30
 
-// Send a notification to specific FIDs via Neynar (Farcaster) AND to all opted-in
-// Base App users via the official Base Dashboard Notifications API.
+// How long to poll Neynar campaign stats when the broadcast comes back queued.
+const NEYNAR_STATS_POLL_MS = 10_000
+
+// Send a notification to specific FIDs (or every subscriber) via Neynar (Farcaster).
 // Requires `Authorization: Bearer <CRON_SECRET>`.
 export async function POST(request: NextRequest) {
   const denied = authorizeNotificationSender(request)
@@ -15,7 +17,7 @@ export async function POST(request: NextRequest) {
   try {
     const __jb14 = await parseJsonBody(request)
     if (!__jb14.ok) return badJsonResponse()
-    const { fids, fid, title, body, targetUrl, targetPath } = __jb14.data
+    const { fids, fid, title, body, targetUrl } = __jb14.data
 
     if (!title || !body || !targetUrl) {
       return NextResponse.json({ error: "Missing required fields: title, body, targetUrl" }, { status: 400 })
@@ -26,66 +28,22 @@ export async function POST(request: NextRequest) {
     // Accept single fid or array of fids. Empty array = send to all.
     const targetFids: number[] = fids || (fid ? [fid] : [])
 
-    const payload = {
+    const published = await publishNeynarNotification(process.env.NEYNAR_API_KEY, {
       target_fids: targetFids,
-      notification: {
-        title,
-        body,
-        target_url: targetUrl,
-      },
-    }
-
-    const response = await fetch("https://api.neynar.com/v2/farcaster/frame/notifications", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-api-key": NEYNAR_API_KEY,
-      },
-      body: JSON.stringify(payload),
+      notification: { title, body, target_url: targetUrl },
     })
+    if (!published.ok) console.error("Neynar send error:", published.error)
 
-    let neynarResult: any = null
-    let neynarError: string | null = null
-    if (!response.ok) {
-      neynarError = await response.text()
-      console.error("Neynar send error:", response.status, neynarError)
-    } else {
-      neynarResult = await response.json()
-    }
+    // Queued broadcasts (202 + campaign_id) carry no counts: read them from campaign stats.
+    const stats =
+      published.ok && published.queued && published.campaignId
+        ? await pollNeynarCampaignStats(process.env.NEYNAR_API_KEY, published.campaignId, Date.now() + NEYNAR_STATS_POLL_MS).catch(
+            () => null,
+          )
+        : null
+    const neynar = mergeNeynarStats(published, stats)
 
-    // Also deliver to Base App users via the Base Dashboard API. Derive a valid
-    // target_path: prefer an explicit one, else the path portion of targetUrl.
-    let resolvedPath = targetPath as string | undefined
-    if (!resolvedPath && typeof targetUrl === "string") {
-      try {
-        const u = new URL(targetUrl)
-        resolvedPath = `${u.pathname}${u.search}` || "/"
-      } catch {
-        /* targetUrl wasn't absolute; leave undefined to open app root */
-      }
-    }
-
-    let baseDashboardResult: any = null
-    try {
-      baseDashboardResult = await sendBaseDashboardNotifications({
-        title,
-        message: body,
-        targetPath: resolvedPath,
-      })
-    } catch (dashErr) {
-      console.error("[v0] Manual send -- Base Dashboard error:", dashErr)
-    }
-
-    // Succeed if either channel delivered.
-    const success = !!neynarResult || (baseDashboardResult?.sent ?? 0) > 0
-    return NextResponse.json(
-      {
-        success,
-        neynar: neynarResult || { error: neynarError },
-        baseDashboard: baseDashboardResult,
-      },
-      { status: success ? 200 : 502 },
-    )
+    return NextResponse.json({ success: neynar.ok, neynar }, { status: neynar.ok ? 200 : 502 })
   } catch (error) {
     console.error("Send notification error:", error)
     return NextResponse.json({ error: "Internal server error" }, { status: 500 })

@@ -49,7 +49,12 @@ export function NotificationsClient() {
 
       if (response.ok) {
         const result = await response.json()
-        alert(`Broadcast sent to ${result.sent} users!`)
+        const n = result.neynar ?? {}
+        alert(
+          typeof n.delivered === "number"
+            ? `Broadcast delivered to ${n.delivered} of ${n.intended ?? n.delivered} subscriptions${typeof n.invalid === "number" ? ` (${n.invalid} no longer valid)` : ""}.`
+            : `Broadcast accepted by Neynar${n.status ? ` (${n.status})` : ""}. Counts appear once the campaign finishes.`,
+        )
       } else {
         const error = await response.json()
         alert(`Failed to send broadcast: ${error.error}`)

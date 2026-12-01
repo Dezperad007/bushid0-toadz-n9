@@ -13,9 +13,23 @@ export interface NotificationRun {
   trigger: "cron" | "manual"
   messageIndex: number
   title: string
-  neynar: { ok: boolean; delivered?: number; failed?: number; error?: string }
+  /**
+   * Farcaster via Neynar. Large broadcasts are queued (202 + campaignId) and carry no
+   * counts in the reply; delivered/failed then come from Neynar campaign stats and stay
+   * undefined (not 0) until known. Runs logged before Dec 2026 lack campaignId.
+   */
+  neynar: {
+    ok: boolean
+    campaignId?: string
+    status?: string
+    queued?: boolean
+    intended?: number
+    delivered?: number
+    failed?: number
+    invalid?: number
+    error?: string
+  }
   baseTokens: { attempted: number; successful: number; error?: string }
-  baseDashboard: { audience: number; sent: number; failed: number; error?: string }
   /** Standard Web Push (PWA / browser). Optional: runs logged before it existed have none. */
   webPush?: { audience: number; sent: number; failed: number; removed: number; skipped?: number; error?: string }
   telegram?: { ok: boolean; messageId?: number; method?: string; skipped?: string; error?: string }
@@ -46,7 +60,7 @@ export async function getRecentRuns(limit = 14): Promise<NotificationRun[]> {
 
 export async function hasRunToday(dayKey: string): Promise<boolean> {
   const runs = await readLog()
-  return runs.some((r) => r.dayKey === dayKey && (r.neynar.ok || r.baseDashboard.sent > 0 || r.baseTokens.successful > 0))
+  return runs.some((r) => r.dayKey === dayKey && (r.neynar.ok || r.baseTokens.successful > 0))
 }
 
 export async function appendRun(run: NotificationRun): Promise<void> {

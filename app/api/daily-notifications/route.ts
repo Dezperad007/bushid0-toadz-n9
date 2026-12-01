@@ -1,7 +1,15 @@
 import { type NextRequest, NextResponse } from "next/server"
 import { createHash } from "crypto"
 import { createClient } from "@supabase/supabase-js"
-import { sendBaseAppNotifications, sendBaseDashboardNotifications } from "@/lib/base-app-notifications"
+import { sendBaseAppNotifications } from "@/lib/base-app-notifications"
+import {
+  fetchNeynarCampaignStats,
+  formatNeynarSummary,
+  mergeNeynarStats,
+  pollNeynarCampaignStats,
+  publishNeynarNotification,
+  type NeynarPublishResult,
+} from "@/lib/neynar-notifications"
 import { authorizeNotificationSender, isVercelCronRequest } from "@/lib/notification-auth"
 import { pickDailyMessage, pickDailyRiddle, riddleImageUrl, utcDayNumber, DAILY_MESSAGES } from "@/lib/toby-lore"
 import { buildTelegramDailyPost, sendTelegramDailyPost, DEFAULT_TELEGRAM_CHAT_ID } from "@/lib/telegram-daily"
@@ -30,58 +38,50 @@ function clip(text: string, max: number): string {
 
 // Farcaster / Warpcast users via Neynar. An empty target_fids array is Neynar's
 // documented "broadcast to every subscriber of this app" -- it only reaches
-// people who added the mini app and enabled notifications.
-async function sendViaNeynar(title: string, body: string, targetUrl: string, notificationUuid: string) {
-  if (!NEYNAR_API_KEY) return { ok: false, error: "NEYNAR_API_KEY not set" }
-
-  const response = await fetch("https://api.neynar.com/v2/farcaster/frame/notifications", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "x-api-key": NEYNAR_API_KEY },
-    body: JSON.stringify({
-      target_fids: [],
-      notification: {
-        title: clip(title, 32),
-        body: clip(body, 128),
-        target_url: targetUrl,
-        uuid: notificationUuid,
-      },
-    }),
+// people who added the mini app and enabled notifications. Broadcasts above 100
+// tokens come back queued (202 + campaign_id, no counts): see lib/neynar-notifications.
+async function sendViaNeynar(title: string, body: string, targetUrl: string, notificationUuid: string): Promise<NeynarPublishResult> {
+  const result = await publishNeynarNotification(NEYNAR_API_KEY, {
+    target_fids: [],
+    notification: {
+      title: clip(title, 32),
+      body: clip(body, 128),
+      target_url: targetUrl,
+      uuid: notificationUuid,
+    },
   })
+  if (!result.ok) console.error("[notifications] Neynar error:", result.error)
+  return result
+}
 
-  const text = await response.text()
-  if (!response.ok) {
-    console.error("[notifications] Neynar error:", response.status, text.slice(0, 300))
-    return { ok: false, error: `Neynar ${response.status}: ${text.slice(0, 200)}` }
-  }
-
-  let json: any = {}
-  try {
-    json = JSON.parse(text)
-  } catch {
-    // 202 async campaigns can return a non-JSON body; treat as accepted.
-  }
-  const delivery = json?.notification_deliveries
-  const delivered = Array.isArray(delivery)
-    ? delivery.filter((d: any) => d.status === "success").length
-    : Number(json?.success_count ?? 0)
-  const failed = Array.isArray(delivery)
-    ? delivery.filter((d: any) => d.status !== "success").length
-    : Number(json?.failure_count ?? 0)
-  return { ok: true, delivered, failed, raw: json }
+/** Fill in real counts for logged runs whose Neynar campaign was still queued when logged. */
+async function withLiveNeynarStats(runs: NotificationRun[]): Promise<NotificationRun[]> {
+  return Promise.all(
+    runs.map(async (run) => {
+      const n = run.neynar
+      if (!n?.campaignId || (n.status === "completed" && typeof n.delivered === "number")) return run
+      const stats = await fetchNeynarCampaignStats(NEYNAR_API_KEY, n.campaignId)
+      return stats ? { ...run, neynar: mergeNeynarStats({ ...n, queued: !!n.queued }, stats) } : run
+    }),
+  )
 }
 
 // Best-effort stats for the response body only. Never blocks sending.
 async function fetchAudienceStats() {
   try {
     const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
-    const [{ count: farcasterUsers }, { count: baseTokens }] = await Promise.all([
+    const [{ count: profilesWithFid }, { count: storedNotificationTokens }] = await Promise.all([
       supabase.from("user_profiles").select("*", { count: "exact", head: true }).gt("fid", 0).lt("fid", 2_000_000),
       supabase.from("notification_tokens").select("*", { count: "exact", head: true }).eq("enabled", true),
     ])
-    return { farcasterUsers: farcasterUsers ?? 0, baseTokens: baseTokens ?? 0 }
+    // profilesWithFid counts app profiles that have a Farcaster ID (below the
+    // 2,000,000+ range walletToFid uses for wallet-only profiles). It is NOT a
+    // notification subscriber count: Neynar holds Farcaster subscribers (see
+    // channels.neynar.intended); storedNotificationTokens is our own token table.
+    return { profilesWithFid: profilesWithFid ?? 0, storedNotificationTokens: storedNotificationTokens ?? 0 }
   } catch (err) {
     console.error("[notifications] audience stats failed (non-fatal):", err)
-    return { farcasterUsers: null, baseTokens: null }
+    return { profilesWithFid: null, storedNotificationTokens: null }
   }
 }
 
@@ -93,6 +93,8 @@ function dailyUuid(dayKey: string, messageIndex: number): string {
 
 // Stop starting new web push sends this long after the request began (maxDuration is 60s).
 const WEB_PUSH_BUDGET_MS = 45_000
+// How long to poll Neynar campaign stats for a queued broadcast (runs alongside web push).
+const NEYNAR_STATS_POLL_MS = 10_000
 
 export async function GET(request: NextRequest) {
   const startedAt = Date.now()
@@ -103,7 +105,7 @@ export async function GET(request: NextRequest) {
 
   // Read-only: recent run summaries (same CRON_SECRET gate as sending). Never sends anything.
   if (url.searchParams.get("runs") === "1") {
-    return NextResponse.json({ runs: await getRecentRuns(14) })
+    return NextResponse.json({ runs: await withLiveNeynarStats(await getRecentRuns(14)) })
   }
 
   const isCron = isVercelCronRequest(request)
@@ -171,40 +173,30 @@ export async function GET(request: NextRequest) {
     title: message.title,
     neynar: { ok: false },
     baseTokens: { attempted: 0, successful: 0 },
-    baseDashboard: { audience: 0, sent: 0, failed: 0 },
   }
 
   // Every channel is isolated: one failing never stops the others.
-  const [neynar, baseTokens, baseDashboard, stats] = await Promise.all([
-    sendViaNeynar(message.title, message.body, targetUrl, dailyUuid(dayKey, messageIndex)).catch((err) => ({
-      ok: false,
-      error: err?.message || "Neynar request threw",
-    })),
+  const [neynar, baseTokens, stats] = await Promise.all([
+    sendViaNeynar(message.title, message.body, targetUrl, dailyUuid(dayKey, messageIndex)).catch(
+      (err): NeynarPublishResult => ({ ok: false, queued: false, error: err?.message || "Neynar request threw" }),
+    ),
     sendBaseAppNotifications({
       title: message.title,
       body: message.body,
       targetUrl,
       notificationId: `daily-${dayKey}-${messageIndex}`,
     }).catch((err) => ({ attempted: 0, successful: 0, invalid: 0, rateLimited: 0, errors: [err?.message || "threw"] })),
-    sendBaseDashboardNotifications({ title: message.title, message: message.body, targetPath }).catch((err) => ({
-      configured: false,
-      audience: 0,
-      attempted: 0,
-      sent: 0,
-      failed: 0,
-      errors: [err?.message || "threw"],
-    })),
     fetchAudienceStats(),
   ])
 
-  run.neynar = { ok: neynar.ok, delivered: (neynar as any).delivered, failed: (neynar as any).failed, error: (neynar as any).error }
+  // A queued Neynar campaign reports no counts; poll its stats (about 10s) while
+  // web push and Telegram run, so the log carries real delivered/invalid numbers.
+  const neynarStatsPromise =
+    neynar.ok && neynar.campaignId && neynar.queued
+      ? pollNeynarCampaignStats(NEYNAR_API_KEY, neynar.campaignId, Date.now() + NEYNAR_STATS_POLL_MS).catch(() => null)
+      : Promise.resolve(null)
+
   run.baseTokens = { attempted: baseTokens.attempted, successful: baseTokens.successful, error: baseTokens.errors[0] }
-  run.baseDashboard = {
-    audience: baseDashboard.audience,
-    sent: baseDashboard.sent,
-    failed: baseDashboard.failed,
-    error: baseDashboard.errors[0],
-  }
 
   // Standard Web Push (installed PWA / normal browsers): after the Neynar send,
   // the same title, body and tap target that Farcaster users got today.
@@ -242,17 +234,27 @@ export async function GET(request: NextRequest) {
     `[notifications] ${dayKey} ${run.trigger} telegram ok=${run.telegram.ok}${run.telegram.messageId ? ` message_id=${run.telegram.messageId}` : ""}${run.telegram.skipped ? ` skipped=${run.telegram.skipped}` : ""}${run.telegram.error ? ` error=${run.telegram.error}` : ""}`,
   )
 
+  const neynarFinal = mergeNeynarStats(neynar, await neynarStatsPromise)
+  run.neynar = {
+    ok: neynarFinal.ok,
+    campaignId: neynarFinal.campaignId,
+    status: neynarFinal.status,
+    queued: neynarFinal.queued,
+    intended: neynarFinal.intended,
+    delivered: neynarFinal.delivered,
+    failed: neynarFinal.failed,
+    invalid: neynarFinal.invalid,
+    error: neynarFinal.error,
+  }
+
   await appendRun(run)
 
   // One summary line per channel so "did the 9 AM run work?" is answerable from runtime logs.
   console.log(
-    `[notifications] ${dayKey} ${run.trigger} farcaster(neynar) ok=${run.neynar.ok} delivered=${run.neynar.delivered ?? 0} failed=${run.neynar.failed ?? 0}${run.neynar.error ? ` error=${run.neynar.error}` : ""}`,
+    `[notifications] ${dayKey} ${run.trigger} farcaster(neynar) ${formatNeynarSummary(run.neynar)}`,
   )
   console.log(
     `[notifications] ${dayKey} ${run.trigger} baseAppTokens attempted=${run.baseTokens.attempted} successful=${run.baseTokens.successful}${run.baseTokens.error ? ` error=${run.baseTokens.error}` : ""}`,
-  )
-  console.log(
-    `[notifications] ${dayKey} ${run.trigger} baseDashboard audience=${run.baseDashboard.audience} sent=${run.baseDashboard.sent} failed=${run.baseDashboard.failed}${run.baseDashboard.error ? ` error=${run.baseDashboard.error}` : ""}`,
   )
 
   console.log(
@@ -260,7 +262,7 @@ export async function GET(request: NextRequest) {
   )
 
   const success =
-    neynar.ok || baseTokens.successful > 0 || baseDashboard.sent > 0 || webPush.sent > 0 || (run.telegram.ok && !run.telegram.skipped)
+    neynar.ok || baseTokens.successful > 0 || webPush.sent > 0 || (run.telegram.ok && !run.telegram.skipped)
 
   return NextResponse.json(
     {
@@ -272,7 +274,6 @@ export async function GET(request: NextRequest) {
       channels: {
         neynar: run.neynar,
         baseAppTokens: run.baseTokens,
-        baseDashboard: run.baseDashboard,
         webPush: run.webPush,
         telegram: run.telegram,
       },
