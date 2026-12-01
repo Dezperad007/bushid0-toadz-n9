@@ -30,6 +30,10 @@ const PENDING_LABEL: Record<string, string> = {
   getMyNfts: "Opening the vault",
   getLeaderboard: "Unrolling the leaderboard",
   getDailyLore: "Reading the ancient scrolls",
+  searchLore: "Searching the archive",
+  getRiddleHint: "Asking the riddle keeper",
+  explainToken: "Reading the token's scroll",
+  getPortfolioSummary: "Counting your lily pads",
   getMyStats: "Counting your deeds",
   getTransactionHistory: "Reading the transaction scrolls",
   getEcosystemStats: "Surveying the three runes",
@@ -88,6 +92,7 @@ export function ToolResult({ part }: { part: any }) {
     case "checkTokenSafety":
       return <TokenDetailCard data={out} />
     case "getPortfolioBreakdown":
+    case "getPortfolioSummary":
       return <PortfolioCard data={out} />
     case "getGasStatus":
       return <GasCard data={out} />

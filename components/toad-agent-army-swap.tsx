@@ -50,10 +50,12 @@ const TARGETS = {
   PATIENCE: { symbol: "PATIENCE", address: BASE_TOKENS.PATIENCE.address },
 } as const
 
-// Genuine @toadgod1017 line (lore_posts). No exact "dust → mountain" post exists.
+// Genuine @toadgod1017 line (lore_posts row 42). The account is suspended on X, so it is
+// cited as an archived post instead of a link. No exact "dust → mountain" post exists.
 const HEADER_QUOTE = {
   text: "no deed too small, no croak unheard.",
-  url: "https://x.com/toadgod1017/status/1949468922270408877",
+  citation: "archived post · 2025-07-27",
+  postId: "1949468922270408877",
 }
 const MAX_ROWS = 400
 type TargetKey = keyof typeof TARGETS
@@ -505,15 +507,13 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
         </button>
       </div>
 
-      <a
-        href={HEADER_QUOTE.url}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="-mt-1 block flex-shrink-0 text-center font-serif text-[11px] normal-case italic leading-snug text-[#e0b23a]/90 hover:text-[#e0b23a]"
+      <p
+        className="-mt-1 block flex-shrink-0 text-center font-serif text-[11px] normal-case italic leading-snug text-[#e0b23a]/90"
+        title={`@toadgod1017 · ${HEADER_QUOTE.citation} · post ${HEADER_QUOTE.postId}`}
       >
         &ldquo;{HEADER_QUOTE.text}&rdquo;
-        <span className="ml-1 not-italic normal-case text-[9px] tracking-wide text-[#e0b23a]/60">— toadgod</span>
-      </a>
+        <span className="ml-1 not-italic normal-case text-[9px] tracking-wide text-[#e0b23a]/60">— toadgod, {HEADER_QUOTE.citation}</span>
+      </p>
 
       {/* Controls */}
       <div className="flex flex-shrink-0 flex-wrap items-center justify-between gap-2 text-[10px]">

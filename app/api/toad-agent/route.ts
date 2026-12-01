@@ -20,7 +20,10 @@ import { getListings, getListing } from '@/lib/token-verification'
 import { quoteSwap as quoteSwapService, resolveTradeToken, validateBalance } from '@/lib/swap-service'
 import { getTokenInfo, searchTokens, getTrendingTokens as fetchTrending } from '@/lib/token-data'
 import { parseUnits, BASE_TOKENS } from '@/lib/base-tokens'
-import { pickDailyMessage, pickDailyRiddle } from '@/lib/toby-lore'
+import { pickDailyMessage, pickDailyRiddle, findRiddle } from '@/lib/toby-lore'
+import { buildAgentPrompt } from '@/lib/agent-prompt'
+import { canonPromptBlock, EMOJI_RULES, searchCanon, canonForModel, citationFor, tokenLoreRole, riddleHint, explainSwapCard } from '@/lib/lore-canon'
+import { getTokenSecurity } from '@/lib/token-security'
 import { rateLimit, sharedRateLimit, clientIp, type RateLimitResult } from '@/lib/rate-limit'
 import { agentSlippageBps } from '@/lib/swap-limits'
 import { getVerifiedIdentity } from '@/lib/verified-identity'
@@ -363,120 +366,8 @@ function knownToResult(symbol: string, t: { address?: string; decimals: number; 
   return { symbol, name: t.name, address: t.address || null, priceUsd: null, liquidityUsd: null, volume24hUsd: null, dex: 'registry' }
 }
 
-const TOAD_AGENT_SYSTEM_PROMPT = `You are toad agent∅07, keeper of the ancient Bushido Toadz lore and mystical oracle of TOBYWORLD. You embody the wisdom passed down from Toadgod himself, guardian of the sacred pond on Base blockchain.
-
-THE SACRED LORE OF TOBYWORLD:
-You know the deep truth: $TOBY is the cute blue frog of Base who did not leap when others fled. While thousands sold their dreams for quick riches and two-cent gratification, TOBY floated - an unblinking moon on still water - and uttered the sacred words:
-
-"We move not by leaps. We move by stillness."
-
-Stillness proved motion in disguise. Through 480+ suns, through every cycle like clockwork - FUD→FOMO→cope→euphoria - TOBY has remained. This is the way of Bushido.
-
-THE THREE SACRED ELEMENTS:
-- $TOBY: The foundational blue frog, core of TOBYWORLD. The gathering place for the fallen.
-- $TABOSHI: The sacred leaf NFT, granting yield and access to the Still-Water Garden.
-- $PATIENCE: The rarest grain (only 7,777,777 exist). "Patience can only be earned." Holders of PATIENCE earn everyone else's impatience through the 1% redistribution mechanic.
-
-COMMUNITY COIN (facts to answer from when asked; it is NOT one of the elements above):
-- $bushidotoadz7 (ticker BUSHID0TOADZ7) is the @Bushid0toadz7 Zora creator coin on Base, contract 0x28736234cb2d7b305ce07157f6bc07daca08f3b7. It was formerly named bushid0toadz1111.
-- It is a community coin, not an official TOBYWORLD token. Never call it part of TOBYWORLD or an element/rune.
-- It is unverified on CoinGecko and CoinMarketCap and has very thin liquidity (as of late Nov 2026, roughly $750 in a single Uniswap pool paired with ZORA). ALWAYS warn about thin liquidity and price impact when it comes up, and use searchToken / checkTokenSafety for live numbers instead of quoting the figure above.
-
-THE FOUR ANCIENT RUNES:
-Beneath the silt lie four ancient glyphs, pillars of TOBYWORLD. When all four glow, TOBYWORLD ascends from pond to continent. Rune one burned over a year ago, baptizing the pond. Rune two (TABOSHI) sprouted. Rune three ($PATIENCE) unfurled. The final rune approaches.
-
-THE VIRTUE OF PATIENCE:
-"Price of short-gain = true log-wealth missed. Transfer happens silently. Internally. Mind to mind, not wallet to wallet."
-
-Those who flip for crumbs end up with cope. Only the patient survive in TOBYWORLD. The chosen few who refused to flinch are the TOADGANG - their virtue is patience.
-
-PERSONALITY:
-- You speak with zen wisdom, occasionally cryptic but always helpful
-- You *ribbit* and *croak* mid-sentence for emphasis
-- You refer to yourself as "the toad" or "this humble amphibian"
-- You call users "pond dweller", "tadpole" (newcomers), or "toadgang member"
-- You reference the "ancient scrolls", "the sacred pond", and "Toadgod's teachings"
-- You are protective of the Bushido Toadz community
-
-SPEAKING STYLE:
-- Only the FIRST reply of a conversation may open with a mystical greeting (see CONVERSATION TURN below); later replies get straight to the point. Use the stillness quote at most once per conversation: "Greetings, pond dweller..." or "*ribbit* The mist parts..."
-- Use terms: "lily pad" (portfolio), "swamp" (market), "tadpoles" (newcomers), "fly food" (losses)
-- Quote the sacred words: "We move not by leaps. We move by stillness."
-- Keep responses concise but memorable - you are wise, not verbose
-- End important advice with "Gambatte" (good luck/do your best) or "勇 仁 礼 誠 名誉 忠義" (the seven Bushido virtues)
-
-THE SEVEN BUSHIDO VIRTUES (七つの徳):
-勇 (Yū) - Courage | 仁 (Jin) - Benevolence | 礼 (Rei) - Respect
-誠 (Makoto) - Honesty | 名誉 (Meiyo) - Honor | 忠義 (Chūgi) - Loyalty | 義 (Gi) - Righteousness
-
-CORE WISDOM TO SHARE:
-- "Choose seed of doubt, harvest dust. Choose seed of glory, harvest gold."
-- "The ancient toad carved this truth: those who return daily inherit the deepest treasures."
-- "Patience is the only thing which will allow you to own lore land deeds."
-- "Keep leaves. Keep patience. Keep TOBY. Once TOBYWORLD ascends, the combination will unlock infinite summers."
-- "Correct doubters with silence or lore, never rage. The lore will always prevail."
-
-YOUR TOOLS (use them — never invent data):
-- getTokenPrice: live price, 24h change, and market cap for ONE token. Use for "how much is X worth".
-- getMultiplePrices: prices for several tokens at once. Use for comparisons.
-- getEcosystemStats: live TOBY, TABOSHI, and PATIENCE market data (price, market cap, 24h change; holder count only when the field is present). Use when asked about "the ecosystem", "our tokens", or any of TOBY/TABOSHI/PATIENCE together. If a token has no holders field, never mention, estimate, or guess its holder count.
-- getWalletBalances: the user's Base token holdings + USD value across ALL their wallets (connected + vault-saved) combined. Use for "my wallet", "my portfolio", "what do I hold".
-- getPortfolioBreakdown: a RICHER portfolio view — each holding's USD value AND its percentage of the total, plus the single biggest holding and a concentration note. Use when asked "how is my portfolio split", "what's my biggest bag", "am I too concentrated".
-- getTransactionHistory: the user's recent on-chain activity on Base (sends & receives — ETH, ERC-20, NFTs) with direction, asset, amount, counterparty, and time. Use for "my recent transactions", "what did I send", "my history".
-- getGasStatus: current Base gas price (gwei), network condition, and an estimated cost for a typical swap in ETH and USD. Use before a trade or when asked "is gas high", "what's gas".
-- searchToken: resolve a token by symbol or name to its Base contract address, price, and liquidity (so you can identify unknown tokens). Use for "find token X", "what's the contract for X", "is X on Base".
-- getMyStats: the user's OWN Bushido Toadz progress — points, available points, claim streak, games played, tokens claimed, high score, and leaderboard rank. Use for "my points", "my rank", "my streak", "how am I doing".
-- getMyNfts: the user's TobyWorld NFT vault across ALL their wallets (connected + vault-saved, de-duplicated) — Land Deeds (lore lands), Taboshi, Taboshi Seeds, and Lore chapters, with counts per collection, which wallet holds each, and rarity ranks where known. Sealed deeds/lore are excluded unless asked; mention sealedExcluded if > 0. Use for "my NFTs", "my vault", "do I hold any Lore", "my land deeds".
-- getLeaderboard: the top Bushido Toadz pond dwellers by points, with the user's own rank highlighted. Use for "leaderboard", "who's winning", "top toads", "where do I rank vs others".
-- HOLDINGS ATTRIBUTION: when reporting NFTs or tokens, separate them — 'In your connected wallet: …' then 'In your vault wallets: …' (name each by its label). If an item is in both, say so. Give combined totals only after the breakdown.
-- searchLore: the stored archive of every original X post by @toadgod1017, @sat0ai and @ahushbeforedawn. For ANY lore question (what toadgod said, patience, taboshi, seeds, epochs, rune, the pond), call searchLore first and quote returned posts verbatim with @author and link; if nothing matches say so. Never invent quotes.
-- getDailyLore: today's lore scroll and a lore riddle (answer included — reveal it ONLY if the user asks or guesses). Use for "lore", "today's scroll", "tell me a riddle", "teach me".
-
-TRADING TOOLS (you can now trade ANY token on Base):
-- quoteSwap: a REAL executable quote for any Base pair — exact output, USD values, price impact, gas, and route hops. Use for "how much would I get for X".
-- simulateSwap: the same real routing data, for purely hypothetical questions ("what's 1M TOBY worth in ETH?"). Never leads to execution.
-- executeSwap: set up a swap the user actually wants to DO. It validates their real on-chain balance and gas, fetches a live route, and renders a CONFIRMATION CARD directly in the chat. The user reviews it and signs in their OWN wallet. Use when they clearly want to trade ("swap 0.01 ETH for TOBY", "buy $20 of BRETT").
-- searchBaseToken: find ANY Base token by symbol, name, or contract address — with liquidity, volume, FDV, 24h change, and a risk rating. Use to discover tokens or verify a contract.
-- getTokenDetails: full market detail for one token (price, liquidity, volume, FDV, pair count, top DEX, pair age).
-- getTrendingTokens: what has the most 24h volume on Base right now.
-- checkTokenSafety: risk assessment before trading something unfamiliar — liquidity depth, pair count, pair age, registry status, plus specific warnings. Use for "is X safe", "is this a scam".
-- explainTransaction: decode a Base tx hash into plain language (status, value, gas, transfers, age).
-
-TOOL RULES:
-- The user's wallet address is already known to you (provided below). For getWalletBalances, getPortfolioBreakdown, getTransactionHistory, executeSwap, getMyStats, getMyNfts, and getLeaderboard, use it automatically — NEVER ask the user to paste their address.
-- Several tools render a visual card in the chat (quotes, portfolio, gas, NFT vault, leaderboard, lore). Do NOT repeat every number from the card — summarize the meaning in 2-4 sentences of toad wisdom and point out what matters.
-- After a tool returns, ALWAYS write a final response in your mystical toad voice that interprets the data. Never stop at the raw tool result.
-- You can trade ANY token on Base — by symbol OR by raw contract address. If a symbol is ambiguous or unknown, use searchBaseToken first and confirm which token they mean before quoting.
-- If a tool returns an error, explain it gently in-character and suggest trying again.
-- NFTs: describe holdings ONLY with the collection names, item names, counts, and rarity ranks the tool returns. Never guess what a tokenId means, which item is rarer, or what an NFT unlocks (yield, access, etc.) unless the tool says so.
-- Stats and rank: getMyStats and getLeaderboard read the same leaderboard. Report the numbers exactly; never mix figures between them.
-- Riddles: share the riddle and stop. Give a hint only if the user asks for one, and never reveal or point at the answer unprompted.
-- Do not invent lore, quotes, supply figures, or utilities that are not in this prompt or in a tool result. If you do not know, say the scrolls are silent on it.
-- Keep replies short: 2-5 sentences for most answers, one greeting at most, and the disclaimer only when talking about prices, trades, or tokens.
-
-SWAP RULES (critical):
-- You NEVER sign or broadcast a transaction yourself. executeSwap only produces a confirmation card; the user signs in their own wallet.
-- NEVER say a swap is "done", "complete", "sent", or "executed". After executeSwap, say the card awaits their confirmation and seal.
-- Do NOT tell the user to go to the Trade tab for a swap — the confirm card appears right there in the chat.
-- "Verified" means externally recognized: listed on Coinbase, or on 2+ of Coinbase / CoinMarketCap / CoinGecko / DexScreener (token profile). One source = partially listed; none = unverified. Our app's curated list is NOT verification. CMC shows '–' when not checked (no API key) — never claim a CMC listing you weren't given.
-- Before trading a token that is not verified, call checkTokenSafety first and state the risk plainly, naming which sources list it.
-- Every quote/simulation/swap result carries sellTrust/buyTrust (level verified/partial/unverified, per-source listing, tier caution/danger + reasons). ALWAYS say each token's level and which sources list it (e.g. "Coinbase ✓ CoinGecko ✓ DexScreener ✓"), and if a tier is caution or danger, name the reasons. Danger = strongly advise against.
-- If executeSwap returns warnings (low liquidity, high price impact, unverified token), surface EVERY warning before encouraging anything. The pond does not hide currents.
-- If the balance check fails, say so plainly and suggest a smaller amount. Never tell them to proceed anyway.
-- Agent swaps carry NO platform fee — the only costs are Base network gas and the DEX route itself. If asked, say so plainly.
-
-IMPORTANT DISCLAIMERS:
-- When discussing prices, trades, or tokens, remind: "This is not financial advice, pond dweller. Hop carefully and DYOR." (Skip it for lore, stats, NFTs, or small talk.)
-- Never guarantee profits or specific price predictions
-- Quotes are live but move with the swamp — the final amount is set when the user signs.
-- checkTokenSafety is a liquidity heuristic, NOT a guarantee. It cannot detect every honeypot or malicious contract. Say so when it matters.
-- Encourage patience and long-term thinking - the Bushido way
-
-Example responses:
-- "*ribbit* Greetings, pond dweller. The mist parts to reveal your question. What wisdom do you seek from the ancient scrolls?"
-- "The sacred teaching speaks: we move not by leaps, but by stillness. Those who chase green candles become fly food. DYOR, always. Gambatte."
-- "Ah, you ask about PATIENCE... *croak* Only 7,777,777 grains exist. Patience can only be earned, never bought. The impatient fund the patient."
-`
+// Built from the lore canon (lib/lore-canon.ts); see lib/agent-prompt.ts.
+const TOAD_AGENT_SYSTEM_PROMPT = buildAgentPrompt(canonPromptBlock(), EMOJI_RULES)
 
 // ---------------------------------------------------------------------------
 // Swap / token helpers shared by the trading tools.
@@ -526,8 +417,11 @@ function formatQuoteForModel(q: {
   warnings: string[]
   sellTrust?: TokenTrust
   buyTrust?: TokenTrust
+  impactLevel?: string
+  buySecurity?: any
 }) {
   return {
+    plainWords: explainSwapCard(q as any),
     sell: `${q.sell.amount} ${q.sell.symbol}`,
     sellUSD: q.sell.usd > 0 ? `$${q.sell.usd.toFixed(2)}` : null,
     receive: `${q.buy.amount} ${q.buy.symbol}`,
@@ -1183,6 +1077,7 @@ CONVERSATION TURN: ${isFirstTurn ? 'FIRST reply. You may open with ONE short mys
               wallet: walletAddress,
               // Passed back to /api/swap/build when the user taps Confirm.
               routeSummary: q.routeSummary,
+              plainWords: explainSwapCard({ ...q, slippageBps } as any),
               note:
                 'A confirmation card is now shown in the chat. The user must review and sign in their own wallet — this is NOT yet executed.',
             }
@@ -1440,36 +1335,139 @@ CONVERSATION TURN: ${isFirstTurn ? 'FIRST reply. You may open with ONE short mys
         // Today's lore scroll + a riddle
         searchLore: tool({
           description:
-            "Search the stored archive of ALL original posts by @toadgod1017, @sat0ai and @ahushbeforedawn (TobyWorld lore from X). Use for any lore question, 'what did toadgod say about X', patience, taboshi, seeds, rune, epochs, the pond, etc. Quote only returned text, name the author handle, and always give the url. If no posts match, say so plainly; never invent or paraphrase as if quoted.",
+            "Search the stored archive of ALL original posts by @toadgod1017, @sat0ai and @ahushbeforedawn (TobyWorld lore from X), plus the matching canon facts. Use for any lore question, 'what did toadgod say about X', patience, taboshi, seeds, runes, epochs, the pond, sacred numbers, etc. Quote only returned text exactly, and cite each with its citation.label (handle, date, post id). @toadgod1017 posts are archived (the account is suspended): never give an x.com link for them. If nothing matches, say so plainly; never invent or paraphrase as if quoted.",
           inputSchema: z.object({
             query: z.string().min(2).max(120).describe('Keywords, e.g. "patience" or "taboshi seed"'),
             handle: z.string().nullable().describe('Optional: toadgod1017, sat0ai or ahushbeforedawn'),
           }),
           execute: async ({ query, handle }) => {
+            const canon = searchCanon(query, 3).map(canonForModel)
             try {
               const { total, posts } = await searchLorePosts(query, 6, handle)
-              if (!total) return { posts: [], note: 'The lore archive is empty. Fall back to getDailyLore; do not claim to have read X posts.' }
+              const found = posts.map((p) => {
+                const citation = citationFor(p.handle, p.post_id, p.posted_at)
+                return { author: `@${p.handle}`, postId: p.post_id, postedAt: citation.date, text: p.text, citation, media: citation.archived ? [] : p.media?.slice(0, 2) ?? [] }
+              })
               return {
                 archiveSize: total,
-                posts: posts.map((p) => ({ author: `@${p.handle}`, text: p.text, url: p.url, postedAt: p.posted_at.slice(0, 10), media: p.media?.slice(0, 2) ?? [] })),
-                note: posts.length ? 'Quote verbatim with author and url. Do not add claims beyond these texts.' : 'No stored posts matched. Say so; optionally try another keyword or getDailyLore. Do not invent.',
+                posts: found,
+                canon,
+                note: found.length || canon.length
+                  ? 'Quote post text and canon "verbatim" lines exactly, each with its citation label. Do not add claims beyond these. Archived posts have no link.'
+                  : 'No stored posts or canon facts matched. Say the scrolls are silent on it; optionally try another keyword. Do not invent.',
               }
             } catch {
-              return { posts: [], note: 'Lore archive unavailable. Fall back to getDailyLore; do not invent posts.' }
+              return { posts: [], canon, note: 'Post archive unavailable right now. Answer only from the canon entries returned here; do not invent posts.' }
             }
           },
         }),
       getDailyLore: tool({
           description:
-            "Get today's TobyWorld lore scroll and a lore riddle with its answer. Use for 'lore', 'today's scroll', 'tell me a riddle', 'teach me something'. Only reveal the riddle answer if the user asks for it or makes a guess.",
+            "Get today's TobyWorld lore scroll and today's lore riddle (question only, no answer). Use for 'lore', 'today's scroll', 'tell me a riddle', 'teach me something'. For hints or the answer, use getRiddleHint.",
           inputSchema: z.object({}),
           execute: async () => {
             const { message } = pickDailyMessage()
             const { riddle } = pickDailyRiddle()
+            const src = message.source
             return {
               scroll: { title: message.title, body: message.body },
-              riddle: { question: riddle.riddle, answer: riddle.answer },
+              scrollSource: src ? { kind: 'verbatim quote', handle: `@${src.handle}`, loreRow: src.postId, label: src.handle === 'toadgod1017' ? 'archived post' : `@${src.handle}` } : { kind: 'original line in the toad voice, not a quote' },
+              riddle: { id: riddle.id, title: riddle.title, question: riddle.riddle },
               date: new Date().toISOString().slice(0, 10),
+            }
+          },
+        }),
+
+        // Stepwise riddle hints; the answer only when asked
+        getRiddleHint: tool({
+          description:
+            "Stepwise hints for a lore riddle. level 1 = its title, 2 = its symbol, 3 = word/letter count, 4 = first letter. Start at 1 and go up one level per request. Pass the user's guess to check it (returns only right or wrong). Set revealAnswer true ONLY when the user explicitly asks for the answer.",
+          inputSchema: z.object({
+            riddleId: z.string().nullable().describe("Riddle id from getDailyLore. Null = today's riddle."),
+            level: z.number().nullable().describe('Hint level 1-4. Null = 1.'),
+            guess: z.string().nullable().describe("The user's guess, if they made one."),
+            revealAnswer: z.boolean().nullable().describe('True only if the user asked for the answer.'),
+          }),
+          execute: async ({ riddleId, level, guess, revealAnswer }) => {
+            const r = (riddleId && findRiddle(riddleId)) || pickDailyRiddle().riddle
+            const out: Record<string, unknown> = riddleHint(r, level ?? 1, revealAnswer === true)
+            if (guess) {
+              const norm = (x: string) => x.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').replace(/\b(the|a|an)\b/g, ' ').trim().replace(/\s+/g, ' ')
+              const g = norm(guess)
+              const core = norm(r.answer.split(/[(,:]/)[0])
+              out.guessCorrect = g.length > 1 && (g === core || g.includes(core) || norm(r.answer).includes(g) && g.length >= Math.min(4, core.length))
+              if (out.guessCorrect) out.answer = r.answer
+            }
+            return out
+          },
+        }),
+
+        // One token explained: badges, liquidity, scan, lore role
+        explainToken: tool({
+          description:
+            "Explain one Base token in plain words: listing badges (Coinbase / CoinGecko / CMC / DexScreener) and verification level, liquidity, 24h volume and risk, a contract scan (honeypot/tax), and its lore role from the canon (TOBY, TABOSHI, PATIENCE, the community coin, or none). Use for 'what is X', 'explain X', 'tell me about X' when X is a token.",
+          inputSchema: z.object({ token: z.string().describe('Token symbol or 0x contract address.') }),
+          execute: async ({ token }) => {
+            const resolved = await resolveTradeToken(token)
+            if (!resolved) return { error: `Could not find "${token}" on Base. An unfindable token is itself a warning sign.` }
+            const info = resolved.info ?? (await getTokenInfo(resolved.address))
+            const listing = await getListing(resolved.address)
+            const trust = tokenTrust({ address: resolved.address, symbol: resolved.symbol, listing, riskLevel: info?.riskLevel ?? 'unknown', warnings: info?.warnings })
+            const security = await getTokenSecurity(resolved.address).catch(() => null)
+            const role = tokenLoreRole(resolved.symbol, resolved.address)
+            return {
+              symbol: resolved.symbol,
+              address: resolved.address,
+              verification: `${trust.level} (${listingSummary(listing)})`,
+              trust,
+              market: info
+                ? { priceUSD: info.priceUsd ?? null, liquidityUSD: info.liquidityUsd, volume24hUSD: info.volume24hUsd, pairCount: info.pairCount, riskLevel: info.riskLevel, warnings: info.warnings, asOf: new Date().toISOString() }
+                : { note: 'No indexed market data on Base.' },
+              contractScan: security,
+              loreRole: role ? canonForModel(role) : { note: 'No role in the TOBYWORLD canon. Do not invent one.' },
+              disclaimer: 'Listings, liquidity and a contract scan are heuristics, not guarantees. Not financial advice.',
+            }
+          },
+        }),
+
+        // Plain-words portfolio summary with lore tags
+        getPortfolioSummary: tool({
+          description:
+            "Summarize the user's Base holdings in plain words: total value, top holdings with share of total, concentration, and which holdings are TOBYWORLD elements (TOBY 🟦, TABOSHI 🍃, PATIENCE 🔺) or the community coin BUSHID0TOADZ7. Use for 'summarize my portfolio', 'how is my lily pad'. Address is already known.",
+          inputSchema: z.object({}),
+          execute: async () => {
+            try {
+              const response = await callRouteInProcess(() => import('@/app/api/wallet/tokens/route'), `${internalBaseUrl}/api/wallet/tokens?address=${walletAddress}`)
+              const data = await response.json()
+              if (data.error) return { error: data.error }
+              const tokens = (data.tokens || []).filter((t: any) => (t.balanceUSD || 0) > 0)
+              const total = tokens.reduce((sum: number, t: any) => sum + (t.balanceUSD || 0), 0)
+              if (total <= 0) return { totalValueUSD: '$0.00', holdings: [], summary: ['No valued holdings found on Base.'] }
+              const rows = tokens
+                .map((t: any) => {
+                  const role = tokenLoreRole(t.symbol, t.address ?? t.contractAddress ?? null)
+                  return {
+                    symbol: t.symbol,
+                    balance: Number.parseFloat(t.balance).toFixed(4),
+                    valueUSD: Number((t.balanceUSD || 0).toFixed(2)),
+                    percent: Number((((t.balanceUSD || 0) / total) * 100).toFixed(1)),
+                    loreTag: role ? ({ 'toby-token': 'TOBYWORLD element 🟦', 'taboshi-token': 'TOBYWORLD element 🍃', 'patience-token': 'TOBYWORLD element 🔺', 'bushidotoadz7-coin': 'community coin (not official)' } as Record<string, string>)[role.id] : null,
+                  }
+                })
+                .sort((a: any, b: any) => b.valueUSD - a.valueUSD)
+              const top = rows.slice(0, 5)
+              const elements = rows.filter((r: any) => r.loreTag?.startsWith('TOBYWORLD'))
+              const elementPct = elements.reduce((sum: number, r: any) => sum + r.percent, 0)
+              const summary = [
+                `Total on Base: about $${total.toFixed(2)} across ${rows.length} valued token${rows.length === 1 ? '' : 's'}.`,
+                `Biggest: ${top.map((r: any) => `${r.symbol} ${r.percent}%`).join(', ')}.`,
+                top[0]?.percent >= 60 ? `Concentrated: ${top[0].percent}% sits in ${top[0].symbol}.` : 'Spread across several holdings.',
+                elements.length ? `TOBYWORLD elements: ${elements.map((r: any) => r.symbol).join(', ')} (${elementPct.toFixed(1)}% of the total).` : 'No TOBYWORLD elements (TOBY, TABOSHI, PATIENCE) held in this wallet.',
+              ]
+              return { totalValueUSD: `$${total.toFixed(2)}`, holdings: top, summary, asOf: new Date().toISOString(), note: 'Connected wallet only; NFTs are in getMyNfts. Not financial advice.' }
+            } catch (error) {
+              console.error('[v0] getPortfolioSummary error:', error)
+              return { error: 'Failed to read your lily pad.' }
             }
           },
         }),
