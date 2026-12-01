@@ -61,24 +61,33 @@ export function TokenLogo({
 }) {
   const candidates = useMemo(() => tokenLogoCandidates(address, logo), [address, logo])
   const [i, setI] = useState(0)
-  useEffect(() => setI(0), [candidates])
+  const [loaded, setLoaded] = useState(false)
+  useEffect(() => {
+    setI(0)
+    setLoaded(false)
+  }, [candidates])
   const src = candidates[i]
   const style = { width: size, height: size }
-  if (!src) return <Monogram symbol={symbol} isNative={isNative} size={size} className={className} />
   return (
     <span className={`relative inline-flex shrink-0 ${className}`} style={style}>
       <Monogram symbol={symbol} isNative={isNative} size={size} className="absolute inset-0" />
-      {/* eslint-disable-next-line @next/next/no-img-element -- remote token art from many hosts, with onError fallback */}
-      <img
-        src={src}
-        alt=""
-        width={size}
-        height={size}
-        style={style}
-        loading="lazy"
-        onError={() => setI((n) => n + 1)}
-        className="relative z-[1] h-full w-full rounded-full bg-[#001F3F] object-cover"
-      />
+      {src ? (
+        // eslint-disable-next-line @next/next/no-img-element -- remote token art from many hosts, with onError fallback
+        <img
+          src={src}
+          alt=""
+          width={size}
+          height={size}
+          style={style}
+          loading="lazy"
+          onLoad={() => setLoaded(true)}
+          onError={() => {
+            setLoaded(false)
+            setI((n) => n + 1)
+          }}
+          className={`relative z-[1] h-full w-full rounded-full object-cover ${loaded ? "opacity-100" : "opacity-0"}`}
+        />
+      ) : null}
     </span>
   )
 }
