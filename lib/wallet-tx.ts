@@ -7,9 +7,13 @@
  *   - the provider's active account must equal the wallet the UI is showing
  *   - quantities are hex-encoded (wallets reject decimal strings)
  *   - approvals from /api/swap/build are exact-amount, never unlimited
+ *   - swap target and approval spender must be the pinned KyberSwap router
+ *   - a build more than ~1% worse than the shown quote is re-shown, never signed
  *
  * The server only ever returns UNSIGNED calldata. No private key exists here.
  */
+
+import { compareBuildToShown, validateSwapTxs, type ImpactLevel } from "./swap-limits"
 
 export const BASE_CHAIN_ID_HEX = "0x2105"
 export const BASE_CHAIN_ID = 8453
@@ -166,9 +170,116 @@ export async function sendSequential(
     })
 
     // Let the approval land before the swap tries to spend it.
-    if (isApproval) await new Promise((r) => setTimeout(r, 2500))
+    if (isApproval) await waitForApproval(provider, wallet, tx, hash)
   }
   return hash
+}
+
+/**
+ * Wait until an approval is actually usable: its receipt is (pre)confirmed, or
+ * the router's allowance reads back high enough. Throws if the approval
+ * reverted. Smart wallets can return a UserOperation hash that never gets a
+ * receipt, so after ~20s we proceed (the swap then fails safely on-chain if the
+ * allowance is still missing; nothing is lost but gas).
+ */
+export async function waitForApproval(
+  provider: Eip1193Provider,
+  owner: string,
+  tx: UnsignedTx,
+  hash: string,
+  opts: { intervalMs?: number; maxPolls?: number } = {},
+): Promise<"confirmed" | "allowance" | "timeout"> {
+  const { intervalMs = 500, maxPolls = 40 } = opts
+  const data = (tx.data ?? "").toLowerCase()
+  const spender = data.length >= 138 ? "0x" + data.slice(34, 74) : null
+  const amount = data.length >= 138 ? BigInt("0x" + data.slice(74, 138)) : null
+  const allowanceCall =
+    spender && amount !== null
+      ? "0xdd62ed3e" + owner.toLowerCase().replace(/^0x/, "").padStart(64, "0") + spender.replace(/^0x/, "").padStart(64, "0")
+      : null
+  for (let i = 0; i < maxPolls; i++) {
+    try {
+      const r = await fetch(`/api/swap/status?hash=${hash}`, { cache: "no-store" })
+      const s = await r.json()
+      if (s.status === "preconfirmed" || s.status === "confirmed") return "confirmed"
+      if (s.status === "reverted") throw new Error("The approval failed on-chain, so the swap was not sent.")
+    } catch (e) {
+      if (e instanceof Error && e.message.startsWith("The approval failed")) throw e
+    }
+    if (allowanceCall && amount !== null) {
+      try {
+        const out: string = await provider.request({ method: "eth_call", params: [{ to: tx.to, data: allowanceCall }, "latest"] })
+        if (typeof out === "string" && out.startsWith("0x") && out.length > 2 && BigInt(out) >= amount) return "allowance"
+      } catch {
+        /* some mini-app providers don't serve eth_call */
+      }
+    }
+    await new Promise((r) => setTimeout(r, intervalMs))
+  }
+  return "timeout"
+}
+
+export type BuildResponse = {
+  txs: UnsignedTx[]
+  needsApproval: boolean
+  router: string
+  amountIn: string
+  amountOut: string
+  amountOutFormatted: string | null
+  minAmountOut: string
+  minAmountOutFormatted: string | null
+  slippageBps: number
+  fresh: {
+    buyAmount: string
+    buyUsd: number
+    sellUsd: number
+    priceImpactPct: number | null
+    priceImpactSource: "router" | "spot" | null
+    impactLevel: ImpactLevel
+    rate: string
+    warnings: string[]
+  } | null
+}
+
+export type CheckedBuild =
+  | { kind: "ok"; build: BuildResponse }
+  | { kind: "requote"; build: BuildResponse; worseBps: number }
+
+/**
+ * Fetch unsigned calldata and check it BEFORE anything reaches the wallet:
+ *  - every tx targets / approves only the pinned KyberSwap router (else throws)
+ *  - the router's fresh output is no more than ~1% below what the user was shown;
+ *    if it is, returns { kind: "requote" } so the UI re-shows the new numbers.
+ */
+export async function buildCheckedSwap(params: {
+  wallet: string
+  sellToken: string
+  buyToken: string
+  amount: string
+  slippageBps: number
+  shownOutRaw: string | null | undefined
+  sellAmountRaw?: string | null
+}): Promise<CheckedBuild> {
+  const res = await fetch("/api/swap/build", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      wallet: params.wallet,
+      sellToken: params.sellToken,
+      buyToken: params.buyToken,
+      amount: params.amount,
+      slippageBps: params.slippageBps,
+    }),
+  })
+  const build = (await res.json()) as BuildResponse & { error?: string; message?: string }
+  if (!res.ok || build.error) throw new Error(build.message || build.error || "Could not build the swap.")
+  const unsafe = validateSwapTxs(build.txs, {
+    sellToken: params.sellToken,
+    amountInRaw: params.sellAmountRaw || build.amountIn,
+  })
+  if (unsafe) throw new Error(unsafe)
+  const cmp = compareBuildToShown(params.shownOutRaw, build.amountOut)
+  return cmp.ok ? { kind: "ok", build } : { kind: "requote", build, worseBps: cmp.worseBps }
 }
 
 /**

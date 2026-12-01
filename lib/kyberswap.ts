@@ -9,6 +9,8 @@
  * KyberSwap needs no API key and returns real executable calldata.
  */
 
+import { isPinnedRouter, KYBER_ROUTER_BASE } from './swap-limits'
+
 const BASE_URL = 'https://aggregator-api.kyberswap.com/base/api/v1'
 const SOURCE = 'bushido-toadz'
 
@@ -131,6 +133,9 @@ export async function getRoute(params: {
     throw new KyberError(normalizeError(json?.code, json?.message), json?.code)
   }
 
+  if (!isPinnedRouter(json.data.routerAddress)) {
+    throw new KyberError('The swap router answered with an unknown contract. Refusing to continue.')
+  }
   const rs = json.data.routeSummary as RouteSummary
   if (!rs.amountOut || BigInt(rs.amountOut) <= 0n) {
     throw new KyberError('Route returned zero output. Refusing to continue.')
@@ -146,7 +151,7 @@ export async function getRoute(params: {
 
   return {
     routeSummary: rs,
-    routerAddress: json.data.routerAddress,
+    routerAddress: KYBER_ROUTER_BASE,
     amountIn: rs.amountIn,
     amountOut: rs.amountOut,
     amountInUsd,
@@ -202,8 +207,11 @@ export async function buildSwap(params: {
   }
 
   const d = json.data
+  if (!isPinnedRouter(d.routerAddress)) {
+    throw new KyberError('The swap router answered with an unknown contract. Refusing to continue.')
+  }
   return {
-    to: d.routerAddress,
+    to: KYBER_ROUTER_BASE,
     data: d.data,
     value: BigInt(d.transactionValue ?? '0').toString(),
     gas: String(d.gas ?? ''),
@@ -212,7 +220,7 @@ export async function buildSwap(params: {
     minAmountOut: d.amountOut
       ? ((BigInt(d.amountOut) * BigInt(10_000 - slippageBps)) / 10_000n).toString()
       : '0',
-    routerAddress: d.routerAddress,
+    routerAddress: KYBER_ROUTER_BASE,
   }
 }
 

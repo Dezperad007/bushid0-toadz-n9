@@ -18,6 +18,10 @@ import { getTokenInfo, searchTokens, LOW_LIQUIDITY_USD, type TokenInfo } from '.
 import { tokenTrust, type TokenTrust, type Listing } from './token-trust'
 import { getListings } from './token-verification'
 import { getRoute, buildSwap, type QuoteResult, type RouteSummary } from './kyberswap'
+import { KYBER_ROUTER_BASE, IMPACT_WARN_PCT, IMPACT_CONFIRM_PCT, impactLevel, type ImpactLevel } from './swap-limits'
+import { spotUsd } from './spot-price'
+import { impactFromLegs } from './swap-limits'
+import { getTokenSecurity, type TokenSecurity } from './token-security'
 
 /** Keep this much ETH back so a swap can't leave the wallet unable to pay gas. */
 export const ETH_GAS_BUFFER = parseUnits('0.00003', 18)
@@ -66,6 +70,9 @@ export type SwapQuote = {
   sell: { symbol: string; address: string; decimals: number; amount: string; amountRaw: string; usd: number }
   buy: { symbol: string; address: string; decimals: number; amount: string; amountRaw: string; usd: number }
   priceImpactPct: number | null
+  /** Where priceImpactPct came from: the router's USD legs, or spot prices (DexScreener/CoinGecko) for a missing leg. */
+  priceImpactSource: 'router' | 'spot' | null
+  impactLevel: ImpactLevel
   gasUsd: number
   gasEstimate: string
   hops: number
@@ -81,9 +88,17 @@ export type SwapQuote = {
   /** Verified status + tiered warning for each side. */
   sellTrust: TokenTrust
   buyTrust: TokenTrust
+  /** GoPlus contract scan per side (null = native ETH or scan unavailable). */
+  sellSecurity: TokenSecurity | null
+  buySecurity: TokenSecurity | null
 }
 
-function collectWarnings(sellTok: ResolvedToken, buyTok: ResolvedToken, quote: QuoteResult): { warnings: string[]; requiresConfirmation: boolean } {
+function collectWarnings(
+  sellTok: ResolvedToken,
+  buyTok: ResolvedToken,
+  priceImpactPct: number | null,
+  security: Array<TokenSecurity | null> = [],
+): { warnings: string[]; requiresConfirmation: boolean } {
   const warnings: string[] = []
   let requiresConfirmation = false
 
@@ -103,22 +118,47 @@ function collectWarnings(sellTok: ResolvedToken, buyTok: ResolvedToken, quote: Q
     }
   }
 
-  if (quote.priceImpactPct !== null && quote.priceImpactPct < -5) {
-    warnings.push(`High price impact: you lose about ${Math.abs(quote.priceImpactPct).toFixed(1)}% of value on this trade.`)
+  const lvl = impactLevel(priceImpactPct)
+  if (lvl === 'severe' && priceImpactPct !== null) {
+    warnings.push(`Very high price impact: you lose about ${Math.abs(priceImpactPct).toFixed(1)}% of value on this trade (over ${IMPACT_CONFIRM_PCT}%).`)
     requiresConfirmation = true
+  } else if (lvl === 'warn' && priceImpactPct !== null) {
+    warnings.push(`Price impact: you lose about ${Math.abs(priceImpactPct).toFixed(1)}% of value on this trade (over ${IMPACT_WARN_PCT}%).`)
+  } else if (lvl === 'unknown') {
+    warnings.push('Price impact could not be measured (no USD price for one side). Check the amounts carefully.')
+  }
+
+  for (const sec of security) {
+    if (!sec) continue
+    for (const w of sec.warnings) warnings.push(w)
+    if (sec.honeypot || sec.cannotSellAll || (sec.sellTaxPct ?? 0) >= 10) requiresConfirmation = true
   }
 
   return { warnings, requiresConfirmation }
 }
 
-function trustOf(t: ResolvedToken, L: Record<string, Listing>): TokenTrust {
+function trustOf(t: ResolvedToken, L: Record<string, Listing>, sec: TokenSecurity | null = null): TokenTrust {
   return tokenTrust({
     address: t.address,
     listing: L[t.address.toLowerCase()],
     symbol: t.symbol,
     riskLevel: t.isNative ? null : t.info?.riskLevel ?? null,
-    warnings: t.info?.warnings ?? [],
+    warnings: [...(t.info?.warnings ?? []), ...(sec?.warnings ?? [])],
   })
+}
+
+const isNativeTok = (t: ResolvedToken) => !!t.isNative || t.address.toLowerCase() === NATIVE_ETH.toLowerCase()
+
+/**
+ * USD value of each leg: the router's marking when it has one, otherwise a
+ * spot price (DexScreener, then CoinGecko). Thin pools (Zora coins) usually
+ * have no router USD on the output side, which used to hide the price impact.
+ */
+async function legUsd(routerUsd: number, tok: ResolvedToken, amount: string): Promise<{ usd: number | null; spot: boolean }> {
+  if (routerUsd > 0) return { usd: routerUsd, spot: false }
+  const p = tok.info?.priceUsd && tok.info.priceUsd > 0 ? tok.info.priceUsd : await spotUsd(isNativeTok(tok) ? NATIVE_ETH : tok.address)
+  const n = Number(amount)
+  return p && Number.isFinite(n) && n > 0 ? { usd: p * n, spot: true } : { usd: null, spot: true }
 }
 
 /** Build a real, executable quote for any Base pair. */
@@ -147,7 +187,7 @@ export async function quoteSwap(params: {
   if (amountRaw <= 0n) return { ok: false, error: 'Amount must be greater than zero.' }
 
   try {
-    const [quote, listings] = await Promise.all([
+    const [quote, listings, sellSecurity, buySecurity] = await Promise.all([
       getRoute({
         tokenIn: toRouterAddress(sellTok),
         tokenOut: toRouterAddress(buyTok),
@@ -155,11 +195,31 @@ export async function quoteSwap(params: {
         applyFee: params.applyFee ?? true,
       }),
       getListings([sellTok.address, buyTok.address]).catch(() => ({}) as Record<string, Listing>),
+      isNativeTok(sellTok) ? Promise.resolve(null) : getTokenSecurity(sellTok.address).catch(() => null),
+      isNativeTok(buyTok) ? Promise.resolve(null) : getTokenSecurity(buyTok.address).catch(() => null),
     ])
 
     const sellAmount = formatUnits(quote.amountIn, sellTok.decimals)
+    // Full precision for the impact math; the display amount below is rounded.
+    const buyAmountFull = formatUnits(quote.amountOut, buyTok.decimals, buyTok.decimals)
     const buyAmount = formatUnits(quote.amountOut, buyTok.decimals)
-    const { warnings, requiresConfirmation } = collectWarnings(sellTok, buyTok, quote)
+
+    let priceImpactPct = quote.priceImpactPct
+    let priceImpactSource: SwapQuote['priceImpactSource'] = priceImpactPct === null ? null : 'router'
+    let sellUsd = quote.amountInUsd
+    let buyUsd = quote.amountOutUsd
+    if (priceImpactPct === null) {
+      const [inLeg, outLeg] = await Promise.all([
+        legUsd(quote.amountInUsd, sellTok, formatUnits(quote.amountIn, sellTok.decimals, sellTok.decimals)),
+        legUsd(quote.amountOutUsd, buyTok, buyAmountFull),
+      ])
+      priceImpactPct = impactFromLegs(inLeg.usd, outLeg.usd)
+      if (priceImpactPct !== null) priceImpactSource = 'spot'
+      if (!(sellUsd > 0) && inLeg.usd) sellUsd = inLeg.usd
+      if (!(buyUsd > 0) && outLeg.usd) buyUsd = outLeg.usd
+    }
+
+    const { warnings, requiresConfirmation } = collectWarnings(sellTok, buyTok, priceImpactPct, [sellSecurity, buySecurity])
 
     const rateNum = Number(buyAmount) / Number(sellAmount)
     const feeAmount = formatUnits(
@@ -172,13 +232,15 @@ export async function quoteSwap(params: {
       quote: {
         sell: {
           symbol: sellTok.symbol, address: sellTok.address, decimals: sellTok.decimals,
-          amount: sellAmount, amountRaw: quote.amountIn, usd: quote.amountInUsd,
+          amount: sellAmount, amountRaw: quote.amountIn, usd: sellUsd,
         },
         buy: {
           symbol: buyTok.symbol, address: buyTok.address, decimals: buyTok.decimals,
-          amount: buyAmount, amountRaw: quote.amountOut, usd: quote.amountOutUsd,
+          amount: buyAmount, amountRaw: quote.amountOut, usd: buyUsd,
         },
-        priceImpactPct: quote.priceImpactPct,
+        priceImpactPct,
+        priceImpactSource,
+        impactLevel: impactLevel(priceImpactPct),
         gasUsd: quote.gasUsd,
         gasEstimate: quote.gas,
         hops: quote.hops,
@@ -190,8 +252,10 @@ export async function quoteSwap(params: {
         routeSummary: quote.routeSummary,
         warnings,
         requiresConfirmation,
-        sellTrust: trustOf(sellTok, listings),
-        buyTrust: trustOf(buyTok, listings),
+        sellTrust: trustOf(sellTok, listings, sellSecurity),
+        buyTrust: trustOf(buyTok, listings, buySecurity),
+        sellSecurity,
+        buySecurity,
       },
     }
   } catch (err) {
@@ -300,18 +364,19 @@ export async function buildSwapTxs(params: {
 
     if (!isNative) {
       const amountIn = BigInt(routeSummary.amountIn)
-      const allowance = await getAllowance(tokenIn, wallet, built.routerAddress).catch(() => 0n)
+      // Spender is always the pinned router (buildSwap already rejected any other).
+      const allowance = await getAllowance(tokenIn, wallet, KYBER_ROUTER_BASE).catch(() => 0n)
       if (allowance < amountIn) {
         needsApproval = true
         // approve(spender, amount) -- exact amount, not unlimited.
         const selector = '0x095ea7b3'
-        const spender = built.routerAddress.replace(/^0x/, '').toLowerCase().padStart(64, '0')
+        const spender = KYBER_ROUTER_BASE.replace(/^0x/, '').toLowerCase().padStart(64, '0')
         const value = amountIn.toString(16).padStart(64, '0')
         txs.push({ to: tokenIn, data: `${selector}${spender}${value}`, value: '0' })
       }
     }
 
-    txs.push({ to: built.to, data: built.data, value: built.value, gas: built.gas })
+    txs.push({ to: KYBER_ROUTER_BASE, data: built.data, value: built.value, gas: built.gas })
     return { ok: true, txs, built, needsApproval }
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : 'Failed to build the swap transaction.' }

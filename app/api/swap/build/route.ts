@@ -1,8 +1,9 @@
 import { type NextRequest, NextResponse } from 'next/server'
-import { MAX_SLIPPAGE_BPS } from '@/lib/swap-limits'
-import { buildSwapTxs, validateBalance, quoteSwap } from '@/lib/swap-service'
-import { resolveToken, isAddress, NATIVE_ETH, formatUnits } from '@/lib/base-tokens'
+import { MAX_SLIPPAGE_BPS, KYBER_ROUTER_BASE, validateSwapTxs } from '@/lib/swap-limits'
+import { buildSwapTxs, validateBalance, quoteSwap, type SwapQuote } from '@/lib/swap-service'
+import { resolveToken, NATIVE_ETH, formatUnits, isAddress } from '@/lib/base-tokens'
 import { getTokenByAddress } from '@/lib/base-tokens'
+import { limitRoute } from '@/lib/route-rate-limit'
 
 export const maxDuration = 30
 
@@ -12,10 +13,17 @@ export const maxDuration = 30
  * The response contains UNSIGNED transactions only — the user signs them in
  * their own wallet. No private key is ever used or accepted here.
  *
- * Body: { wallet, slippageBps?, routeSummary }
- *   or: { wallet, slippageBps?, sellToken, buyToken, amount }  (re-quotes fresh)
+ * Body: { wallet, slippageBps?, sellToken, buyToken, amount }  (re-quotes fresh)
+ *   or: { wallet, slippageBps?, routeSummary }
+ *
+ * The response carries the router's exact amountOut / minAmountOut (raw and
+ * formatted) and the fresh quote, so clients compare them to what the user was
+ * shown and re-show the card instead of signing when the price moved.
  */
 export async function POST(req: NextRequest) {
+  const limited = await limitRoute(req, 'swap-build')
+  if (limited) return limited
+
   let body: any
   try {
     body = await req.json()
@@ -35,6 +43,7 @@ export async function POST(req: NextRequest) {
 
   // Always re-quote when given a pair so the route can't be stale.
   let routeSummary = body.routeSummary
+  let fresh: SwapQuote | null = null
   if (!routeSummary) {
     const { sellToken, buyToken, amount } = body ?? {}
     if (!sellToken || !buyToken || !amount) {
@@ -45,6 +54,7 @@ export async function POST(req: NextRequest) {
     }
     const q = await quoteSwap({ sellToken, buyToken, amount: String(amount) })
     if (!q.ok) return NextResponse.json({ error: q.error }, { status: 400 })
+    fresh = q.quote
     routeSummary = q.quote.routeSummary
   }
 
@@ -75,19 +85,35 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: built.error }, { status: 400 })
   }
 
+  // Same guard the client runs: pinned router target + spender, exact approval.
+  const unsafe = validateSwapTxs(built.txs, { sellToken: tokenIn, amountInRaw: amountIn })
+  if (unsafe) return NextResponse.json({ error: unsafe }, { status: 502 })
+
   const tokenOut = String(routeSummary?.tokenOut ?? '')
-  const outMeta = getTokenByAddress(tokenOut)
+  const outDecimals = fresh?.buy.decimals ?? getTokenByAddress(tokenOut)?.decimals ?? null
+  const fmt = (raw: string) => (outDecimals !== null ? formatUnits(raw, outDecimals, 8) : null)
 
   return NextResponse.json({
     txs: built.txs,
     needsApproval: built.needsApproval,
-    router: built.built.routerAddress,
+    router: KYBER_ROUTER_BASE,
     amountIn: built.built.amountIn,
     amountOut: built.built.amountOut,
+    amountOutFormatted: fmt(built.built.amountOut),
     minAmountOut: built.built.minAmountOut,
-    minAmountOutFormatted: outMeta
-      ? formatUnits(built.built.minAmountOut, outMeta.decimals)
-      : null,
+    minAmountOutFormatted: fmt(built.built.minAmountOut),
     slippageBps: slippage,
+    fresh: fresh
+      ? {
+          buyAmount: fresh.buy.amount,
+          buyUsd: fresh.buy.usd,
+          sellUsd: fresh.sell.usd,
+          priceImpactPct: fresh.priceImpactPct,
+          priceImpactSource: fresh.priceImpactSource,
+          impactLevel: fresh.impactLevel,
+          rate: fresh.rate,
+          warnings: fresh.warnings,
+        }
+      : null,
   })
 }
