@@ -23,7 +23,12 @@ export const PRIVY_APPEARANCE = {
 // stays off: it needs a paid Apple Developer account.
 export const PRIVY_LOGIN_METHODS = ["wallet", "email", "google"] as const
 export const PRIVY_DEFAULT_CHAIN = base
-export const PRIVY_SUPPORTED_CHAINS = [base, baseSepolia] as const
+/**
+ * Production builds (live site and previews) are Base mainnet only, so an
+ * embedded wallet can never be pointed at a testnet. Local dev keeps Base Sepolia.
+ */
+export const PRIVY_BASE_ONLY = process.env.NODE_ENV === "production"
+export const PRIVY_SUPPORTED_CHAINS = PRIVY_BASE_ONLY ? ([base] as const) : ([base, baseSepolia] as const)
 // Global transaction UI is enabled; only the embedded session LOGIN hides it.
 export const PRIVY_EMBEDDED_WALLET_UI = true
 export const privyTestConfig = {
