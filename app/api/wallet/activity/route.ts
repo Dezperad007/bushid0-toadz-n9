@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from "next/server"
 import { limitRoute } from "@/lib/route-rate-limit"
-import { etherscanList, normalizeAlchemy, normalizeBlockscout, normalizeEtherscan } from "@/lib/wallet-activity"
+import { etherscanList, normalizeAlchemy, normalizeBlockscout, normalizeEtherscan, normalizeMoralis } from "@/lib/wallet-activity"
 
 /**
  * GET /api/wallet/activity?address=0x…  Read-only recent Base activity for one address.
- * Blockscout first (no key), then Etherscan V2 (chainid 8453, BASESCAN_API_KEY), then Alchemy.
+ * Blockscout first (no key), then Etherscan V2 (chainid 8453, BASESCAN_API_KEY), then Moralis
+ * wallet history (chain=base, MORALIS_API_KEY), then Alchemy.
  * Keys are only ever placed in the outbound request URL; they are never logged or returned.
  */
 const BLOCKSCOUT = "https://base.blockscout.com/api/v2"
@@ -67,6 +68,45 @@ async function etherscan(address: string, diag: Diag) {
   return normalizeEtherscan(address, txs ?? [], tokens ?? [], nfts ?? [])
 }
 
+const MORALIS = "https://deep-index.moralis.io/api/v2.2"
+
+/** Moralis error, reduced to a safe category (status code and generic words only). */
+function moralisReason(status: number, body: any): string {
+  const m = String(body?.message ?? "")
+  if (/plan|upgrade|not (supported|available)|unsupported chain/i.test(m)) return `http ${status}: plan does not cover this`
+  if (status === 401 || /invalid|token|key/i.test(m)) return `http ${status}: key rejected`
+  if (status === 429 || /limit|exceeded|quota|compute units/i.test(m)) return `http ${status}: rate or usage limit`
+  return `http ${status}`
+}
+
+async function moralis(address: string, diag: Diag) {
+  const key = process.env.MORALIS_API_KEY
+  if (!key || key.length < 10) {
+    diag.moralis = "not configured"
+    return null
+  }
+  try {
+    const r = await fetch(`${MORALIS}/wallets/${address}/history?chain=base&order=DESC&limit=25`, {
+      headers: { accept: "application/json", "X-API-Key": key },
+      signal: AbortSignal.timeout(8000),
+      cache: "no-store",
+    })
+    const body = await r.json().catch(() => null)
+    if (!r.ok) {
+      diag.moralis = moralisReason(r.status, body)
+      return null
+    }
+    if (!Array.isArray(body?.result)) {
+      diag.moralis = "unexpected response"
+      return null
+    }
+    return normalizeMoralis(address, body.result)
+  } catch {
+    diag.moralis = "unreachable"
+    return null
+  }
+}
+
 async function alchemy(address: string, diag: Diag) {
   const key = process.env.ALCHEMY_API_KEY
   if (!key || key === "demo" || key.length < 10) {
@@ -89,12 +129,16 @@ export async function GET(req: NextRequest) {
   if (limited) return limited
   const address = req.nextUrl.searchParams.get("address") ?? ""
   if (!/^0x[0-9a-fA-F]{40}$/.test(address)) return NextResponse.json({ error: "A valid 0x address is required." }, { status: 400 })
-  let source: "blockscout" | "etherscan" | "alchemy" = "blockscout"
+  let source: "blockscout" | "etherscan" | "moralis" | "alchemy" = "blockscout"
   const diag: Diag = {}
   let items = await blockscout(address, diag)
   if (!items) {
     source = "etherscan"
     items = await etherscan(address, diag)
+  }
+  if (!items) {
+    source = "moralis"
+    items = await moralis(address, diag)
   }
   if (!items) {
     source = "alchemy"

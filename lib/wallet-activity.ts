@@ -1,5 +1,5 @@
 /**
- * Wallet Activity: normalize Base transfers (Blockscout, Etherscan V2 or Alchemy) into one list.
+ * Wallet Activity: normalize Base transfers (Blockscout, Etherscan V2, Moralis or Alchemy) into one list.
  * Pure (no imports) so node tests can load it.
  */
 
@@ -197,6 +197,79 @@ export function etherscanList(body: any): any[] | null {
   if (Array.isArray(body.result)) return body.result
   if (typeof body.message === "string" && /no (transactions|records) found/i.test(body.message)) return []
   return null
+}
+
+const isTrue = (v: unknown) => v === true || v === "true"
+
+/**
+ * Moralis wallet history (GET /wallets/{a}/history?chain=base). One row per ERC-20, NFT
+ * and native transfer that touches the wallet; a transaction that moved nothing for the
+ * wallet (approval, failed swap, other call) gets one "call" row when the wallet sent it.
+ * Spam-flagged transfers are skipped.
+ */
+export function normalizeMoralis(address: string, history: any[], limit = 25): ActivityItem[] {
+  const me = lc(address)
+  const out: ActivityItem[] = []
+  const seen = new Set<string>()
+  const push = (item: ActivityItem, key: string) => {
+    if (seen.has(key)) return
+    seen.add(key)
+    out.push(item)
+  }
+  for (const tx of Array.isArray(history) ? history : []) {
+    if (!tx?.hash) continue
+    const hash = String(tx.hash)
+    const timestamp = typeof tx.block_timestamp === "string" ? tx.block_timestamp : null
+    const failed = String(tx.receipt_status ?? "1") === "0"
+    const method = (typeof tx.method_label === "string" && tx.method_label) || null
+    let rows = 0
+    for (const t of Array.isArray(tx.erc20_transfers) ? tx.erc20_transfers : []) {
+      if (isTrue(t?.possible_spam)) continue
+      const from = lc(t.from_address)
+      const to = lc(t.to_address)
+      if (from !== me && to !== me) continue
+      const d = dir(me, from, to)
+      const decimals = Number(t.token_decimals)
+      const amount = typeof t.value_formatted === "string" && t.value_formatted ? t.value_formatted : fmt(t.value != null ? String(t.value) : null, Number.isFinite(decimals) ? decimals : 18)
+      push(
+        { hash, direction: d, asset: t.token_symbol || t.token_name || "token", amount, counterparty: d === "sent" ? t.to_address ?? null : t.from_address ?? null, timestamp, status: failed ? "failed" : "ok", kind: "token", method },
+        `${lc(hash)}-erc20-${lc(t.address)}-${t.log_index ?? ""}-${d}`,
+      )
+      rows++
+    }
+    for (const t of Array.isArray(tx.nft_transfers) ? tx.nft_transfers : []) {
+      if (isTrue(t?.possible_spam)) continue
+      const from = lc(t.from_address)
+      const to = lc(t.to_address)
+      if (from !== me && to !== me) continue
+      const d = dir(me, from, to)
+      push(
+        { hash, direction: d, asset: t.token_symbol || t.token_name || "NFT", amount: t.amount != null && /^\d+$/.test(String(t.amount)) ? String(t.amount) : "1", counterparty: d === "sent" ? t.to_address ?? null : t.from_address ?? null, timestamp, status: failed ? "failed" : "ok", kind: "nft", method },
+        `${lc(hash)}-nft-${lc(t.token_address)}-${t.token_id ?? ""}-${t.log_index ?? ""}-${d}`,
+      )
+      rows++
+    }
+    for (const t of Array.isArray(tx.native_transfers) ? tx.native_transfers : []) {
+      const from = lc(t.from_address)
+      const to = lc(t.to_address)
+      if (from !== me && to !== me) continue
+      const raw = String(t.value ?? "0")
+      if (!/^\d+$/.test(raw) || BigInt(raw) === 0n) continue
+      const d = dir(me, from, to)
+      push(
+        { hash, direction: d, asset: t.token_symbol || "ETH", amount: fmt(raw, 18), counterparty: d === "sent" ? t.to_address ?? null : t.from_address ?? null, timestamp, status: failed ? "failed" : "ok", kind: "eth", method },
+        `${lc(hash)}-native-${from}-${to}-${raw}`,
+      )
+      rows++
+    }
+    if (rows === 0 && lc(tx.from_address) === me) {
+      push(
+        { hash, direction: "sent", asset: "ETH", amount: null, counterparty: tx.to_address ?? null, timestamp, status: failed ? "failed" : "ok", kind: "call", method: method ?? (typeof tx.category === "string" ? tx.category : null) },
+        `${lc(hash)}-call`,
+      )
+    }
+  }
+  return sortTrim(out, limit)
 }
 
 function sortTrim(items: ActivityItem[], limit: number): ActivityItem[] {
