@@ -2288,7 +2288,10 @@ ${shareUrl}`
             )}
           </div>
           {(showReminderBanner || previewNotify) && (
-            <div className="pt-12">
+            <div
+              className="fixed inset-x-0 z-[90] flex justify-center"
+              style={{ top: "calc(max(0.75rem, env(safe-area-inset-top)) + 3.25rem)" }}
+            >
               <NotifyReminderCard
                 added={previewNotify ? previewNotify === "added" : miniAppStatus === "added"}
                 hint={reminderHint}
