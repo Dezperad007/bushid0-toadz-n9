@@ -1,8 +1,8 @@
 "use client"
 import { profileFetch } from "@/lib/profile-auth"
 
-import { useState, useEffect, useCallback, useMemo, Suspense } from "react"
-import { useSearchParams } from "next/navigation"
+import { useState, useEffect, useCallback, useMemo, useRef, Suspense } from "react"
+import { useRouter, useSearchParams } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { SafeAreaWrapper } from "@/components/safe-area-wrapper"
 import { ControllerIcon, DropletIcon, ToadIcon } from "@/components/leaderboard-icons"
@@ -12,6 +12,7 @@ import { useQuickAuth } from "@/hooks/use-quick-auth"
 import { useWallet } from "@/hooks/use-wallet"
 import { XHandleLink } from "@/components/x-handle-link"
 import { authFetch } from "@/lib/auth-fetch"
+import { formatLastActive, formatPlayTime, liveStreakDays } from "@/lib/leaderboard-format"
 
 interface LeaderboardUser {
   fid: number
@@ -41,6 +42,8 @@ interface LeaderboardUser {
 interface LeaderboardResponse {
   users: LeaderboardUser[]
   totalUsers: number
+  /** Rows matching the current search; pagination follows this, not totalUsers. */
+  totalMatches?: number
   /** Board-wide totals across all profiles (server-side), not just this page. */
   totals?: { drips: number; gamesPlayed: number }
   lastUpdated: string
@@ -70,7 +73,10 @@ function LeaderboardContent() {
   const [leaderboard, setLeaderboard] = useState<LeaderboardResponse | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [searchInput, setSearchInput] = useState("")
   const [searchTerm, setSearchTerm] = useState("")
+  const requestSeq = useRef(0)
+  const router = useRouter()
   const [currentPage, setCurrentPage] = useState(1)
   const [currentUserPosition, setCurrentUserPosition] = useState<LeaderboardUser | null>(null)
 
@@ -126,6 +132,8 @@ function LeaderboardContent() {
   }, [immediateFid, immediateWallet])
 
   const fetchLeaderboard = async (page = 1, search = "") => {
+    // Only the newest request may update the board (typing fires several in a row).
+    const seq = ++requestSeq.current
     try {
       setIsLoading(true)
       const params = new URLSearchParams({
@@ -144,11 +152,13 @@ function LeaderboardContent() {
               .catch(() => null)
           : Promise.resolve(null),
       ])
+      if (seq !== requestSeq.current) return
       if (!response.ok) {
         throw new Error(`Failed to fetch leaderboard: ${response.status}`)
       }
 
   const data = await response.json()
+  if (seq !== requestSeq.current) return
   const users: LeaderboardUser[] = (data.users || []).map((u: LeaderboardUser) =>
     (meRow && meRow.fid && u.fid === meRow.fid) || (currentFid && String(u.fid) === String(currentFid))
       ? { ...u, ...(meRow && u.fid === meRow.fid ? meRow : {}), rank: u.rank, isCurrentUser: true }
@@ -164,10 +174,11 @@ function LeaderboardContent() {
   }
   setError(null)
     } catch (err) {
+      if (seq !== requestSeq.current) return
       console.error("Leaderboard fetch error:", err)
       setError(err instanceof Error ? err.message : "Failed to load leaderboard")
     } finally {
-      setIsLoading(false)
+      if (seq === requestSeq.current) setIsLoading(false)
     }
   }
 
@@ -201,10 +212,48 @@ function LeaderboardContent() {
   // eslint-disable-next-line react-hooks/exhaustive-deps -- isCurrentUser is a non-memoized helper
   }, [isLoggedIn, leaderboard, currentFid, currentWalletAddress, wallet?.address, wallet?.baseAppProfile])
 
-  const handleSearch = (term: string) => {
-    setSearchTerm(term)
-    setCurrentPage(1)
+  // Debounced: one request after typing pauses, not one per keystroke.
+  useEffect(() => {
+    const next = searchInput.trim()
+    if (next === searchTerm) return
+    const t = setTimeout(() => {
+      setSearchTerm(next)
+      setCurrentPage(1)
+    }, 300)
+    return () => clearTimeout(t)
+  }, [searchInput, searchTerm])
+
+  const handleSearch = (term: string) => setSearchInput(term)
+
+  // Escape closes the edit-profile dialog.
+  useEffect(() => {
+    if (!showEditProfile) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setShowEditProfile(false)
+        setProfileSaveMsg("")
+      }
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [showEditProfile])
+
+  const goToPage = (page: number) => {
+    setCurrentPage(page)
+    window.scrollTo({ top: 0, behavior: "smooth" })
   }
+
+  // Deep links and fresh tabs have no history to go back to: go home instead.
+  const handleBack = () => {
+    if (window.history.length > 1 && document.referrer && new URL(document.referrer).origin === window.location.origin) {
+      window.history.back()
+    } else {
+      router.push("/")
+    }
+  }
+
+  const totalMatches = leaderboard ? (leaderboard.totalMatches ?? leaderboard.totalUsers ?? 0) : 0
+  const totalPages = Math.max(1, Math.ceil(totalMatches / 50))
 
   const handleSaveProfile = useCallback(async () => {
     if (!isLoggedIn) return
@@ -277,26 +326,6 @@ function LeaderboardContent() {
     }
   }, [sdk, currentWalletAddress])
 
-  const formatTime = (minutes: number) => {
-    if (minutes < 60) return `${minutes}m`
-    const hours = Math.floor(minutes / 60)
-    const mins = minutes % 60
-    return `${hours}h ${mins}m`
-  }
-
-  const formatLastActive = (timestamp: string) => {
-    const date = new Date(timestamp)
-    const now = new Date()
-    const diffMs = now.getTime() - date.getTime()
-    const diffHours = Math.floor(diffMs / (1000 * 60 * 60))
-    const diffDays = Math.floor(diffHours / 24)
-
-    if (diffHours < 1) return "Just now"
-    if (diffHours < 24) return `${diffHours}h ago`
-    if (diffDays < 7) return `${diffDays}d ago`
-    return date.toLocaleDateString()
-  }
-
   // Use server-side flag (reliable, handles case-insensitive wallet matching on DB)
   // Falls back to client-side matching if flag not present
   const isCurrentUser = (user: LeaderboardUser) => {
@@ -335,7 +364,7 @@ function LeaderboardContent() {
     )
   }
 
-  if (error) {
+  if (error && !leaderboard) {
     return (
       <SafeAreaWrapper>
         <div className="min-h-screen bg-[#000d1a] flex justify-center items-center p-4" role="alert">
@@ -369,6 +398,9 @@ function LeaderboardContent() {
             .glow-pulse {
               animation: glowPulse 3s ease-in-out infinite;
             }
+            @media (prefers-reduced-motion: reduce) {
+              .glow-pulse { animation: none; box-shadow: 0 0 10px rgba(224, 178, 58, 0.45); }
+            }
           `}</style>
 
           {/* Header */}
@@ -387,14 +419,14 @@ function LeaderboardContent() {
                     Edit Profile
                   </Button>
                 )}
-                <Button onClick={() => window.history.back()} className="min-h-11 bg-[#e0b23a] text-[#001F3F] hover:bg-[#f0c75a] text-sm">
+                <Button onClick={handleBack} className="min-h-11 bg-[#e0b23a] text-[#001F3F] hover:bg-[#f0c75a] text-sm">
                   Back
                 </Button>
               </div>
             </div>
 
             <div className="text-sm text-sky-100/60 mb-4 text-pretty">
-              the toadgang, ranked by points, scores and patience. 🔺
+              the toadgang, ranked by points. patience is rewarded. 🔺
             </div>
 
             {/* Search */}
@@ -403,11 +435,27 @@ function LeaderboardContent() {
                 type="search"
                 aria-label="Search the leaderboard by username or FID"
                 placeholder="Search by username or FID…"
-                value={searchTerm}
+                value={searchInput}
                 onChange={(e) => handleSearch(e.target.value)}
+                aria-busy={isLoading}
+                maxLength={40}
+                enterKeyHint="search"
                 className="w-full rounded-lg border border-[#e0b23a]/40 bg-[#001F3F] px-4 py-2.5 text-white placeholder:text-sky-100/40 focus:border-[#e0b23a] focus:outline-none focus:ring-2 focus:ring-[#e0b23a]/30"
               />
             </div>
+
+            {error && leaderboard && (
+              <div role="alert" className="mb-4 flex items-center justify-between gap-3 rounded-lg border border-red-400/50 bg-[#001F3F] px-3 py-2 text-sm">
+                <span className="text-red-200">🌫️ the mist drifted in. The board could not refresh.</span>
+                <button
+                  type="button"
+                  onClick={() => fetchLeaderboard(currentPage, searchTerm)}
+                  className="min-h-11 shrink-0 rounded-md px-3 font-semibold text-[#e0b23a] hover:bg-[#e0b23a]/10"
+                >
+                  Try again
+                </button>
+              </div>
+            )}
 
             {/* Stats: three board-wide numbers */}
             {leaderboard && (
@@ -448,8 +496,9 @@ function LeaderboardContent() {
               <div className="bg-[#001126] border border-[#e0b23a]/40 rounded-xl p-6 w-full max-w-sm">
                 <h2 id="edit-profile-title" className="text-lg font-bold text-white mb-4">Edit Your Profile</h2>
 
-                <label className="block text-xs text-gray-400 mb-1">Display Name</label>
+                <label htmlFor="lb-edit-name" className="block text-xs text-gray-400 mb-1">Display Name</label>
                 <input
+                  id="lb-edit-name"
                   type="text"
                   value={editName}
                   onChange={(e) => setEditName(e.target.value)}
@@ -458,9 +507,10 @@ function LeaderboardContent() {
                   className="w-full bg-gray-800 border border-gray-600 rounded-lg px-3 py-2 text-white placeholder-gray-500 focus:outline-none focus:border-[#e0b23a] mb-4"
                 />
 
-                <label className="block text-xs text-gray-400 mb-1">Profile Picture</label>
+                <label htmlFor="lb-edit-pfp" className="block text-xs text-gray-400 mb-1">Profile Picture</label>
                 <div className="flex gap-2 mb-2">
                   <input
+                    id="lb-edit-pfp"
                     type="url"
                     value={editPfpUrl}
                     onChange={(e) => setEditPfpUrl(e.target.value)}
@@ -469,7 +519,7 @@ function LeaderboardContent() {
                   />
                 </div>
                 <label className="block w-full cursor-pointer mb-2">
-                  <div className={`flex items-center justify-center gap-2 bg-gray-800 border border-dashed border-gray-500 rounded-lg px-3 py-2.5 text-sm hover:border-[#e0b23a] hover:bg-gray-750 transition-colors ${isUploadingPfp ? "opacity-50 pointer-events-none" : ""}`}>
+                  <div className={`flex items-center justify-center gap-2 bg-gray-800 border border-dashed border-gray-500 rounded-lg px-3 py-2.5 text-sm hover:border-[#e0b23a] hover:bg-gray-700 transition-colors ${isUploadingPfp ? "opacity-50 pointer-events-none" : ""}`}>
                     <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg>
                     <span className="text-gray-400">{isUploadingPfp ? "Uploading..." : "Upload from photos"}</span>
                   </div>
@@ -490,7 +540,8 @@ function LeaderboardContent() {
                       alt="Preview"
                       className="w-10 h-10 rounded-full object-cover border border-gray-600"
                       onError={(e) => {
-                        (e.target as HTMLImageElement).src = `https://api.dicebear.com/7.x/identicon/svg?seed=${currentFid || currentWalletAddress}`
+                        // Broken link: hide the preview instead of sending the wallet to a third-party avatar service.
+                        ;(e.target as HTMLImageElement).style.visibility = "hidden"
                       }}
                     />
                     <span className="text-sm text-gray-300">{editName || "Preview"}</span>
@@ -514,7 +565,7 @@ function LeaderboardContent() {
                   <Button
                     onClick={() => { setShowEditProfile(false); setProfileSaveMsg("") }}
                     variant="outline"
-                    className="flex-1 border-gray-600 text-gray-300 hover:bg-gray-800"
+                    className="min-h-11 flex-1 border-gray-600 text-gray-300 hover:bg-gray-800"
                   >
                     Cancel
                   </Button>
@@ -526,31 +577,23 @@ function LeaderboardContent() {
           {/* Your Position - Always visible if logged in and not in top 50 */}
           {currentUserPosition && isLoggedIn && (
             <div className="mb-6">
-              <h2 className="text-sm font-semibold text-gray-400 mb-2 flex items-center gap-2">
-                <span>Your Position</span>
-                
-              </h2>
+              <h2 className="mb-2 text-sm font-semibold text-sky-100/60">Your position</h2>
               <div className="glow-pulse bg-[#e0b23a]/10 border-2 border-[#e0b23a] rounded-xl p-3 sm:p-4">
-                <div className="flex items-center justify-between">
-                  <div className="flex min-w-0 items-center gap-3 sm:gap-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 flex-1 items-center gap-3 sm:gap-4">
                     <div className="text-center min-w-[44px]">
                       <div className="text-2xl font-bold text-[#e0b23a]">#{currentUserPosition.rank}</div>
                     </div>
-                    <img
-                      src={currentUserPosition.pfpUrl || `https://api.dicebear.com/7.x/identicon/svg?seed=${currentUserPosition.fid || currentUserPosition.walletAddress}`}
-                      alt={currentUserPosition.displayName}
-                      className="w-12 h-12 rounded-full border-2 border-[#e0b23a]"
-                      onError={(e) => {
-                        (e.target as HTMLImageElement).src = `https://api.dicebear.com/7.x/identicon/svg?seed=${currentUserPosition.fid || currentUserPosition.walletAddress}`
-                      }}
+                    <UserIdentity
+                      fid={currentUserPosition.fid}
+                      username={currentUserPosition.username}
+                      displayName={currentUserPosition.displayName}
+                      pfpUrl={currentUserPosition.pfpUrl}
+                      size="md"
                     />
-                    <div>
-                      <p className="truncate font-semibold text-white">{currentUserPosition.displayName}</p>
-                      <p className="truncate text-sm text-sky-100/60">{currentUserPosition.username}</p>
-                    </div>
                   </div>
                   <div className="text-right">
-                    <div className="text-xl font-bold text-[#e0b23a]">{currentUserPosition.points?.toLocaleString() || 0}</div>
+                    <div className="text-xl font-bold tabular-nums text-[#e0b23a]">{(currentUserPosition.points ?? 0).toLocaleString()}</div>
                     <div className="text-xs text-gray-400">points</div>
                   </div>
                 </div>
@@ -650,7 +693,7 @@ function LeaderboardContent() {
                         <div className="text-xs text-gray-400">Games</div>
                       </div>
                       <div className="text-center">
-                        <div className="font-semibold text-sky-300">{formatTime(user.timePlayedMinutes)}</div>
+                        <div className="font-semibold text-sky-300">{formatPlayTime(user.timePlayedMinutes)}</div>
                         <div className="text-xs text-gray-400">Play Time</div>
                       </div>
                       <div className="text-center">
@@ -661,7 +704,10 @@ function LeaderboardContent() {
 
                     {/* Additional Stats */}
                     <div className="mt-3 flex justify-between gap-2 text-xs text-sky-100/50">
-                      <span>{"🔥"} {user.streakDays} day streak</span>
+                      {(() => {
+                        const streak = liveStreakDays(user.streakDays, user.lastActive)
+                        return streak > 0 ? <span>{"🔥"} {streak} day{streak === 1 ? "" : "s"} streak</span> : <span aria-hidden="true" />
+                      })()}
                       <span className="sm:hidden">{formatLastActive(user.lastActive)}</span>
                     </div>
                   </li>
@@ -675,7 +721,7 @@ function LeaderboardContent() {
               <div className="text-sky-100/60">
                 {searchTerm ? "Try a different username or FID." : "Be the first toad on the leaderboard. 🔺"}
               </div>
-              {leaderboard && (
+              {leaderboard && searchTerm && (
                 <div className="mt-4 text-sm text-sky-100/40">
                   {(leaderboard.totalUsers ?? 0).toLocaleString()} toads ranked, none match your search
                 </div>
@@ -684,21 +730,21 @@ function LeaderboardContent() {
           )}
 
           {/* Pagination */}
-          {leaderboard && leaderboard.totalUsers > 50 && (
+          {leaderboard && totalMatches > 50 && (
             <nav className="mt-8 flex items-center justify-center gap-2" aria-label="Leaderboard pages">
               <Button
-                onClick={() => setCurrentPage(Math.max(1, currentPage - 1))}
-                disabled={currentPage === 1}
+                onClick={() => goToPage(Math.max(1, currentPage - 1))}
+                disabled={currentPage === 1 || isLoading}
                 className="min-h-11 bg-[#e0b23a] text-[#001F3F] hover:bg-[#f0c75a] disabled:bg-[#001F3F] disabled:text-sky-100/40"
               >
                 Previous
               </Button>
               <span className="px-3 py-2 text-sm text-sky-100/60 tabular-nums" aria-live="polite">
-                Page {currentPage} of {Math.ceil(leaderboard.totalUsers / 50)}
+                Page {currentPage} of {totalPages}
               </span>
               <Button
-                onClick={() => setCurrentPage(currentPage + 1)}
-                disabled={currentPage >= Math.ceil(leaderboard.totalUsers / 50)}
+                onClick={() => goToPage(currentPage + 1)}
+                disabled={currentPage >= totalPages || isLoading}
                 className="min-h-11 bg-[#e0b23a] text-[#001F3F] hover:bg-[#f0c75a] disabled:bg-[#001F3F] disabled:text-sky-100/40"
               >
                 Next

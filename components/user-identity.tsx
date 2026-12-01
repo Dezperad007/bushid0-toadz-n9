@@ -27,16 +27,20 @@ export function UserIdentity({ address, fid, username, displayName, pfpUrl, size
       ? `Toad ${fid}`
       : "Anonymous Toad"
 
-  const displayedName = displayName || username || fallbackName
-  const displayedUsername = username ? `@${username}` : fid ? `FID ${fid}` : address ? "Wallet User" : "Guest"
+  // Farcaster shows "!<fid>" for accounts without a username, and older rows hold a
+  // generated "user<fid>" placeholder: neither is a handle anyone can look up.
+  const handle = username?.replace(/^@/, "")
+  const realHandle = handle && !handle.startsWith("!") && !/^user(\d+|wallet)$/i.test(handle) ? handle : undefined
+  const displayedName = displayName || realHandle || fallbackName
+  const displayedUsername = realHandle ? `@${realHandle}` : fid ? `FID ${fid}` : address ? "Wallet User" : "Guest"
 
   return (
     <div className="flex items-center space-x-3">
-      <div className={`${sizeClasses[size]} rounded-full overflow-hidden bg-gray-700 flex-shrink-0`}>
+      <div className={`${sizeClasses[size]} rounded-full overflow-hidden bg-[#0b2d57] ring-1 ring-[#e0b23a]/25 flex-shrink-0`}>
         {pfpUrl ? (
           <img
             src={pfpUrl || "/placeholder.svg"}
-            alt={displayedName}
+            alt=""
             className="w-full h-full object-cover"
             loading="lazy"
             decoding="async"
@@ -44,12 +48,12 @@ export function UserIdentity({ address, fid, username, displayName, pfpUrl, size
               const target = e.target as HTMLImageElement
               target.style.display = "none"
               if (target.parentElement) {
-                target.parentElement.innerHTML = `<div class="w-full h-full flex items-center justify-center text-gray-400 bg-gray-800">🐸</div>`
+                target.parentElement.innerHTML = `<div class="w-full h-full flex items-center justify-center bg-[#0b2d57] text-[#e0b23a]/80" aria-hidden="true">🐸</div>`
               }
             }}
           />
         ) : (
-          <div className="w-full h-full flex items-center justify-center text-gray-400 bg-gray-800">🐸</div>
+          <div className="w-full h-full flex items-center justify-center bg-[#0b2d57] text-[#e0b23a]/80" aria-hidden="true">🐸</div>
         )}
       </div>
       <div className="flex-1 min-w-0">

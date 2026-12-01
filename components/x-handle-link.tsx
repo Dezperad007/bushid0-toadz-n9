@@ -20,8 +20,8 @@ export function XHandleLink() {
       id="x-handle-link"
       style={{
         position: "fixed",
-        bottom: "6px",
-        right: "6px",
+        bottom: "calc(6px + env(safe-area-inset-bottom))",
+        right: "calc(6px + env(safe-area-inset-right))",
         zIndex: 99999,
         display: "inline-flex",
         alignItems: "center",
