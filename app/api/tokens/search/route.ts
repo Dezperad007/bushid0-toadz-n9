@@ -1,6 +1,7 @@
 import { type NextRequest, NextResponse } from 'next/server'
 import { searchTokens, getTokenInfo, getTrendingTokens, getFavoriteTokens } from '@/lib/token-data'
 import { isAddress } from '@/lib/base-tokens'
+import { limitRoute } from '@/lib/route-rate-limit'
 
 export const maxDuration = 30
 
@@ -13,6 +14,8 @@ export const maxDuration = 30
  *   GET /api/tokens/search?favorites=1    -> curated favorites w/ live prices
  */
 export async function GET(req: NextRequest) {
+  const limited = await limitRoute(req, 'tokens-search')
+  if (limited) return limited
   const sp = req.nextUrl.searchParams
   const q = (sp.get('q') ?? '').trim()
   const limit = Math.min(Math.max(Number(sp.get('limit') ?? 8) || 8, 1), 20)

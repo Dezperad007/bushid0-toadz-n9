@@ -1,6 +1,7 @@
 import { parseJsonBody, badJsonResponse } from "@/lib/json-body"
 import { type NextRequest, NextResponse } from "next/server"
 import { isAllowedRpcMethod, validateRpcRequest } from "@/lib/rpc-allowlist"
+import { limitRoute } from "@/lib/route-rate-limit"
 
 // Coinbase Developer Platform configuration
 // CDP Node RPC embeds the client key in the URL; COINBASE_RPC_URL overrides it if set.
@@ -26,6 +27,8 @@ interface CoinbaseRPCResponse {
 }
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
+  const limited = await limitRoute(request, "coinbase-rpc")
+  if (limited) return limited
   if (!COINBASE_API_URL) {
     return NextResponse.json({ error: "Coinbase RPC not configured" }, { status: 503 })
   }
@@ -71,6 +74,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
 // Helper function for common RPC calls
 export async function GET(request: NextRequest): Promise<NextResponse> {
+  const limited = await limitRoute(request, "coinbase-rpc")
+  if (limited) return limited
   if (!COINBASE_API_URL) {
     return NextResponse.json({ error: "Coinbase RPC not configured" }, { status: 503 })
   }

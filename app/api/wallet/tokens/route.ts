@@ -1,6 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server"
 import { decodeFunctionResult, encodeFunctionData, erc20Abi, multicall3Abi } from "viem"
 import { BASE_TOKENS, NATIVE_ETH, WETH_ADDRESS, formatUnits, isAddress } from "@/lib/base-tokens"
+import { limitRoute } from "@/lib/route-rate-limit"
 
 export const maxDuration = 60
 
@@ -396,6 +397,8 @@ async function fetchCuratedViaRpc(address: string): Promise<BlockscoutItem[]> {
 }
 
 export async function GET(req: NextRequest) {
+  const limited = await limitRoute(req, "wallet-tokens")
+  if (limited) return limited
   const address = req.nextUrl.searchParams.get("address")?.trim() ?? ""
   if (!isAddress(address)) {
     return NextResponse.json({ error: "A valid wallet address is required." }, { status: 400 })

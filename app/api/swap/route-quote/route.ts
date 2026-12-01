@@ -1,6 +1,7 @@
 import { parseJsonBody, badJsonResponse } from "@/lib/json-body"
 import { type NextRequest, NextResponse } from 'next/server'
 import { quoteSwap } from '@/lib/swap-service'
+import { limitRoute } from '@/lib/route-rate-limit'
 
 export const maxDuration = 30
 
@@ -14,6 +15,8 @@ export const maxDuration = 30
  * route plus the `routeSummary` needed by /api/swap/build.
  */
 export async function GET(req: NextRequest) {
+  const limited = await limitRoute(req, 'swap-quote')
+  if (limited) return limited
   const sp = req.nextUrl.searchParams
   const sellToken = sp.get('sellToken') ?? ''
   const buyToken = sp.get('buyToken') ?? ''
@@ -35,6 +38,8 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const limited = await limitRoute(req, 'swap-quote')
+  if (limited) return limited
   try {
     const __jb37 = await parseJsonBody(req)
     if (!__jb37.ok) return badJsonResponse()
