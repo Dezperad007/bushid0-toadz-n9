@@ -73,7 +73,7 @@ export function WalletBackup({
         </Panel>
         <div className="flex gap-2 rounded-xl border border-red-500/40 bg-red-950/30 p-3 text-[12px] leading-relaxed text-red-100">
           <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-red-400" />
-          <p>Never type your key into a website or share it in a chat. Nobody from Bushido Toadz, Tobyworld or Privy will ever ask for it.</p>
+          <p>Never type your key into a website or share it in a chat. No real support team, and not Privy, will ever ask for it.</p>
         </div>
         <Panel className="space-y-2.5 p-4">
           {CHECKS.map((c, i) => (

@@ -62,7 +62,7 @@ export function WalletActivity({ address, onBack, initial }: { address: string; 
                         {t.counterparty ? `${sent ? "to" : "from"} ${shortAddr(t.counterparty)} · ` : ""}{timeAgo(t.timestamp)}
                       </span>
                     </span>
-                    {t.amount && (
+                    {t.amount && Number(t.amount) !== 0 && (
                       <span className={`text-sm font-medium ${sent ? "text-zinc-200" : "text-[#e0b23a]"}`}>
                         {sent ? "−" : "+"}{fmtTokenAmount(t.amount)}
                       </span>

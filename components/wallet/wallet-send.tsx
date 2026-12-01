@@ -15,6 +15,13 @@ type Phase = "form" | "review" | "signing" | "pending" | "done" | "error"
 export type SendSigner = (tx: { to: string; data: string; value: string }) => Promise<string>
 export type SendWaiter = (hash: string) => Promise<"confirmed" | "reverted" | "timeout">
 
+/** "1000000.5" -> "1,000,000.5" without rounding what the user typed. */
+function fmtExact(input: string): string {
+  const [w, f] = input.replace(/,/g, "").trim().split(".")
+  const whole = (w || "0").replace(/\B(?=(\d{3})+(?!\d))/g, ",")
+  return f ? `${whole}.${f}` : whole
+}
+
 export function WalletSend({
   address,
   tokens,
@@ -163,7 +170,7 @@ export function WalletSend({
         <Panel className="divide-y divide-[#e0b23a]/10">
           <div className="p-4">
             <p className="text-[11px] uppercase tracking-[0.16em] text-zinc-500">You send</p>
-            <p className="mt-1 text-2xl font-semibold text-white">{amountInput} {token.symbol}</p>
+            <p className="mt-1 text-2xl font-semibold text-white">{fmtExact(amountInput)} {token.symbol}</p>
             <p className="text-xs text-zinc-400">{amountUsd != null ? `≈ ${fmtUsd(amountUsd)}` : "USD value unavailable"}</p>
           </div>
           <dl className="space-y-2 p-4 text-[13px]">

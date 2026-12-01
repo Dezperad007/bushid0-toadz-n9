@@ -127,12 +127,12 @@ export function WalletHome({
                 <img src={t.logo} alt="" className="h-7 w-7 rounded-full bg-zinc-800 object-cover" />
               ) : (
                 <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[#001126] text-[11px] font-semibold text-[#e0b23a]">
-                  {ELEMENT_EMOJI[t.address.toLowerCase()] ?? t.symbol.slice(0, 2)}
+                  {ELEMENT_EMOJI[t.address.toLowerCase()] ?? (t.isNative ? "Ξ" : t.symbol.slice(0, 2))}
                 </span>
               )}
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-medium text-white">
-                  {t.symbol} {ELEMENT_EMOJI[t.address.toLowerCase()] && <span aria-hidden>{ELEMENT_EMOJI[t.address.toLowerCase()]}</span>}
+                  {t.symbol}
                 </p>
                 <p className="truncate text-[11px] text-zinc-500">{fmtTokenAmount(t.balance)}</p>
               </div>

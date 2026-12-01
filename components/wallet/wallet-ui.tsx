@@ -74,5 +74,5 @@ export function fmtTokenAmount(s: string | number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`
   if (n >= 1000) return n.toLocaleString("en-US", { maximumFractionDigits: 2 })
   if (n >= 1) return n.toLocaleString("en-US", { maximumFractionDigits: 4 })
-  return n.toPrecision(3)
+  return String(Number(n.toPrecision(3)))
 }
