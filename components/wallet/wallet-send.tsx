@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
-import { ArrowUpRight, Check, ExternalLink, Loader2, TriangleAlert } from "lucide-react"
+import { ArrowUpRight, Check, ExternalLink, Loader2, ShieldCheck, TriangleAlert } from "lucide-react"
 import { GhostButton, GoldButton, Panel, ScreenHeader, fmtTokenAmount, fmtUsd } from "./wallet-ui"
 import type { WalletToken } from "./types"
 import {
@@ -9,7 +9,7 @@ import {
   GAS_LIMIT_ETH, GAS_LIMIT_TOKEN,
 } from "@/lib/wallet-send"
 
-type Resolved = { address: string; name: string | null; source: "address" | "base" | "ens"; isContract: boolean | null; gasPriceWei: string | null }
+type Resolved = { address: string; name: string | null; source: "address" | "base" | "ens"; isContract: boolean | null; smartWallet?: string | null; gasPriceWei: string | null }
 type Phase = "form" | "review" | "signing" | "pending" | "done" | "error"
 
 export type SendSigner = (tx: { to: string; data: string; value: string }) => Promise<string>
@@ -107,7 +107,7 @@ export function WalletSend({
     resolved && amountRaw
       ? checkSend({
           from: address, to: resolved.address, tokenAddress: token.address, tokenSymbol: token.symbol, amountRaw,
-          balanceRaw, ethBalanceRaw: ethRaw, reserveWei: reserve, recipientIsContract: resolved.isContract,
+          balanceRaw, ethBalanceRaw: ethRaw, reserveWei: reserve, recipientIsContract: resolved.isContract, recipientSmartWallet: resolved.smartWallet ?? null,
         })
       : null
   const amountError = amountInput && !amountRaw ? `Enter a number with up to ${decimals} decimals.` : null
@@ -184,13 +184,19 @@ export function WalletSend({
             <Row k="Network"><span className="text-zinc-200">Base</span></Row>
             <Row k="Network fee"><span className="text-zinc-200">{feeUsd != null ? `≈ ${fmtUsd(feeUsd)}` : "a few cents or less"}</span></Row>
           </dl>
-          {(checks.warnings.length > 0 || resolved.source === "ens") && (
+          {(checks.warnings.length > 0 || checks.info.length > 0 || resolved.source === "ens") && (
             <div className="space-y-2 p-4">
               {resolved.source === "ens" && (
                 <p className="text-[12px] leading-relaxed text-zinc-300">
                   {resolved.name} has no Base-specific address, so its Ethereum address is used. That is right for normal wallets; ask the owner if unsure.
                 </p>
               )}
+              {checks.info.map((m) => (
+                <p key={m} data-testid="smart-wallet-note" className="flex gap-2 rounded-lg border border-[#e0b23a]/35 bg-[#e0b23a]/10 p-2.5 text-[12px] leading-relaxed text-[#ffe9a8]">
+                  <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#e0b23a]" />
+                  {m}
+                </p>
+              ))}
               {checks.warnings.map((w) => (
                 <p key={w} className="flex gap-2 rounded-lg border border-red-500/40 bg-red-950/30 p-2.5 text-[12px] leading-relaxed text-red-100">
                   <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-red-400" />
@@ -260,7 +266,11 @@ export function WalletSend({
               <span className="text-zinc-400">
                 <Check className="mr-1 inline h-3 w-3 text-[#e0b23a]" />
                 {resolved.name ? `${resolved.name} → ${shortAddr(resolved.address)}` : "Valid Base address"}
-                {resolved.isContract && <span className="ml-1 text-amber-300">· smart contract</span>}
+                {resolved.smartWallet ? (
+                  <span className="ml-1 text-[#e0b23a]">· {resolved.smartWallet}</span>
+                ) : (
+                  resolved.isContract && <span className="ml-1 text-amber-300">· smart contract</span>
+                )}
               </span>
             )}
           </div>

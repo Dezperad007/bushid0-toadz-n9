@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from "next/server"
-import { createPublicClient, fallback, http, isAddress, getAddress } from "viem"
+import { createPublicClient, fallback, http, isAddress, getAddress, parseAbi } from "viem"
 import { base, mainnet } from "viem/chains"
 import { normalize } from "viem/ens"
 import { limitRoute } from "@/lib/route-rate-limit"
 import { classifyRecipient } from "@/lib/wallet-send"
+import { ERC1967_IMPLEMENTATION_SLOT, classifyRecipientCode, needsContractProbe, type RecipientClass } from "@/lib/wallet-kind"
 
 /**
  * GET /api/wallet/recipient?input=<0x address | name.eth | name.base.eth>
@@ -20,6 +21,36 @@ const l2 = createPublicClient({
   chain: base,
   transport: fallback([http("https://mainnet.base.org"), http("https://base.drpc.org"), http("https://1rpc.io/base")]),
 })
+
+const PROBE_ABI = parseAbi([
+  "function entryPoint() view returns (address)",
+  "function getThreshold() view returns (uint256)",
+  "function decimals() view returns (uint8)",
+  "function symbol() view returns (string)",
+])
+
+/** Wallet vs smart wallet vs contract. Null when the code read failed. Probes only run for contracts. */
+async function classifyAddress(address: `0x${string}`): Promise<RecipientClass | null> {
+  const code = await l2.getCode({ address }).catch(() => undefined)
+  if (code === undefined) return null
+  if (!needsContractProbe(code)) return classifyRecipientCode({ code })
+  const read = (functionName: "entryPoint" | "getThreshold" | "decimals" | "symbol") =>
+    l2.readContract({ address, abi: PROBE_ABI, functionName }).then((v) => v as unknown).catch(() => undefined)
+  const [implementationSlot, entryPoint, threshold, decimals, symbol] = await Promise.all([
+    l2.getStorageAt({ address, slot: ERC1967_IMPLEMENTATION_SLOT as `0x${string}` }).catch(() => null),
+    read("entryPoint"),
+    read("getThreshold"),
+    read("decimals"),
+    read("symbol"),
+  ])
+  return classifyRecipientCode({
+    code,
+    implementationSlot: implementationSlot ?? null,
+    entryPoint: typeof entryPoint === "string" ? entryPoint : null,
+    hasThreshold: threshold !== undefined,
+    looksLikeToken: decimals !== undefined || symbol !== undefined,
+  })
+}
 
 const cache = new Map<string, { at: number; value: { address: string | null; source: string | null } }>()
 
@@ -66,17 +97,17 @@ export async function GET(req: NextRequest) {
     address = getAddress(r.address)
   }
 
-  const [code, gasPrice] = await Promise.all([
-    // EIP-7702 delegated wallets (code 0xef0100…) are still personal wallets, not contracts.
-    l2.getCode({ address: address as `0x${string}` }).then((c) => !!c && c !== "0x" && !c.toLowerCase().startsWith("0xef0100")).catch(() => null),
-    l2.getGasPrice().catch(() => null),
-  ])
+  const [kind, gasPrice] = await Promise.all([classifyAddress(address as `0x${string}`), l2.getGasPrice().catch(() => null)])
+  // Smart wallets (Coinbase Smart Wallet, Safe, EIP-7702 upgraded wallets) receive like normal wallets.
+  const smartWallet = kind && (kind.kind === "smart-wallet" || kind.kind === "delegated") ? kind.label : null
   return NextResponse.json({
     ok: true,
     address,
     name,
     source,
-    isContract: code,
+    isContract: kind ? kind.kind === "contract" : null,
+    smartWallet,
+    recipientKind: kind?.kind ?? null,
     gasPriceWei: gasPrice != null ? gasPrice.toString() : null,
   })
 }

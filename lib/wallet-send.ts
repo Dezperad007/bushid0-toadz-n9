@@ -90,6 +90,8 @@ export type SendCheckInput = {
   reserveWei: bigint
   /** eth_getCode result is non-empty; null when unknown. */
   recipientIsContract: boolean | null
+  /** Set when the recipient is a smart wallet (Coinbase Smart Wallet, Safe, EIP-7702…): calm note, no tick. */
+  recipientSmartWallet?: string | null
 }
 
 export type SendCheck = {
@@ -99,6 +101,8 @@ export type SendCheck = {
   warnings: string[]
   /** Calm notes, no tick needed. */
   notes: string[]
+  /** Reassuring gold notes (e.g. smart wallet recipients), no tick needed. */
+  info: string[]
   needsAck: boolean
 }
 
@@ -106,6 +110,7 @@ export function checkSend(i: SendCheckInput): SendCheck {
   const errors: string[] = []
   const warnings: string[] = []
   const notes: string[] = []
+  const info: string[] = []
   const to = i.to.toLowerCase()
   const native = isNativeToken(i.tokenAddress)
   if (!HEX40.test(i.to)) errors.push("The recipient is not a valid address.")
@@ -121,12 +126,15 @@ export function checkSend(i: SendCheckInput): SendCheck {
     warnings.push(`This is the ${i.tokenSymbol} token contract itself. Tokens sent to their own contract are almost always lost.`)
   } else if (to === DEAD_ADDRESS) {
     warnings.push("This is a burn address. Anything sent there can never be recovered.")
+  } else if (i.recipientSmartWallet) {
+    const eg = /coinbase/i.test(i.recipientSmartWallet) ? "Coinbase Smart Wallet" : i.recipientSmartWallet
+    info.push(`This is a smart wallet (${eg}). Sends to it work like a normal wallet.`)
   } else if (i.recipientIsContract) {
     warnings.push("This address is a smart contract, not a personal wallet. Only send if you know it can receive this token (some exchanges and smart wallets can; many contracts cannot).")
   }
-  if (i.recipientIsContract === null) notes.push("Couldn't check whether this address is a contract.")
+  if (i.recipientIsContract === null && !i.recipientSmartWallet) notes.push("Couldn't check whether this address is a contract.")
   notes.push("Sends on Base can't be reversed. Double-check the address.")
-  return { errors, warnings, notes, needsAck: warnings.length > 0 }
+  return { errors, warnings, notes, info, needsAck: warnings.length > 0 }
 }
 
 /** Short form for display: 0x1234…abcd. */
