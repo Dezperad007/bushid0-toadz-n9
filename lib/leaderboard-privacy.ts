@@ -1,5 +1,6 @@
 /**
- * What the public leaderboard may show about other people. Wallet addresses,
+ * What the public leaderboard may show about other people (incl. dripCount, a bare
+ * claim count with no amounts). Wallet addresses,
  * holdings, claims and activity counts are financial or linkable data: they are
  * only returned for the caller's own verified row (?me=1) and to trusted
  * in-process server calls. No imports: tests load this file directly.
@@ -20,6 +21,8 @@ export const PUBLIC_LEADERBOARD_FIELDS = [
   "treasuresFound",
   "timePlayedMinutes",
   "items",
+  // Number of claims ("Drips"): a count only, never amounts, tokens or tx details.
+  "dripCount",
   "isCurrentUser",
 ] as const
 

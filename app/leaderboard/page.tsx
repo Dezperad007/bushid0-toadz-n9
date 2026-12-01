@@ -27,6 +27,8 @@ interface LeaderboardUser {
   highScore: number
   treasuresFound: number
   timePlayedMinutes: number
+  /** Number of claims ("Drips"). A public count only: no amounts, tokens or tx details. */
+  dripCount?: number
   isCurrentUser?: boolean
   // Private fields: only present on the caller's own verified row (?me=1).
   walletAddress?: string
@@ -38,6 +40,8 @@ interface LeaderboardUser {
 interface LeaderboardResponse {
   users: LeaderboardUser[]
   totalUsers: number
+  /** Board-wide totals across all profiles (server-side), not just this page. */
+  totals?: { drips: number; gamesPlayed: number }
   lastUpdated: string
   source: string
 }
@@ -404,31 +408,33 @@ function LeaderboardContent() {
               />
             </div>
 
-            {/* Stats */}
+            {/* Stats: three board-wide numbers */}
             {leaderboard && (
-              <div className="rounded-xl border border-[#e0b23a]/30 bg-[#001F3F]/80 p-4 mb-4">
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-center">
-                  <div>
-                    <div className="text-2xl font-bold text-sky-300 tabular-nums">{(leaderboard.totalUsers ?? 0).toLocaleString()}</div>
-                    <div className="text-xs text-gray-400">Active Warriors</div>
-                  </div>
-                  <div>
-                    <div className="text-2xl font-bold text-sky-300 tabular-nums">
-                      {leaderboard.users.reduce((sum, user) => sum + (user.gamesPlayed ?? 0), 0).toLocaleString()}
+              <div className="mb-4 rounded-xl border border-[#e0b23a]/30 bg-[#001F3F]/80 px-2 py-4">
+                <div className="grid grid-cols-3 divide-x divide-[#e0b23a]/20 text-center">
+                  <div className="px-1">
+                    <div className="text-xl font-bold tabular-nums text-sky-300 sm:text-2xl">
+                      {(leaderboard.totalUsers ?? 0).toLocaleString()}
                     </div>
-                    <div className="text-xs text-gray-400">Games Played</div>
+                    <div className="mt-0.5 text-[11px] uppercase tracking-wide text-[#e0b23a]/80">{"🐸"} Active Toadz</div>
                   </div>
-                  <div>
-                    <div className="text-2xl font-bold text-[#fff1b8] tabular-nums">
-                      {leaderboard.users.reduce((sum, user) => sum + (user.totalScore ?? 0), 0).toLocaleString()}
+                  <div className="px-1">
+                    <div className="text-xl font-bold tabular-nums text-sky-300 sm:text-2xl">
+                      {(
+                        leaderboard.totals?.gamesPlayed ??
+                        leaderboard.users.reduce((sum, user) => sum + (user.gamesPlayed ?? 0), 0)
+                      ).toLocaleString()}
                     </div>
-                    <div className="text-xs text-gray-400">Total Score</div>
+                    <div className="mt-0.5 text-[11px] uppercase tracking-wide text-[#e0b23a]/80">{"🎮"} Games Played</div>
                   </div>
-                  <div>
-                    <div className="text-2xl font-bold text-[#e0b23a] tabular-nums">
-                      {leaderboard.users.reduce((sum, user) => sum + (user.points ?? 0), 0).toLocaleString()}
+                  <div className="px-1">
+                    <div className="text-xl font-bold tabular-nums text-[#e0b23a] sm:text-2xl">
+                      {(
+                        leaderboard.totals?.drips ??
+                        leaderboard.users.reduce((sum, user) => sum + (user.dripCount ?? 0), 0)
+                      ).toLocaleString()}
                     </div>
-                    <div className="text-xs text-gray-400">Total Points</div>
+                    <div className="mt-0.5 text-[11px] uppercase tracking-wide text-[#e0b23a]/80">{"💧"} Drips</div>
                   </div>
                 </div>
               </div>
@@ -631,14 +637,12 @@ function LeaderboardContent() {
                         <div className="text-xs text-gray-400">High Score</div>
                       </div>
                       <div className="text-center">
-                        <div className="font-semibold text-sky-300">
-                          {(user.gamesPlayed > 0 ? Math.round(user.totalScore / user.gamesPlayed) : 0).toLocaleString()}
-                        </div>
-                        <div className="text-xs text-gray-400">Avg Score</div>
+                        <div className="font-semibold text-sky-300">{(user.treasuresFound ?? 0).toLocaleString()}</div>
+                        <div className="text-xs text-gray-400">Treasures</div>
                       </div>
                       <div className="text-center">
-                        <div className="font-semibold text-[#e0b23a]">{(user.treasuresFound ?? 0).toLocaleString()}</div>
-                        <div className="text-xs text-gray-400">Treasures</div>
+                        <div className="font-semibold text-[#e0b23a]">{(user.dripCount ?? 0).toLocaleString()}</div>
+                        <div className="text-xs text-gray-400">{"💧"} Drips</div>
                       </div>
                       <div className="text-center">
                         <div className="font-semibold text-sky-300">{(user.gamesPlayed ?? 0).toLocaleString()}</div>
@@ -658,7 +662,6 @@ function LeaderboardContent() {
                     <div className="mt-3 flex justify-between gap-2 text-xs text-sky-100/50">
                       <span>{"🔥"} {user.streakDays} day streak</span>
                       <span className="sm:hidden">{formatLastActive(user.lastActive)}</span>
-                      {typeof user.claimedTokens === "number" && <span>{"🏆"} {user.claimedTokens} claimed</span>}
                     </div>
                   </li>
                 )

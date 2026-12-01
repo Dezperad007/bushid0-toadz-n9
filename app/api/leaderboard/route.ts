@@ -3,6 +3,7 @@ import { createClient } from "@supabase/supabase-js"
 import { isInternalRequest } from "@/lib/internal-auth"
 import { getVerifiedIdentity } from "@/lib/verified-identity"
 import { toPublicLeaderboardRow } from "@/lib/leaderboard-privacy"
+import { getLeaderboardTotals, type LeaderboardTotals } from "@/lib/leaderboard-totals"
 import { baseAppProfileService } from "@/lib/base-app-profile"
 
 // Force dynamic rendering for this route
@@ -29,6 +30,8 @@ interface LeaderboardUser {
   rank: number
   lastActive: string
   claimedTokens: number
+  /** Public claim count ("Drips"); same source as claimedTokens (user_profiles.claimed_tokens). */
+  dripCount?: number
   streakDays: number
   gamesPlayed: number
   activities: number
@@ -44,6 +47,8 @@ interface LeaderboardUser {
 interface LeaderboardResponse {
   users: LeaderboardUser[]
   totalUsers: number
+  /** Board-wide totals across all profiles (not just this page). */
+  totals?: LeaderboardTotals
   lastUpdated: string
   source: string
   pagination: {
@@ -315,6 +320,7 @@ async function enrichUserDataLive(users: any[], currentFid: number | null = null
         rank: i + 1,
         lastActive: user.last_activity || user.last_seen || new Date().toISOString(),
         claimedTokens: user.claimed_tokens || 0,
+        dripCount: user.claimed_tokens || 0,
         streakDays: user.streak_days || 0,
         gamesPlayed: user.games_played || 0,
         activities: 0,
@@ -346,6 +352,7 @@ async function enrichUserDataLive(users: any[], currentFid: number | null = null
         rank: i + 1,
         lastActive: user.last_activity || new Date().toISOString(),
         claimedTokens: user.claimed_tokens || 0,
+        dripCount: user.claimed_tokens || 0,
         streakDays: user.streak_days || 0,
         gamesPlayed: user.games_played || 0,
         activities: 0,
@@ -567,6 +574,7 @@ async function computeLeaderboard(request: NextRequest): Promise<NextResponse<Le
           rank,
           lastActive: currentUser.last_activity || currentUser.last_seen || new Date().toISOString(),
           claimedTokens: currentUser.claimed_tokens || 0,
+          dripCount: currentUser.claimed_tokens || 0,
           walletAddress: currentUser.wallet_address || normalizedCurrentWallet,
           availablePoints: currentUser.available_points || 0,
           streakDays: currentUser.streak_days || 0,
@@ -599,6 +607,7 @@ async function computeLeaderboard(request: NextRequest): Promise<NextResponse<Le
     const response: LeaderboardResponse & { currentUser?: any } = {
       users: trusted ? finalSortedUsers : (finalSortedUsers.map((u) => toPublicLeaderboardRow(u)) as LeaderboardUser[]),
       totalUsers: totalCount || 0,
+      totals: await getLeaderboardTotals(supabase),
       lastUpdated: new Date().toISOString(),
       source: "supabase-live-enriched",
       pagination: {
