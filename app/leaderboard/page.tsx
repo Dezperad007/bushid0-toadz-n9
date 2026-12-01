@@ -409,24 +409,24 @@ function LeaderboardContent() {
               <div className="rounded-xl border border-[#e0b23a]/30 bg-[#001F3F]/80 p-4 mb-4">
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-center">
                   <div>
-                    <div className="text-2xl font-bold text-sky-300 tabular-nums">{leaderboard.totalUsers.toLocaleString()}</div>
+                    <div className="text-2xl font-bold text-sky-300 tabular-nums">{(leaderboard.totalUsers ?? 0).toLocaleString()}</div>
                     <div className="text-xs text-gray-400">Active Warriors</div>
                   </div>
                   <div>
                     <div className="text-2xl font-bold text-sky-300 tabular-nums">
-                      {leaderboard.users.reduce((sum, user) => sum + user.gamesPlayed, 0).toLocaleString()}
+                      {leaderboard.users.reduce((sum, user) => sum + (user.gamesPlayed ?? 0), 0).toLocaleString()}
                     </div>
                     <div className="text-xs text-gray-400">Games Played</div>
                   </div>
                   <div>
                     <div className="text-2xl font-bold text-[#fff1b8] tabular-nums">
-                      {leaderboard.users.reduce((sum, user) => sum + user.totalScore, 0).toLocaleString()}
+                      {leaderboard.users.reduce((sum, user) => sum + (user.totalScore ?? 0), 0).toLocaleString()}
                     </div>
                     <div className="text-xs text-gray-400">Total Score</div>
                   </div>
                   <div>
                     <div className="text-2xl font-bold text-[#e0b23a] tabular-nums">
-                      {leaderboard.users.reduce((sum, user) => sum + user.points, 0).toLocaleString()}
+                      {leaderboard.users.reduce((sum, user) => sum + (user.points ?? 0), 0).toLocaleString()}
                     </div>
                     <div className="text-xs text-gray-400">Total Points</div>
                   </div>
@@ -618,7 +618,7 @@ function LeaderboardContent() {
                       {/* Points */}
                       <div className="shrink-0 pl-2 text-right">
                         <div className={`text-lg font-bold tabular-nums ${isSelf ? "text-[#fff1b8]" : "text-[#e0b23a]"}`}>
-                          {user.points.toLocaleString()}
+                          {(user.points ?? 0).toLocaleString()}
                         </div>
                         <div className="text-xs text-gray-400">points</div>
                       </div>
@@ -627,7 +627,7 @@ function LeaderboardContent() {
                     {/* Detailed Stats */}
                     <div className="mt-3 grid grid-cols-3 gap-x-2 gap-y-3 border-t border-[#e0b23a]/20 pt-3 text-sm">
                       <div className="text-center">
-                        <div className="font-semibold text-sky-300">{user.highScore.toLocaleString()}</div>
+                        <div className="font-semibold text-sky-300">{(user.highScore ?? 0).toLocaleString()}</div>
                         <div className="text-xs text-gray-400">High Score</div>
                       </div>
                       <div className="text-center">
@@ -637,11 +637,11 @@ function LeaderboardContent() {
                         <div className="text-xs text-gray-400">Avg Score</div>
                       </div>
                       <div className="text-center">
-                        <div className="font-semibold text-[#e0b23a]">{user.treasuresFound.toLocaleString()}</div>
+                        <div className="font-semibold text-[#e0b23a]">{(user.treasuresFound ?? 0).toLocaleString()}</div>
                         <div className="text-xs text-gray-400">Treasures</div>
                       </div>
                       <div className="text-center">
-                        <div className="font-semibold text-sky-300">{user.gamesPlayed.toLocaleString()}</div>
+                        <div className="font-semibold text-sky-300">{(user.gamesPlayed ?? 0).toLocaleString()}</div>
                         <div className="text-xs text-gray-400">Games</div>
                       </div>
                       <div className="text-center">
@@ -649,7 +649,7 @@ function LeaderboardContent() {
                         <div className="text-xs text-gray-400">Play Time</div>
                       </div>
                       <div className="text-center">
-                        <div className="font-semibold text-[#e0b23a]">{user.totalScore.toLocaleString()}</div>
+                        <div className="font-semibold text-[#e0b23a]">{(user.totalScore ?? 0).toLocaleString()}</div>
                         <div className="text-xs text-gray-400">Total Score</div>
                       </div>
                     </div>
@@ -673,7 +673,7 @@ function LeaderboardContent() {
               </div>
               {leaderboard && (
                 <div className="mt-4 text-sm text-sky-100/40">
-                  {leaderboard.totalUsers.toLocaleString()} toads ranked, none match your search
+                  {(leaderboard.totalUsers ?? 0).toLocaleString()} toads ranked, none match your search
                 </div>
               )}
             </div>
