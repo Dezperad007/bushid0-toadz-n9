@@ -34,11 +34,11 @@ export function CommunityHomeChip({ inMiniApp = false, openUrl }: CommunityHomeC
       target="_blank"
       rel="noopener noreferrer"
       onClick={handleClick}
-      aria-label="Open Bushidø Toadz7 community home"
-      className="relative inline-flex h-8 items-center gap-1.5 rounded-full before:pointer-events-none before:absolute before:inset-x-0 before:-inset-y-1.5 before:content-[''] border border-[#e0b23a]/60 bg-[#001F3F]/80 px-2.5 text-[11px] font-medium text-[#e0b23a] backdrop-blur-md transition-colors hover:border-[#e0b23a] hover:bg-[#e0b23a]/10 hover:text-[#ffe9a8]"
+      aria-label="Bushido Toadz community site"
+      title="Bushido Toadz community site"
+      className="relative inline-flex h-8 w-8 items-center justify-center rounded-full before:pointer-events-none before:absolute before:-inset-1.5 before:content-[''] border border-[#e0b23a]/60 bg-[#001F3F]/80 text-[#e0b23a] backdrop-blur-md transition-colors hover:border-[#e0b23a] hover:bg-[#e0b23a]/10 hover:text-[#ffe9a8]"
     >
-      <Home className="h-3.5 w-3.5" aria-hidden />
-      Home
+      <Home className="h-4 w-4" aria-hidden />
     </a>
   )
 }
