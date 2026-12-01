@@ -146,6 +146,7 @@ test("public quote/build/wallet/token/RPC routes are rate limited per IP (shared
     "app/api/swap/route-quote/route.ts": ["swap-quote", 2],
     "app/api/swap/build/route.ts": ["swap-build", 1],
     "app/api/wallet/tokens/route.ts": ["wallet-tokens", 1],
+    "app/api/wallet/logo/route.ts": ["wallet-logo", 1],
     "app/api/tokens/search/route.ts": ["tokens-search", 1],
     "app/api/tokens/verify/route.ts": ["tokens-verify", 1],
     "app/api/coinbase-rpc/route.ts": ["coinbase-rpc", 2],

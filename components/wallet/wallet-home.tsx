@@ -5,12 +5,7 @@ import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Check, ChevronRight, Copy,
 import { BaseChip, Panel, fmtTokenAmount, fmtUsd } from "./wallet-ui"
 import type { WalletScreen, WalletToken } from "./types"
 import { shortAddr } from "@/lib/wallet-send"
-
-const ELEMENT_EMOJI: Record<string, string> = {
-  "0xb8d98a102b0079b69ffbc760c8d857a31653e56e": "🟦",
-  "0x3a1a33cf4553db61f0db2c1e1721cd480b02789f": "🍃",
-  "0x6d96f18f00b815b2109a3766e79f6a7ad7785624": "🔺",
-}
+import { TokenLogo } from "@/components/token-logo"
 
 export function WalletHome({
   address,
@@ -122,14 +117,7 @@ export function WalletHome({
         <ul className="divide-y divide-[#e0b23a]/10">
           {visible.slice(0, 8).map((t) => (
             <li key={t.address} className="flex items-center gap-3 px-4 py-2.5">
-              {t.logo ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={t.logo} alt="" className="h-7 w-7 rounded-full bg-zinc-800 object-cover" />
-              ) : (
-                <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[#001126] text-[11px] font-semibold text-[#e0b23a]">
-                  {ELEMENT_EMOJI[t.address.toLowerCase()] ?? (t.isNative ? "Ξ" : t.symbol.slice(0, 2))}
-                </span>
-              )}
+              <TokenLogo address={t.address} logo={t.logo} symbol={t.symbol} isNative={t.isNative} size={28} />
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-medium text-white">
                   {t.symbol}

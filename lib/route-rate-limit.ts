@@ -16,6 +16,7 @@ export const ROUTE_LIMITS = {
   "coinbase-rpc": { limit: 120, windowMs: 60_000 },
   "wallet-activity": { limit: 30, windowMs: 60_000 },
   "wallet-recipient": { limit: 60, windowMs: 60_000 },
+  "wallet-logo": { limit: 240, windowMs: 60_000 },
 } as const
 export type RouteLimitName = keyof typeof ROUTE_LIMITS
 

@@ -2,6 +2,7 @@ import { type NextRequest, NextResponse } from "next/server"
 import { decodeFunctionResult, encodeFunctionData, erc20Abi, multicall3Abi } from "viem"
 import { BASE_TOKENS, NATIVE_ETH, WETH_ADDRESS, formatUnits, isAddress } from "@/lib/base-tokens"
 import { limitRoute } from "@/lib/route-rate-limit"
+import { publicLogoUrl } from "@/lib/token-logos"
 
 export const maxDuration = 60
 
@@ -526,7 +527,7 @@ export async function GET(req: NextRequest) {
         balanceUSD,
         price,
         priceSource,
-        logo: t.logo ?? dex?.logo ?? null,
+        logo: publicLogoUrl(t.address),
         chain: "base",
         isNative: false,
         isStable: t.isStable,
@@ -553,7 +554,7 @@ export async function GET(req: NextRequest) {
         balanceUSD: ethPrice ? Number(balance) * ethPrice : 0,
         price: ethPrice,
         priceSource: native.price ? "blockscout" : ethPrice ? "dexscreener" : null,
-        logo: "https://assets.coingecko.com/coins/images/279/small/ethereum.png",
+        logo: publicLogoUrl(NATIVE_ETH),
         chain: "base",
         isNative: true,
         isStable: false,
