@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { useFarcasterSdk } from "@/hooks/use-farcaster-sdk"
 import { useQuickAuth } from "@/hooks/use-quick-auth"
-import { useWallet } from "@/hooks/use-wallet"
+import { useAppWallet } from "@/components/wallet/app-wallet-provider"
 import { authFetch } from "@/lib/auth-fetch"
 import { Coins, Trophy, Clock, Star, Target, Zap, ArrowLeft } from 'lucide-react'
 import Link from "next/link"
@@ -34,7 +34,7 @@ function formatPlayTime(totalSeconds: number): string {
 export default function GamePage() {
   const { sdk, isReady, isFarcasterEnvironment } = useFarcasterSdk()
   const { user } = useQuickAuth(sdk)
-  const wallet = useWallet(sdk, isFarcasterEnvironment)
+  const wallet = useAppWallet()
   
   // Use the REAL Farcaster FID only. For wallet-only users we pass the wallet
   // address and let the server derive the canonical pseudo-FID (lib/wallet-fid),

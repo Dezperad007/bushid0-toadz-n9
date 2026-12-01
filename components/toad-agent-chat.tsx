@@ -7,7 +7,6 @@ import { useState, useRef, useEffect, useContext } from "react"
 import Image from "next/image"
 import { useChat } from "@ai-sdk/react"
 import { DefaultChatTransport } from "ai"
-import { useAccount } from "wagmi"
 import { Button } from "@/components/ui/button"
 import {
   X,
@@ -32,7 +31,7 @@ import { PrivyBridgeContext } from "@/lib/privy/react-context"
 import { ToadAgentArmySwap } from "./toad-agent-army-swap"
 import { ToolResult } from "./agent/tool-result"
 import { useFarcasterSDK } from "@/hooks/use-farcaster-sdk"
-import { useWallet } from "@/hooks/use-wallet"
+import { useAppWallet } from "@/components/wallet/app-wallet-provider"
 import { useDraggableBubble } from "@/hooks/use-draggable-bubble"
 import { PrivyRoutingModeContext } from "@/lib/privy/routing-mode"
 
@@ -41,9 +40,6 @@ type TabType = "wallet" | "chat" | "trade" | "army"
 const AVATAR_SRC = "/images/toad-agent-007-avatar.jpg"
 const BACKDROP_SRC = "/images/toad-agent-007-crystal.jpg"
 const ORBIT_LABEL = "Toad Agent ∅07 • "
-
-const isHexAddress = (value: string | null | undefined): value is string =>
-  !!value && /^0x[a-fA-F0-9]{40}$/.test(value)
 
 /** Grouped starter prompts shown on the empty state; a flat subset lives above the input. */
 const CAPABILITIES: { label: string; icon: typeof Wallet; prompts: string[] }[] = [
@@ -74,78 +70,11 @@ export function ToadAgentChat() {
   const scrollRef = useRef<HTMLDivElement>(null)
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
-  const { address: wagmiAddress, connector } = useAccount()
   const { sdk, isFarcasterEnvironment } = useFarcasterSDK()
-  // Same persisted wallet source the rest of the app uses (localStorage + auto-connect).
-  const appWallet = useWallet(sdk, isFarcasterEnvironment)
-  const [directAddress, setDirectAddress] = useState<string | null>(null)
-  const [paramAddress, setParamAddress] = useState<string | null>(null)
-
-  // The app passes ?wallet= between pages; read it from location so this layout-level
-  // component doesn't need a Suspense boundary for useSearchParams.
-  useEffect(() => {
-    const fromUrl = new URLSearchParams(window.location.search).get("wallet")
-    if (isHexAddress(fromUrl)) setParamAddress(fromUrl)
-  }, [])
-
-  // The app's wallet is authoritative. When the user explicitly disconnected, don't
-  // resurrect an address from wagmi, the provider, or the URL — that would make
-  // "Disconnect" a no-op in the agent.
-  const userAddress = routingMode === "privy"
-    ? appWallet.address
-    : routingMode === "pending"
-      ? null
-      : appWallet.userDisconnected
-        ? null
-        : appWallet.address || wagmiAddress || directAddress || paramAddress || null
+  // Shared with the header and every other page: one wallet, one connect/switch/disconnect.
+  const appWallet = useAppWallet()
+  const userAddress = appWallet.address
   const isConnected = !!userAddress
-
-  useEffect(() => {
-    if (appWallet.userDisconnected) setDirectAddress(null)
-  }, [appWallet.userDisconnected])
-
-  // Last-resort: ask an injected/Farcaster provider directly (no prompt)
-  useEffect(() => {
-    let mounted = true
-
-    const getDirectWalletInfo = async () => {
-      if (routingMode !== "legacy" || wagmiAddress || appWallet.address || appWallet.userDisconnected) return
-
-      try {
-        // In Farcaster environment, use SDK's getEthereumProvider (doesn't prompt in Farcaster)
-        if (isFarcasterEnvironment && sdk?.wallet?.getEthereumProvider) {
-          try {
-            const provider = await sdk.wallet.getEthereumProvider()
-            if (provider?.request) {
-              const accounts = await provider.request({ method: "eth_accounts" })
-              if (accounts?.[0] && mounted) {
-                setDirectAddress(accounts[0])
-                return
-              }
-            }
-          } catch (sdkError) {
-          }
-        }
-
-        // For Base App/Coinbase/Web: use window.ethereum only (avoids prompts)
-        if (typeof window !== "undefined" && (window as any).ethereum) {
-          const provider = (window as any).ethereum
-          const accounts = await provider.request({ method: "eth_accounts" })
-          if (accounts?.[0] && mounted) setDirectAddress(accounts[0])
-        }
-      } catch (error) {
-        console.error("[v0] Toad chat failed to get direct wallet info:", error)
-      }
-    }
-
-    // Slight delay to ensure providers are ready
-    const timer = setTimeout(getDirectWalletInfo, 300)
-
-    return () => {
-      mounted = false
-      clearTimeout(timer)
-    }
-  }, [sdk, wagmiAddress, appWallet.address, appWallet.userDisconnected, isFarcasterEnvironment, routingMode])
 
   // Fade the floating bubble while the page scrolls so it never sits on top of card text.
   const [scrolling, setScrolling] = useState(false)
@@ -164,13 +93,12 @@ export function ToadAgentChat() {
   }, [])
 
   // Latest auth context for the chat transport (created once by useChat).
-  const authRef = useRef<{ sdk: any; inFarcaster: boolean; address: string | null; connector: any }>({
+  const authRef = useRef<{ sdk: any; inFarcaster: boolean; address: string | null }>({
     sdk: null,
     inFarcaster: false,
     address: null,
-    connector: null,
   })
-  authRef.current = { sdk, inFarcaster: !!isFarcasterEnvironment, address: userAddress || null, connector }
+  authRef.current = { sdk, inFarcaster: !!isFarcasterEnvironment, address: userAddress || null }
 
   /** Signed request: Quick Auth in Farcaster, SIWE session elsewhere (asks the wallet to sign once if needed). */
   const agentFetch = async (url: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
@@ -203,6 +131,19 @@ export function ToadAgentChat() {
   })
 
   const isLoading = status === "streaming" || status === "submitted"
+
+  // A switch in the header or the wallet itself must refresh this pond: drop the
+  // previous wallet's chat so we never talk or sign as the old address.
+  const lastPondRef = useRef<string | null>(null)
+  useEffect(() => {
+    const next = userAddress?.toLowerCase() ?? null
+    if (lastPondRef.current && lastPondRef.current !== next) {
+      setMessages([])
+      setInput("")
+    }
+    lastPondRef.current = next
+  }, [userAddress, setMessages])
+
 
   // Auto-scroll to bottom when new messages arrive
   useEffect(() => {
@@ -433,10 +374,7 @@ export function ToadAgentChat() {
                   avatarSrc={AVATAR_SRC}
                   canCreate={routingMode === "privy" && bridge.enabled}
                   onCreate={() => bridge.login()}
-                  onConnect={() => {
-                    if (routingMode === "privy" && bridge.enabled) bridge.connect()
-                    else void appWallet.connectWallet()
-                  }}
+                  onConnect={() => appWallet.requestConnect()}
                 />
               </div>
             </div>

@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useCallback, useMemo, useRef } from "react"
+import { useState, useEffect, useCallback, useRef } from "react"
 import {
   type Eip1193Provider,
   type WalletMethod,
@@ -18,6 +18,7 @@ import {
   revokeProvider,
   switchLimitation,
   wasUserDisconnected,
+  WALLET_DISCONNECT_FLAG_EVENT,
   writeActiveWallet,
 } from "@/lib/wallet-providers"
 import { clearWalletSession } from "@/lib/siwe-message"
@@ -509,7 +510,20 @@ export function useLegacyWallet(sdk: SDK | null, isFarcasterEnv = false, enabled
     [connectWallet, state.walletType],
   )
 
-  const userDisconnected = useMemo(() => (isHydrated ? wasUserDisconnected() : false), [isHydrated])
+  const [userDisconnected, setUserDisconnected] = useState(false)
+  useEffect(() => {
+    if (!isHydrated) return
+    const sync = () => setUserDisconnected(wasUserDisconnected())
+    sync()
+    window.addEventListener(WALLET_SYNC_EVENT, sync)
+    window.addEventListener(WALLET_DISCONNECT_FLAG_EVENT, sync)
+    window.addEventListener("storage", sync)
+    return () => {
+      window.removeEventListener(WALLET_SYNC_EVENT, sync)
+      window.removeEventListener(WALLET_DISCONNECT_FLAG_EVENT, sync)
+      window.removeEventListener("storage", sync)
+    }
+  }, [isHydrated])
 
   return {
     ...state,

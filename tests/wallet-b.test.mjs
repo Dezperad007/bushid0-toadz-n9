@@ -144,6 +144,11 @@ test("chat: Wallet tab first, welcome when not connected, chat still reachable",
   assert.match(chat, /type TabType = "wallet" \| "chat" \| "trade" \| "army"/)
   assert.match(chat, /\{ id: "wallet", label: "Wallet", Icon: Wallet \},\s*\{ id: "chat", label: "Chat"/)
   assert.match(chat, /<WalletWelcome/)
+  assert.match(chat, /useAppWallet/)
+  assert.match(chat, /onConnect=\{\(\) => appWallet\.requestConnect\(\)\}/)
+  assert.match(chat, /const userAddress = appWallet\.address/)
+  assert.doesNotMatch(chat, /userDisconnected \? null/)
+  assert.doesNotMatch(chat, /directAddress|paramAddress|wagmiAddress/)
   assert.match(chat, /onAsk=\{\(\) => setActiveTab\("chat"\)\}/)
   assert.match(chat, /onSwap=\{\(\) => setActiveTab\("trade"\)\}/)
   // Tab bar: 4 equal columns, labels can't push past the panel edge at 360px.

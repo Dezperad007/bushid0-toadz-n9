@@ -277,6 +277,9 @@ export function writeActiveWallet(active: ActiveWallet | null) {
   }
 }
 
+/** Same-tab listeners (every wallet hook instance) refresh the disconnect flag. */
+export const WALLET_DISCONNECT_FLAG_EVENT = "toby-wallet-disconnect-flag"
+
 /** The user tapped Disconnect; suppress silent auto-reconnect until they connect again. */
 export function markUserDisconnected(flag: boolean) {
   try {
@@ -285,6 +288,7 @@ export function markUserDisconnected(flag: boolean) {
   } catch {
     /* storage unavailable */
   }
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(WALLET_DISCONNECT_FLAG_EVENT))
 }
 
 export function wasUserDisconnected(): boolean {

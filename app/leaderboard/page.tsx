@@ -9,7 +9,7 @@ import { ControllerIcon, DropletIcon, ToadIcon } from "@/components/leaderboard-
 import { UserIdentity } from "@/components/user-identity"
 import { useFarcasterSDK } from "@/hooks/use-farcaster-sdk"
 import { useQuickAuth } from "@/hooks/use-quick-auth"
-import { useWallet } from "@/hooks/use-wallet"
+import { useAppWallet } from "@/components/wallet/app-wallet-provider"
 import { XHandleLink } from "@/components/x-handle-link"
 import { authFetch } from "@/lib/auth-fetch"
 import { formatLastActive, formatPlayTime, liveStreakDays } from "@/lib/leaderboard-format"
@@ -68,7 +68,7 @@ function LeaderboardContent() {
   const searchParams = useSearchParams()
   const { sdk, isFarcasterEnvironment } = useFarcasterSDK()
   const { user: currentUser } = useQuickAuth(sdk)
-  const wallet = useWallet(sdk, isFarcasterEnvironment)
+  const wallet = useAppWallet()
 
   const [leaderboard, setLeaderboard] = useState<LeaderboardResponse | null>(null)
   const [isLoading, setIsLoading] = useState(true)

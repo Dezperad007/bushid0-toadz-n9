@@ -11,6 +11,7 @@ import { immediateHostMode } from "@/lib/privy/environment"
 import { rememberPrivyOAuthReturn } from "@/lib/privy/selection"
 import { PrivyRoutingModeContext, resolvePrivyRoutingMode, type PrivyRoutingMode } from "@/lib/privy/routing-mode"
 import dynamic from "next/dynamic"
+import { AppWalletProvider } from "@/components/wallet/app-wallet-provider"
 
 const PrivyProviderStack = dynamic(
   () => import("@/components/privy/privy-provider-stack").then((m) => m.PrivyProviderStack),
@@ -56,10 +57,12 @@ export function Providers({ children }: { children: React.ReactNode }) {
     <PrivyRoutingModeContext.Provider value={routingMode}>
       <OnchainKitProvider chain={base}>
         {routingMode === "privy" ? (
-          <PrivyProviderStack queryClient={queryClient}>{children}</PrivyProviderStack>
+          <PrivyProviderStack queryClient={queryClient}><AppWalletProvider>{children}</AppWalletProvider></PrivyProviderStack>
         ) : (
           <WagmiProvider config={wagmiConfig} reconnectOnMount={routingMode === "legacy"}>
-            <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+            <QueryClientProvider client={queryClient}>
+              <AppWalletProvider>{children}</AppWalletProvider>
+            </QueryClientProvider>
           </WagmiProvider>
         )}
       </OnchainKitProvider>

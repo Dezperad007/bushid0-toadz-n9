@@ -10,12 +10,10 @@ import { SafeAreaWrapper } from "@/components/safe-area-wrapper"
 import { MobileOptimizedWrapper } from "@/components/mobile-optimized-wrapper"
 import { useFarcasterSDK } from "@/hooks/use-farcaster-sdk"
 import { useQuickAuth } from "@/hooks/use-quick-auth"
-import { useWallet, AccountChoiceRequired } from "@/hooks/use-wallet"
-import { WalletPicker } from "@/components/wallet/wallet-picker"
+import { useAppWallet } from "@/components/wallet/app-wallet-provider"
 import { WalletCorner } from "@/components/wallet/wallet-corner"
 import { OpenInAppChip } from "@/components/open-in-app-chip"
 import { CommunityHomeChip } from "@/components/community-home-chip"
-import { readActiveWallet, type WalletOption } from "@/lib/wallet-providers"
 import { getSigningProvider, ensureBaseChain } from "@/lib/wallet-tx"
 import { authFetch, authFetchDetailed, walletFetch, clearWalletSessionToken } from "@/lib/auth-fetch"
 import { ensureWalletSession, hasWalletSession } from "@/lib/siwe-message"
@@ -308,8 +306,7 @@ export default function BushidoToadzHome() {
     makeAuthenticatedRequest,
   } = useQuickAuth(sdk)
   const privyBridge = useOptionalPrivyBridge()
-  const wallet = useWallet(sdk, isFarcasterEnvironment)
-  const [showWalletPicker, setShowWalletPicker] = useState(false)
+  const wallet = useAppWallet()
   // Base App uses the standard wagmi/viem stack for transactions (not the Farcaster SDK)
   const { sendClaimFeeViaWagmi } = useWagmiClaim()
 
@@ -897,57 +894,29 @@ export default function BushidoToadzHome() {
     [triggerHaptic, wallet, serverBalances, coinbaseBalances, fetchHolderCounts, balanceSource, fetchUserPoints],
   )
 
-  const handleConnectWallet = useCallback(
-    async (chosen?: WalletOption, switching = false, address?: string, fresh = false) => {
-      try {
-        await triggerHaptic("light")
-        setStatus(chosen ? `Connecting to ${chosen.name}...` : "Connecting wallet...")
+  // Shared AppWalletProvider owns the picker and the connect/switch policy (same
+  // flow the agent uses). When the shared address appears or changes, load this
+  // page's balances and profile — including silent auto-reconnect.
+  const loadedForRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (!wallet.isConnected || !wallet.address) {
+      loadedForRef.current = null
+      return
+    }
+    const addr = wallet.address
+    if (loadedForRef.current?.toLowerCase() === addr.toLowerCase()) return
+    loadedForRef.current = addr
+    setStatus(`${wallet.walletName ?? "Wallet"} connected: ${addr.slice(0, 6)}...${addr.slice(-4)}`)
+    void loadConnectedWallet({
+      address: addr,
+      chainId: wallet.chainId,
+      walletName: wallet.walletName,
+    })
+  }, [wallet.isConnected, wallet.address, wallet.chainId, wallet.walletType, wallet.walletName, loadConnectedWallet])
 
-        setShowWalletPicker(false)
-        const result = chosen
-          ? await wallet.connectWallet({ method: chosen.method, rdns: chosen.rdns, picker: switching && !address, address, fresh })
-          : await wallet.connectWallet()
-        if (result) {
-          setShowWalletPicker(false)
-          setStatus(`${result.walletName} connected: ${result.address.slice(0, 6)}...${result.address.slice(-4)}`)
-          void loadConnectedWallet(result)
-        }
-      } catch (error) {
-        // Picker flows show their error inside the modal; only report on the page when
-        // there was no picker (direct connect), so the message never appears twice.
-        if (!(error instanceof AccountChoiceRequired)) {
-          console.error("Wallet connection error:", error)
-          if (!chosen) setStatus(error instanceof Error ? error.message : "Failed to connect wallet.")
-          else setStatus("")
-        }
-        throw error
-      }
-    },
-    [triggerHaptic, wallet, loadConnectedWallet],
-  )
-
-  // Web browsers get a choice of wallets; mini-app hosts (Farcaster, Base App) already
-  // know which wallet the user has, so connect straight away.
   const handleEnterSwamp = useCallback(() => {
-    if (privyBridge.enabled) {
-      // Never show the old injected-wallet picker on the configured browser
-      // path. Retry an existing chosen wallet's session only from this explicit
-      // button; automatic reconnect itself never prompts.
-      if (privyBridge.selectedAddress && privyBridge.sessionError) {
-        void privyBridge.selectWallet(privyBridge.selectedAddress).catch(() => {})
-      } else {
-        privyBridge.login()
-      }
-      return
-    }
-    if (wallet.isLoading) return
-    const hasChoice = wallet.walletOptions.length > 1
-    if (!isFarcasterEnvironment && !isCoinbaseEnvironment && hasChoice) {
-      setShowWalletPicker(true)
-      return
-    }
-    handleConnectWallet().catch(() => {})
-  }, [wallet.walletOptions.length, wallet.isLoading, isFarcasterEnvironment, isCoinbaseEnvironment, handleConnectWallet, privyBridge])
+    wallet.requestConnect()
+  }, [wallet])
 
   const handleDisconnectWallet = useCallback(async () => {
     await triggerHaptic("light")
@@ -2308,7 +2277,7 @@ ${shareUrl}`
             isLoading={wallet.isLoading}
             isOnBase={isOnBase}
             onConnect={handleEnterSwamp}
-            onSwitch={() => setShowWalletPicker(true)}
+            onSwitch={wallet.requestSwitch}
             onDisconnect={handleDisconnectWallet}
           />
           <div className="relative z-10 w-full max-w-md overflow-x-hidden px-1 text-center text-white lg:max-h-[90vh] lg:overflow-y-auto lg:max-w-6xl lg:px-4 lg:text-left">
@@ -3057,20 +3026,6 @@ ${shareUrl}`
               </div>
               )
             })()}
-
-      {!privyBridge.enabled && <WalletPicker
-        open={showWalletPicker}
-        onOpenChange={setShowWalletPicker}
-        options={wallet.walletOptions}
-        current={
-          wallet.isConnected
-            ? { ...(readActiveWallet() ?? { method: wallet.walletType ?? "" }), address: wallet.address, name: wallet.walletName }
-            : null
-        }
-        onDisconnect={handleDisconnectWallet}
-        title={wallet.isConnected ? "Switch wallet" : "Enter the Swamp"}
-        onSelect={(option, address, fresh) => handleConnectWallet(option, wallet.isConnected, address, fresh)}
-      />}
 
       {/* Edit Profile Modal */}
       {showEditProfile && (

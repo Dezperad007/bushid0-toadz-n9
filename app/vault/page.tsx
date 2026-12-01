@@ -16,7 +16,7 @@ import {
 } from "@/components/vault/wallet-manager"
 import { useFarcasterSDK } from "@/hooks/use-farcaster-sdk"
 import { useQuickAuth } from "@/hooks/use-quick-auth"
-import { useWallet } from "@/hooks/use-wallet"
+import { useAppWallet } from "@/components/wallet/app-wallet-provider"
 import { COLLECTION_DISPLAY_ORDER, TOBYWORLD_NFT_COLLECTIONS } from "@/lib/tobyworld-nfts"
 
 function openExternal(url: string) {
@@ -43,7 +43,7 @@ function VaultContent() {
   const searchParams = useSearchParams()
   const { sdk, isFarcasterEnvironment } = useFarcasterSDK()
   const { user } = useQuickAuth(sdk)
-  const wallet = useWallet(sdk, isFarcasterEnvironment)
+  const wallet = useAppWallet()
 
   // Identity arrives via URL params from the home page (SDK context is lost on
   // full navigation), falling back to the live wallet or a Farcaster verification.
