@@ -395,7 +395,7 @@ export function ToadAgentChat() {
 
             {/* Tabs */}
             {isConnected && (
-              <div className="mt-3 flex gap-1 rounded-lg bg-[#001126]/80 p-1 ring-1 ring-zinc-800">
+              <div role="tablist" aria-label="Toad agent sections" className="mt-3 grid grid-cols-4 gap-1 rounded-lg bg-[#001126]/80 p-1 ring-1 ring-[#e0b23a]/15">
                 {(
                   [
                     { id: "wallet", label: "Wallet", Icon: Wallet },
@@ -406,15 +406,18 @@ export function ToadAgentChat() {
                 ).map(({ id, label, Icon }) => (
                   <button
                     key={id}
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === id}
                     onClick={() => setActiveTab(id)}
-                    className={`flex flex-1 items-center justify-center gap-1.5 rounded-md whitespace-nowrap px-2 py-1.5 text-xs font-medium transition-colors ${
+                    className={`flex min-h-11 min-w-0 flex-col items-center justify-center gap-0.5 rounded-md px-1 py-1 text-[11px] font-medium leading-tight transition-colors ${
                       activeTab === id
                         ? "bg-[#e0b23a] text-[#001F3F] shadow-[0_0_14px_rgba(224,178,58,0.35)]"
-                        : "text-zinc-400 hover:bg-[#001F3F] hover:text-white"
+                        : "text-[#c9d6ea] hover:bg-[#001F3F] hover:text-[#ffe9a8]"
                     }`}
                   >
-                    <Icon className="h-3.5 w-3.5" />
-                    {label}
+                    <Icon className="h-4 w-4 shrink-0" aria-hidden />
+                    <span className="max-w-full truncate whitespace-nowrap">{label}</span>
                   </button>
                 ))}
               </div>
@@ -438,7 +441,9 @@ export function ToadAgentChat() {
               </div>
             </div>
           ) : activeTab === "wallet" ? (
-            <WalletPanel address={userAddress!} onSwap={() => setActiveTab("trade")} onAsk={() => setActiveTab("chat")} />
+            <div className="min-h-0 flex-1">
+              <WalletPanel address={userAddress!} onSwap={() => setActiveTab("trade")} onAsk={() => setActiveTab("chat")} />
+            </div>
           ) : activeTab === "trade" ? (
             <ToadAgentTrade walletAddress={userAddress || null} />
           ) : activeTab === "army" ? (

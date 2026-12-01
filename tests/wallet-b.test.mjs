@@ -143,7 +143,15 @@ test("chat: Wallet tab first, welcome when not connected, chat still reachable",
   assert.match(chat, /<WalletWelcome/)
   assert.match(chat, /onAsk=\{\(\) => setActiveTab\("chat"\)\}/)
   assert.match(chat, /onSwap=\{\(\) => setActiveTab\("trade"\)\}/)
+  // Tab bar: 4 equal columns, labels can't push past the panel edge at 360px.
+  assert.match(chat, /role="tablist"[^>]*grid grid-cols-4/)
+  assert.match(chat, /min-w-0 flex-col[^`]*text-\[11px\]/)
+  assert.match(chat, /max-w-full truncate whitespace-nowrap/)
+  // Wallet screen fills only the space under the header and scrolls clear of the safe area.
+  assert.match(chat, /<div className="min-h-0 flex-1">\s*<WalletPanel/)
   const panel = await read("components/wallet/wallet-panel.tsx")
+  assert.match(panel, /env\(safe-area-inset-bottom\)/)
+  assert.match(panel, /overflow-y-auto/)
   assert.match(panel, /prepareSigner\(sdk, address\)/)
   const send = await read("components/wallet/wallet-send.tsx")
   assert.match(send, /checks\.needsAck && !ack/)

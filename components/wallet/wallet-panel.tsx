@@ -67,7 +67,11 @@ export function WalletPanel({ address, onSwap, onAsk }: { address: string; onSwa
   const home = () => setScreen("home")
 
   return (
-    <div className="h-full overflow-y-auto overscroll-contain p-4" data-wallet-screen={screen}>
+    <div
+      className="h-full overflow-y-auto overscroll-contain px-4 pt-4"
+      style={{ paddingBottom: "calc(1.5rem + env(safe-area-inset-bottom))", scrollPaddingBottom: "calc(1.5rem + env(safe-area-inset-bottom))" }}
+      data-wallet-screen={screen}
+    >
       {screen === "home" && (
         <WalletHome
           address={address}
