@@ -9,6 +9,8 @@ import {
   reduceMiniAppEvidence,
   resolveMiniAppState,
   supportsAddMiniApp,
+  noteVisit,
+  REMINDER_BANNER_MS,
 } from "../lib/miniapp-add-state.ts"
 
 function context(client: {
@@ -159,4 +161,34 @@ test("notification reminder is opt-in useful: only added, disabled, unthrottled 
   })
   assert.equal(canShowNotificationReminder(disabled, { ...base, snoozed: true }), false)
   assert.equal(canShowNotificationReminder(disabled, { ...base, supported: false }), false)
+})
+
+test("reminder card: returning not-added users too, never on top of the automatic prompt", () => {
+  const notAdded = reduceMiniAppEvidence(createMiniAppEvidence(), {
+    type: "context", context: context({ added: false }),
+  })
+  const base = { supported: true, initialized: true, snoozed: false }
+  assert.equal(canShowNotificationReminder(notAdded, base), false)
+  assert.equal(canShowNotificationReminder(notAdded, { ...base, returning: true }), true)
+  assert.equal(canShowNotificationReminder(notAdded, { ...base, returning: true, autoPromptedThisSession: true }), false)
+  assert.equal(canShowNotificationReminder(notAdded, { ...base, returning: true, snoozed: true }), false)
+  const withNotifs = reduceMiniAppEvidence(createMiniAppEvidence(), {
+    type: "context", context: context({ added: true, notificationDetails: { token: "t", url: "u" } }),
+  })
+  assert.equal(canShowNotificationReminder(withNotifs, { ...base, returning: true }), false)
+  assert.equal(canShowNotificationReminder(createMiniAppEvidence(), { ...base, returning: true }), false)
+})
+
+test("noteVisit: first visit is not returning; a visit 12h+ later is", () => {
+  const map = new Map<string, string>()
+  const storage = { getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => void map.set(k, v) } as unknown as Storage
+  assert.equal(noteVisit(storage, 1_000), false)
+  assert.equal(noteVisit(storage, 1_000 + 60_000), false)
+  assert.equal(noteVisit(storage, 1_000 + 12 * 60 * 60 * 1000), true)
+  const broken = { getItem: () => { throw new Error("blocked") }, setItem: () => { throw new Error("blocked") } } as unknown as Storage
+  assert.equal(noteVisit(broken, 5), false)
+})
+
+test("reminder throttle is 3 days", () => {
+  assert.equal(REMINDER_BANNER_MS, 3 * 24 * 60 * 60 * 1000)
 })

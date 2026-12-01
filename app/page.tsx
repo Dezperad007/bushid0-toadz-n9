@@ -32,6 +32,7 @@ import { ethers } from "ethers" // Import ethers
 import { NotificationShareModal } from "@/components/notification-share-modal"
 import { captureNotifShareIntent, clearNotifShareIntent, peekNotifShareIntent } from "@/lib/notif-share-intent"
 import { TokenClaimReveal } from "@/components/token-claim-reveal"
+import { NotifyReminderCard } from "@/components/notify-reminder-card"
 import { getTokenVisual, formatTokenAmount, formatUsd } from "@/lib/token-visuals"
 import {
   ADD_SESSION_KEY,
@@ -43,6 +44,7 @@ import {
   canRequestAddMiniApp,
   canShowNotificationReminder,
   createMiniAppEvidence,
+  noteVisit,
   isSnoozed,
   readMiniAppContext,
   readStorage,
@@ -274,6 +276,11 @@ export default function BushidoToadzHome() {
   const [contextFid, setContextFid] = useState<number | null>(null) // context.user.fid fallback (Base app)
   const [showReminderBanner, setShowReminderBanner] = useState(false)
   const [reminderHint, setReminderHint] = useState(false)
+  const [reminderBusy, setReminderBusy] = useState(false)
+  /** null until checked on mount; true for a returning visitor (see noteVisit). */
+  const [returningVisit, setReturningVisit] = useState<boolean | null>(null)
+  /** Dev-only design preview of the reminder card: ?previewNotify=added|new */
+  const [previewNotify, setPreviewNotify] = useState<null | "added" | "new">(null)
   const pendingNotificationRef = useRef<any>(null)
   const [weeklyCountdown, setWeeklyCountdown] = useState("") // Live countdown display
   const [showNotificationShare, setShowNotificationShare] = useState(false) // Notification share modal
@@ -1660,38 +1667,76 @@ ${shareUrl}`
     }, [sdk, isSDKReady, isMiniAppEnvironment, addActionSupported, triggerHaptic, updateMiniAppEvidence],
   )
 
-  // Only auto-prompt a confirmed not-added user, at most once per browser session.
+  useEffect(() => {
+    setReturningVisit(noteVisit(localStorage))
+    if (process.env.NODE_ENV === "development") {
+      const mode = new URLSearchParams(window.location.search).get("previewNotify")
+      if (mode === "added" || mode === "new") setPreviewNotify(mode)
+    }
+  }, [])
+
+  // Only auto-prompt a confirmed not-added first-time visitor, at most once per browser session.
+  // Returning visitors get the quieter gold reminder card below instead of the native popup.
   useEffect(() => {
     if (!addActionSupported || !miniAppEvidence.initialized || miniAppStatus !== "not-added") return
+    if (returningVisit !== false) return
     if (readStorage(sessionStorage, ADD_SESSION_KEY) || isSnoozed(readStorage(localStorage, ADD_SNOOZE_KEY))) return
     const timer = setTimeout(() => void requestAddMiniApp({ automatic: true }), 1500)
     return () => clearTimeout(timer)
-  }, [addActionSupported, miniAppEvidence.initialized, miniAppStatus, requestAddMiniApp])
+  }, [addActionSupported, miniAppEvidence.initialized, miniAppStatus, requestAddMiniApp, returningVisit])
 
-  // Preserve the existing seven-day notification-only reminder throttle.
+  // Gold reminder card, at most once every 3 days (REMINDER_BANNER_MS): added users with
+  // notifications off, and returning users who have not added the app. A recent "no" to the
+  // native add prompt (ADD_SNOOZE_KEY) also keeps it hidden for not-added users.
   useEffect(() => {
+    if (returningVisit === null) return
+    const notAdded = resolveMiniAppState(miniAppEvidence).status === "not-added"
     const showBanner = canShowNotificationReminder(miniAppEvidence, {
       supported: addActionSupported,
       initialized: miniAppEvidence.initialized,
-      snoozed: isSnoozed(readStorage(localStorage, REMINDER_BANNER_KEY)),
+      snoozed:
+        isSnoozed(readStorage(localStorage, REMINDER_BANNER_KEY)) ||
+        (notAdded && isSnoozed(readStorage(localStorage, ADD_SNOOZE_KEY))),
+      returning: returningVisit,
+      autoPromptedThisSession: automaticAddPromptOpenedRef.current || !!readStorage(sessionStorage, ADD_SESSION_KEY),
     })
     if (!showBanner) {
       setShowReminderBanner(false)
       return
     }
+    // Showing it starts the 3-day window, so it never reappears on every launch.
     writeStorage(localStorage, REMINDER_BANNER_KEY, String(Date.now() + REMINDER_BANNER_MS))
     setShowReminderBanner(true)
-  }, [miniAppEvidence, addActionSupported])
+  }, [miniAppEvidence, addActionSupported, returningVisit])
+
+  const snoozeReminder = useCallback(() => {
+    writeStorage(localStorage, REMINDER_BANNER_KEY, String(Date.now() + REMINDER_BANNER_MS))
+    setShowReminderBanner(false)
+    setPreviewNotify(null)
+  }, [])
 
   const handleReminderBanner = useCallback(async () => {
     const latest = resolveMiniAppState(miniAppEvidenceRef.current)
-    if (latest.status !== "added" || latest.hasNotifications) {
+    if (latest.hasNotifications) {
       setShowReminderBanner(false)
       return
     }
-    if (await requestAddMiniApp({ notificationsOnly: true })) return
-    // Some already-added hosts require the native menu to deliver new tokens.
-    setReminderHint(true)
+    setReminderBusy(true)
+    try {
+      const ok =
+        latest.status === "added"
+          ? await requestAddMiniApp({ notificationsOnly: true })
+          : await requestAddMiniApp({})
+      if (ok) {
+        setShowReminderBanner(false)
+        setPreviewNotify(null)
+        return
+      }
+      // Some already-added hosts require the native menu to deliver new tokens.
+      setReminderHint(true)
+    } finally {
+      setReminderBusy(false)
+    }
   }, [requestAddMiniApp])
 
   // ENHANCED claim loot function - FIXED for all environments
@@ -2242,19 +2287,15 @@ ${shareUrl}`
               <OpenInAppChip embedded />
             )}
           </div>
-          {showReminderBanner && (
-            <div className="mx-auto my-2 flex max-w-md items-start gap-2 rounded-lg border border-[#e0b23a]/60 bg-[#001F3F]/90 px-3 py-2 text-sm text-[#ffe9a8]">
-              <button onClick={handleReminderBanner} className="flex-1 text-left font-serif tracking-wide">
-                Turn on daily reminders
-                {reminderHint && (
-                  <span className="mt-1 block text-xs text-blue-100">
-                    Open the app menu in Farcaster or the Base app and turn notifications on for Bushido Toadz.
-                  </span>
-                )}
-              </button>
-              <button aria-label="Dismiss" onClick={() => setShowReminderBanner(false)} className="text-[#e0b23a] hover:text-white">
-                ×
-              </button>
+          {(showReminderBanner || previewNotify) && (
+            <div className="pt-12">
+              <NotifyReminderCard
+                added={previewNotify ? previewNotify === "added" : miniAppStatus === "added"}
+                hint={reminderHint}
+                busy={reminderBusy}
+                onEnable={handleReminderBanner}
+                onLater={snoozeReminder}
+              />
             </div>
           )}
           <WalletCorner

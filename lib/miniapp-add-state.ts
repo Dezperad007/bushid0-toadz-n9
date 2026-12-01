@@ -6,7 +6,12 @@ export const ADD_SESSION_KEY = "toad_add_prompted"
 export const ADD_SNOOZE_KEY = "toad_add_snooze_until"
 export const ADD_SNOOZE_MS = 3 * 24 * 60 * 60 * 1000
 export const REMINDER_BANNER_KEY = "toad_reminder_banner_until"
-export const REMINDER_BANNER_MS = 7 * 24 * 60 * 60 * 1000
+/** The notifications reminder card shows at most once every 3 days ("Later" snoozes 3 days too). */
+export const REMINDER_BANNER_MS = 3 * 24 * 60 * 60 * 1000
+/** First visit timestamp; a visit after this one is a returning visit. */
+export const FIRST_SEEN_KEY = "toad_first_seen_at"
+/** A returning visit must come at least this long after the first one. */
+export const RETURNING_AFTER_MS = 12 * 60 * 60 * 1000
 
 export type MiniAppAdditionState = "unknown" | "not-added" | "added"
 
@@ -132,14 +137,44 @@ export function resolveMiniAppState(evidence: MiniAppEvidence): {
 
 export type AddPromptOptions = { automatic: boolean; notificationsOnly: boolean }
 export type AddPromptSession = { automaticPromptOpened: boolean; sessionPrompted: boolean; snoozed: boolean }
-export type NotificationReminderState = { supported: boolean; initialized: boolean; snoozed: boolean }
+export type NotificationReminderState = {
+  supported: boolean
+  initialized: boolean
+  snoozed: boolean
+  /** Returning visitor (seen before, at least RETURNING_AFTER_MS ago). Required to remind not-added users. */
+  returning?: boolean
+  /** The automatic add prompt already opened this session: never stack a second ask on top. */
+  autoPromptedThisSession?: boolean
+}
 
+/**
+ * The gold "turn on daily notifications" card:
+ *  - added users with notifications off, or
+ *  - returning users who have not added the app (and did not just see the automatic add prompt),
+ * throttled to once every REMINDER_BANNER_MS by the caller via `snoozed`.
+ */
 export function canShowNotificationReminder(
   evidence: MiniAppEvidence,
-  { supported, initialized, snoozed }: NotificationReminderState,
+  { supported, initialized, snoozed, returning = false, autoPromptedThisSession = false }: NotificationReminderState,
 ) {
   const state = resolveMiniAppState(evidence)
-  return supported && initialized && state.status === "added" && !state.hasNotifications && !snoozed
+  if (!supported || !initialized || snoozed) return false
+  if (state.status === "added") return !state.hasNotifications
+  if (state.status === "not-added") return returning && !autoPromptedThisSession
+  return false
+}
+
+/**
+ * Records the first visit and reports whether this is a returning one. Call once per page load.
+ * Storage failures (locked-down webviews) count as not returning, so nobody gets nagged by mistake.
+ */
+export function noteVisit(storage: Storage, now: number = Date.now()): boolean {
+  const first = Number(readStorage(storage, FIRST_SEEN_KEY))
+  if (!Number.isFinite(first) || first <= 0) {
+    writeStorage(storage, FIRST_SEEN_KEY, String(now))
+    return false
+  }
+  return now - first >= RETURNING_AFTER_MS
 }
 
 
