@@ -26,6 +26,9 @@ import {
   Scroll,
 } from "lucide-react"
 import { ToadAgentTrade } from "./toad-agent-trade"
+import { WalletPanel } from "./wallet/wallet-panel"
+import { WalletWelcome } from "./wallet/wallet-welcome"
+import { PrivyBridgeContext } from "@/lib/privy/react-context"
 import { ToadAgentArmySwap } from "./toad-agent-army-swap"
 import { ToolResult } from "./agent/tool-result"
 import { useFarcasterSDK } from "@/hooks/use-farcaster-sdk"
@@ -33,7 +36,7 @@ import { useWallet } from "@/hooks/use-wallet"
 import { useDraggableBubble } from "@/hooks/use-draggable-bubble"
 import { PrivyRoutingModeContext } from "@/lib/privy/routing-mode"
 
-type TabType = "chat" | "trade" | "army"
+type TabType = "wallet" | "chat" | "trade" | "army"
 
 const AVATAR_SRC = "/images/toad-agent-007-avatar.jpg"
 const BACKDROP_SRC = "/images/toad-agent-007-crystal.jpg"
@@ -65,7 +68,8 @@ export function ToadAgentChat() {
   const bubble = useDraggableBubble()
   const bubbleHigh = typeof window !== "undefined" && bubble.pos.bottom > window.innerHeight / 2
   const [isExpanded, setIsExpanded] = useState(false)
-  const [activeTab, setActiveTab] = useState<TabType>("chat")
+  const [activeTab, setActiveTab] = useState<TabType>("wallet")
+  const bridge = useContext(PrivyBridgeContext)
   const [input, setInput] = useState("")
   const scrollRef = useRef<HTMLDivElement>(null)
   const messagesEndRef = useRef<HTMLDivElement>(null)
@@ -394,6 +398,7 @@ export function ToadAgentChat() {
               <div className="mt-3 flex gap-1 rounded-lg bg-[#001126]/80 p-1 ring-1 ring-zinc-800">
                 {(
                   [
+                    { id: "wallet", label: "Wallet", Icon: Wallet },
                     { id: "chat", label: "Chat", Icon: MessageCircle },
                     { id: "trade", label: "Trade", Icon: ArrowLeftRight },
                     { id: "army", label: "Toad Army", Icon: Zap },
@@ -418,16 +423,22 @@ export function ToadAgentChat() {
 
           {/* Content Area */}
           {!isConnected ? (
-            <div className="relative flex h-full items-center justify-center px-6">
+            <div className="relative min-h-0 flex-1">
               <Backdrop />
-              <div className="relative flex flex-col items-center gap-3 py-8 text-center">
-                <div className="relative h-20 w-20 overflow-hidden rounded-full ring-2 ring-[#e0b23a]/50 shadow-[0_0_30px_rgba(224,178,58,0.35)]">
-                  <Image src={AVATAR_SRC} alt="Toad Agent" fill sizes="80px" className="object-cover" />
-                </div>
-                <p className="text-sm text-zinc-200">*ribbit* Enter the swamp to begin</p>
-                <p className="text-xs text-zinc-400">Tap Reveal on the home page and this toad will find your pond.</p>
+              <div className="relative h-full">
+                <WalletWelcome
+                  avatarSrc={AVATAR_SRC}
+                  canCreate={routingMode === "privy" && bridge.enabled}
+                  onCreate={() => bridge.login()}
+                  onConnect={() => {
+                    if (routingMode === "privy" && bridge.enabled) bridge.connect()
+                    else void appWallet.connectWallet()
+                  }}
+                />
               </div>
             </div>
+          ) : activeTab === "wallet" ? (
+            <WalletPanel address={userAddress!} onSwap={() => setActiveTab("trade")} onAsk={() => setActiveTab("chat")} />
           ) : activeTab === "trade" ? (
             <ToadAgentTrade walletAddress={userAddress || null} />
           ) : activeTab === "army" ? (
