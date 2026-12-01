@@ -19,7 +19,7 @@ import { tokenTrust, listingSummary, type TokenTrust, type Listing } from '@/lib
 import { getListings, getListing } from '@/lib/token-verification'
 import { quoteSwap as quoteSwapService, resolveTradeToken, validateBalance } from '@/lib/swap-service'
 import { getTokenInfo, searchTokens, getTrendingTokens as fetchTrending } from '@/lib/token-data'
-import { parseUnits } from '@/lib/base-tokens'
+import { parseUnits, BASE_TOKENS } from '@/lib/base-tokens'
 import { pickDailyMessage, pickDailyRiddle } from '@/lib/toby-lore'
 import { rateLimit, sharedRateLimit, clientIp, type RateLimitResult } from '@/lib/rate-limit'
 import { agentSlippageBps } from '@/lib/swap-limits'
@@ -56,15 +56,20 @@ export const maxDuration = 60
  *   CoinGecko with sane fallbacks (and avoids the contract-address ambiguity
  *   between our swap routes and market-data routes).
  */
-const TOKENS: Record<
-  string,
-  { coingeckoId?: string; address?: string; decimals: number; name: string; isEcosystem?: boolean }
-> = {
-  ETH: { coingeckoId: 'ethereum', decimals: 18, name: 'Ethereum' },
-  WETH: { coingeckoId: 'weth', address: '0x4200000000000000000000000000000000000006', decimals: 18, name: 'Wrapped Ethereum' },
-  USDC: { coingeckoId: 'usd-coin', decimals: 6, name: 'USD Coin' },
+type AgentToken = { coingeckoId?: string; address?: string; decimals: number; name: string; isEcosystem?: boolean }
+
+/** The three ecosystem elements priced via the internal market-data endpoint. */
+const AGENT_ECOSYSTEM = new Set(['TOBY', 'TABOSHI', 'PATIENCE'])
+/**
+ * Curated Base tokens the agent's price tools leave out. BUSHID0TOADZ7 stays out of
+ * the price/ecosystem tools until the owner decides; the agent still knows about it
+ * from the system prompt and can look it up with searchToken / checkTokenSafety.
+ */
+const AGENT_PRICE_EXCLUDED = new Set(['BUSHID0TOADZ7'])
+
+/** Majors that are not Base tokens: price lookups only (CoinGecko), never tradeable here. */
+const OFF_BASE_MAJORS: Record<string, AgentToken> = {
   USDT: { coingeckoId: 'tether', decimals: 6, name: 'Tether' },
-  DAI: { coingeckoId: 'dai', decimals: 18, name: 'DAI' },
   BTC: { coingeckoId: 'bitcoin', decimals: 8, name: 'Bitcoin' },
   WBTC: { coingeckoId: 'wrapped-bitcoin', decimals: 8, name: 'Wrapped Bitcoin' },
   SOL: { coingeckoId: 'solana', decimals: 9, name: 'Solana' },
@@ -73,11 +78,31 @@ const TOKENS: Record<
   AAVE: { coingeckoId: 'aave', decimals: 18, name: 'Aave' },
   ARB: { coingeckoId: 'arbitrum', decimals: 18, name: 'Arbitrum' },
   OP: { coingeckoId: 'optimism', decimals: 18, name: 'Optimism' },
-  DEGEN: { coingeckoId: 'degen-base', address: '0x4ed4e862860bed51a9570b96d89af5e1b0efefed', decimals: 18, name: 'Degen' },
-  // Bushido Toadz ecosystem (priced via internal market-data endpoint)
-  TOBY: { decimals: 18, name: 'Toby', isEcosystem: true },
-  TABOSHI: { decimals: 18, name: 'Taboshi', isEcosystem: true },
-  PATIENCE: { decimals: 18, name: 'Patience', isEcosystem: true },
+}
+
+/**
+ * Unified token registry for the agent's price tools, built from lib/base-tokens.ts
+ * (the single source of truth for Base addresses + decimals) plus off-Base majors.
+ * - `coingeckoId` → CoinGecko `simple/price` (majors).
+ * - `address` → DexScreener fallback (Base contract).
+ * - `isEcosystem` (TOBY/TABOSHI/PATIENCE) → internal /api/coinbase-market-data.
+ */
+const TOKENS: Record<string, AgentToken> = {
+  ...Object.fromEntries(
+    Object.values(BASE_TOKENS)
+      .filter((t) => !AGENT_PRICE_EXCLUDED.has(t.symbol.toUpperCase()))
+      .map((t) => [
+        t.symbol.toUpperCase(),
+        {
+          coingeckoId: t.coingeckoId,
+          address: t.isNative ? undefined : t.address,
+          decimals: t.decimals,
+          name: t.name,
+          isEcosystem: AGENT_ECOSYSTEM.has(t.symbol.toUpperCase()) || undefined,
+        } satisfies AgentToken,
+      ]),
+  ),
+  ...OFF_BASE_MAJORS,
 }
 
 const supabaseUrl = process.env.SUPABASE_URL!
@@ -194,11 +219,8 @@ async function getPrice(symbolRaw: string, internalBaseUrl: string): Promise<Pri
     }
   }
 
-  // 4) Stablecoin sanity fallback (never fail on USDC/USDT/DAI)
-  if (symbol === 'USDC' || symbol === 'USDT' || symbol === 'DAI') {
-    return cacheAndReturn({ symbol, price: 1, change24h: 0, source: 'stablecoin-peg' })
-  }
-
+  // No hard-coded $1 for stablecoins: if every source failed, say the price is
+  // unavailable rather than report a peg we could not observe (depegs happen).
   return { error: `Price for ${symbol} is temporarily unavailable. The swamp is misty — try again shortly.` }
 }
 
@@ -355,6 +377,11 @@ THE THREE SACRED ELEMENTS:
 - $TABOSHI: The sacred leaf NFT, granting yield and access to the Still-Water Garden.
 - $PATIENCE: The rarest grain (only 7,777,777 exist). "Patience can only be earned." Holders of PATIENCE earn everyone else's impatience through the 1% redistribution mechanic.
 
+COMMUNITY COIN (facts to answer from when asked; it is NOT one of the elements above):
+- $bushidotoadz7 (ticker BUSHID0TOADZ7) is the @Bushid0toadz7 Zora creator coin on Base, contract 0x28736234cb2d7b305ce07157f6bc07daca08f3b7. It was formerly named bushid0toadz1111.
+- It is a community coin, not an official TOBYWORLD token. Never call it part of TOBYWORLD or an element/rune.
+- It is unverified on CoinGecko and CoinMarketCap and has very thin liquidity (as of late Nov 2026, roughly $750 in a single Uniswap pool paired with ZORA). ALWAYS warn about thin liquidity and price impact when it comes up, and use searchToken / checkTokenSafety for live numbers instead of quoting the figure above.
+
 THE FOUR ANCIENT RUNES:
 Beneath the silt lie four ancient glyphs, pillars of TOBYWORLD. When all four glow, TOBYWORLD ascends from pond to continent. Rune one burned over a year ago, baptizing the pond. Rune two (TABOSHI) sprouted. Rune three ($PATIENCE) unfurled. The final rune approaches.
 
@@ -490,6 +517,7 @@ function formatQuoteForModel(q: {
   sell: { symbol: string; amount: string; usd: number }
   buy: { symbol: string; amount: string; usd: number }
   priceImpactPct: number | null
+  priceImpactSource?: 'router' | 'spot' | null
   gasUsd: number
   rate: string
   hops: number
@@ -505,7 +533,7 @@ function formatQuoteForModel(q: {
     receive: `${q.buy.amount} ${q.buy.symbol}`,
     receiveUSD: q.buy.usd > 0 ? `$${q.buy.usd.toFixed(2)}` : null,
     rate: `1 ${q.sell.symbol} = ${q.rate} ${q.buy.symbol}`,
-    priceImpact: q.priceImpactPct !== null ? `${q.priceImpactPct.toFixed(2)}%` : 'unknown',
+    priceImpact: q.priceImpactPct !== null ? `${q.priceImpactPct.toFixed(2)}%${q.priceImpactSource === 'spot' ? ' (measured against spot price)' : ''}` : 'unknown',
     estimatedGas: `$${q.gasUsd.toFixed(4)}`,
     routeHops: q.hops,
     platformFee: q.feeBps > 0 ? `${q.feeBps / 100}% (${q.feeAmount} ${q.sell.symbol})` : 'none',
@@ -1138,6 +1166,8 @@ CONVERSATION TURN: ${isFirstTurn ? 'FIRST reply. You may open with ONE short mys
               sell: q.sell,
               buy: q.buy,
               priceImpactPct: q.priceImpactPct,
+              priceImpactSource: q.priceImpactSource,
+              impactLevel: q.impactLevel,
               gasUsd: q.gasUsd,
               rate: q.rate,
               hops: q.hops,
@@ -1148,6 +1178,8 @@ CONVERSATION TURN: ${isFirstTurn ? 'FIRST reply. You may open with ONE short mys
               requiresConfirmation: q.requiresConfirmation,
               sellTrust: q.sellTrust,
               buyTrust: q.buyTrust,
+              sellSecurity: q.sellSecurity,
+              buySecurity: q.buySecurity,
               wallet: walletAddress,
               // Passed back to /api/swap/build when the user taps Confirm.
               routeSummary: q.routeSummary,

@@ -109,10 +109,9 @@ async function cmcListed(addr: string): Promise<boolean | null> {
       headers: { 'X-CMC_PRO_API_KEY': key },
       cache: 'no-store',
     })
-    if (r.status === 400) {
-      cmcCache.set(addr, { at: Date.now(), v: false })
-      return false
-    }
+    // A 400 means CMC could not map/accept this address (or the key's plan lacks the
+    // lookup) -- NOT that the token is unlisted. TOBY is on CMC yet came back 400,
+    // so treat it as "not checked" (null), never as a false ✗. Not cached.
     if (!r.ok) return null
     const d = await r.json()
     const v = !!d?.data && Object.keys(d.data).length > 0
