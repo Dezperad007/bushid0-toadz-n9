@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { limitRoute } from "@/lib/route-rate-limit"
-import { etherscanList, normalizeAlchemy, normalizeBlockscout, normalizeEtherscan, normalizeMoralis } from "@/lib/wallet-activity"
+import { alchemyTransfers, etherscanList, normalizeAlchemy, normalizeBlockscout, normalizeEtherscan, normalizeMoralis } from "@/lib/wallet-activity"
 
 /**
  * GET /api/wallet/activity?address=0x…  Read-only recent Base activity for one address.
@@ -115,13 +115,25 @@ async function alchemy(address: string, diag: Diag) {
   }
   const url = `https://base-mainnet.g.alchemy.com/v2/${key}`
   const common = { fromBlock: "0x0", toBlock: "latest", category: ["external", "erc20", "erc721", "erc1155"], withMetadata: true, excludeZeroValue: true, maxCount: "0x14", order: "desc" }
-  const call = (p: object) =>
-    fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "alchemy_getAssetTransfers", params: [p] }), signal: AbortSignal.timeout(6000) })
-      .then((r) => r.json())
-      .then((j) => j?.result?.transfers ?? [])
-      .catch(() => [])
+  const call = async (p: object): Promise<{ transfers: any[] } | { error: string }> => {
+    try {
+      const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "alchemy_getAssetTransfers", params: [p] }), signal: AbortSignal.timeout(6000), cache: "no-store" })
+      const body = await r.json().catch(() => null)
+      return alchemyTransfers(r.status, body)
+    } catch {
+      return { error: "unreachable" }
+    }
+  }
   const [sent, received] = await Promise.all([call({ ...common, fromAddress: address }), call({ ...common, toAddress: address })])
-  return normalizeAlchemy(address, [...sent, ...received])
+  if ("error" in sent) {
+    diag.alchemy = sent.error
+    return null
+  }
+  if ("error" in received) {
+    diag.alchemy = received.error
+    return null
+  }
+  return normalizeAlchemy(address, [...sent.transfers, ...received.transfers])
 }
 
 export async function GET(req: NextRequest) {

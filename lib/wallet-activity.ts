@@ -191,6 +191,29 @@ export function normalizeEtherscan(address: string, txs: any[], tokenTxs: any[],
   return sortTrim(out, limit)
 }
 
+/**
+ * Alchemy JSON-RPC result for alchemy_getAssetTransfers.
+ * A 403, RPC error, or missing transfers array is an error (never treated as []).
+ * A successful call with an empty list is a genuine empty history.
+ */
+export function alchemyTransfers(status: number, body: any): { transfers: any[] } | { error: string } {
+  const msg = String(body?.error?.message ?? body?.message ?? "")
+  if (status === 401 || status === 403) {
+    if (/not enabled/i.test(msg)) return { error: `http ${status}: network not enabled` }
+    if (/invalid|unauthorized|forbidden|key/i.test(msg)) return { error: `http ${status}: key rejected` }
+    return { error: `http ${status}` }
+  }
+  if (!Number.isFinite(status) || status < 200 || status >= 300) return { error: `http ${status}` }
+  if (body?.error) {
+    if (/not enabled/i.test(msg)) return { error: "rpc: network not enabled" }
+    if (/rate|limit|exceed/i.test(msg)) return { error: "rpc: rate limited" }
+    if (/invalid|unauthorized|forbidden|key/i.test(msg)) return { error: "rpc: key rejected" }
+    return { error: "rpc error" }
+  }
+  if (!Array.isArray(body?.result?.transfers)) return { error: "unexpected response" }
+  return { transfers: body.result.transfers }
+}
+
 /** Etherscan's {status, message, result}: the list, [] for "No transactions found", null on an API error. */
 export function etherscanList(body: any): any[] | null {
   if (!body || typeof body !== "object") return null

@@ -6,7 +6,7 @@ import {
   classifyRecipient, parseAmount, formatAmount, gasReserveWei, maxSendable, buildSendTx, checkSend,
   MIN_GAS_RESERVE_WEI, NATIVE, TRANSFER_SELECTOR, ZERO_ADDRESS, DEAD_ADDRESS,
 } from "../lib/wallet-send.ts"
-import { normalizeBlockscout, normalizeAlchemy, normalizeEtherscan, normalizeMoralis, etherscanList, timeAgo } from "../lib/wallet-activity.ts"
+import { normalizeBlockscout, normalizeAlchemy, normalizeEtherscan, normalizeMoralis, etherscanList, alchemyTransfers, timeAgo } from "../lib/wallet-activity.ts"
 import { classifyRecipientCode, isDelegationCode, needsContractProbe, slotToAddress, ERC1967_IMPLEMENTATION_SLOT } from "../lib/wallet-kind.ts"
 
 const read = (p) => readFile(new URL(`../${p}`, import.meta.url), "utf8")
@@ -248,6 +248,9 @@ test("activity route: Blockscout, then Etherscan V2 on Base, then Alchemy; keys 
   assert.match(act, /wallets\/\$\{address\}\/history\?chain=base/)
   assert.match(act, /"X-API-Key": key/)
   assert.match(act, /diag\.moralis = /)
+  assert.match(act, /alchemyTransfers\(/)
+  assert.match(act, /diag\.alchemy = /)
+  assert.doesNotMatch(act, /transfers \?\? \[\]/)
   assert.doesNotMatch(act, /console\./)
   assert.doesNotMatch(act, /sources: \{?[^}]*key/i)
 })
@@ -273,4 +276,19 @@ test("activity: Moralis wallet history rows, spam skipped, failed calls kept", (
   assert.deepEqual([items[2].status, items[2].kind, items[2].method], ["failed", "call", "token swap"])
   assert.deepEqual([items[3].kind, items[3].asset, items[3].direction], ["nft", "Satoby", "received"])
   assert.deepEqual(normalizeMoralis(ME, null), [])
+})
+
+test("activity: Alchemy 403, RPC errors and missing transfers are errors, not empty lists", () => {
+  const off = alchemyTransfers(403, { jsonrpc: "2.0", error: { code: -32600, message: "BASE_MAINNET is not enabled for this app." } })
+  assert.deepEqual(off, { error: "http 403: network not enabled" })
+  assert.deepEqual(alchemyTransfers(401, { error: { message: "Invalid API key" } }), { error: "http 401: key rejected" })
+  assert.deepEqual(alchemyTransfers(500, {}), { error: "http 500" })
+  const rpc = alchemyTransfers(200, { jsonrpc: "2.0", error: { code: -32600, message: "BASE_MAINNET is not enabled for this app." } })
+  assert.deepEqual(rpc, { error: "rpc: network not enabled" })
+  assert.deepEqual(alchemyTransfers(200, { error: { message: "rate limit exceeded" } }), { error: "rpc: rate limited" })
+  assert.deepEqual(alchemyTransfers(200, { error: { message: "something else went wrong" } }), { error: "rpc error" })
+  assert.deepEqual(alchemyTransfers(200, { result: {} }), { error: "unexpected response" })
+  assert.deepEqual(alchemyTransfers(200, null), { error: "unexpected response" })
+  assert.deepEqual(alchemyTransfers(200, { result: { transfers: [] } }), { transfers: [] })
+  assert.deepEqual(alchemyTransfers(200, { result: { transfers: [{ hash: "0x1" }] } }), { transfers: [{ hash: "0x1" }] })
 })
