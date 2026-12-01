@@ -17,6 +17,7 @@ import {
 } from "@/lib/wallet-tx"
 import { parseUnits } from "@/lib/base-tokens"
 import { HighImpactConfirm, RequoteNotice, ScanIcon, securitySummary } from "./swap-safety"
+import { TobyworldAdvisory } from "./tobyworld-advisory"
 
 type Side = { symbol: string; amount: string; usd: number; address: string; decimals: number; amountRaw?: string }
 type Sec = { honeypot?: boolean; warnings?: string[]; sellTaxPct?: number | null; buyTaxPct?: number | null } | null
@@ -281,6 +282,7 @@ export function SwapConfirmCard({ data }: { data: SwapConfirmData }) {
                 <HighImpactConfirm impactPct={impact} value={typed} onChange={setTyped} />
               </div>
             )}
+            <TobyworldAdvisory buyAddress={data.buy.address} className="mb-2" />
             <button
               onClick={handleConfirm}
               disabled={busy || (mustAck && !ack) || needTyped}

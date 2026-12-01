@@ -37,6 +37,7 @@ import {
 } from "@/lib/wallet-tx"
 import { impactLevel, typedConfirmOk } from "@/lib/swap-limits"
 import { HighImpactConfirm } from "@/components/agent/swap-safety"
+import { TobyworldAdvisory } from "@/components/agent/tobyworld-advisory"
 import type { WalletToken } from "@/app/api/wallet/tokens/route"
 import { BASE_TOKENS } from "@/lib/base-tokens"
 
@@ -717,6 +718,7 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
               {severeRows.length > 0 && (
                 <HighImpactConfirm impactPct={worstImpact} value={typed} onChange={setTyped} />
               )}
+              <TobyworldAdvisory buyAddress={TARGETS[target].address} />
               <div className="flex justify-between text-xs">
                 <span className="text-zinc-400">
                   {quoting ? "Finding routes..." : `${quotedCount} routable`}

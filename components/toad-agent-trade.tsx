@@ -35,6 +35,7 @@ import {
 } from "@/lib/wallet-tx"
 import { impactLevel, typedConfirmOk } from "@/lib/swap-limits"
 import { HighImpactConfirm, RequoteNotice } from "@/components/agent/swap-safety"
+import { TobyworldAdvisory } from "@/components/agent/tobyworld-advisory"
 import type { WalletToken } from "@/app/api/wallet/tokens/route"
 
 const NATIVE_ETH = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE"
@@ -545,6 +546,7 @@ export function ToadAgentTrade({ walletAddress }: ToadAgentTradeProps) {
           <TrustAcknowledge trusts={tradeTrusts} checked={riskAck} onChange={setRiskAck} />
         )}
         {quote && impactSevere && !busy && <HighImpactConfirm impactPct={impact} value={typed} onChange={setTyped} />}
+        <TobyworldAdvisory buyAddress={toToken.address} />
         <Button
           onClick={handleTrade}
           disabled={(mustAck && !riskAck) || needTyped || !walletAddress || !quote || busy || !fromAmount || insufficient || canSign === false}
