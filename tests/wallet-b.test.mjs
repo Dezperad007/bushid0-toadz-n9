@@ -6,7 +6,8 @@ import {
   classifyRecipient, parseAmount, formatAmount, gasReserveWei, maxSendable, buildSendTx, checkSend,
   MIN_GAS_RESERVE_WEI, NATIVE, TRANSFER_SELECTOR, ZERO_ADDRESS, DEAD_ADDRESS,
 } from "../lib/wallet-send.ts"
-import { normalizeBlockscout, normalizeAlchemy, timeAgo } from "../lib/wallet-activity.ts"
+import { normalizeBlockscout, normalizeAlchemy, normalizeEtherscan, etherscanList, timeAgo } from "../lib/wallet-activity.ts"
+import { classifyRecipientCode, isDelegationCode, needsContractProbe, slotToAddress, ERC1967_IMPLEMENTATION_SLOT } from "../lib/wallet-kind.ts"
 
 const read = (p) => readFile(new URL(`../${p}`, import.meta.url), "utf8")
 const ME = "0x1111111111111111111111111111111111111111"
@@ -116,7 +117,9 @@ test("routes: activity and recipient are read-only and rate limited", async () =
     assert.doesNotMatch(src, /export async function POST/)
   }
   assert.match(rec, /isAddress\(r\.address, \{ strict: true \}\)/)
-  assert.match(rec, /0xef0100/)
+  assert.match(rec, /classifyRecipientCode/)
+  assert.match(rec, /ERC1967_IMPLEMENTATION_SLOT/)
+  assert.match(rec, /isContract: kind \? kind\.kind === "contract" : null/)
 })
 
 test("key export only through Privy's own UI; the app never touches a key", async () => {
@@ -156,4 +159,88 @@ test("chat: Wallet tab first, welcome when not connected, chat still reachable",
   const send = await read("components/wallet/wallet-send.tsx")
   assert.match(send, /checks\.needsAck && !ack/)
   assert.match(send, /Nothing moves until you approve it/)
+})
+
+// Real Base bytecode prefixes read on 2026-12-01.
+const CBSW_PROXY = "0x363d3d373d3d363d7f360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc545af43d6000803e6038573d6000fd5b3d6000f3"
+const CBSW_IMPL_SLOT = "0x000000000000000000000000000100abaad02f1cfc8bbe32bd5a564817339e72"
+const TOKEN_CODE = "0x608060405234801561001057600080fd5b50"
+
+test("smart wallets: 7702, Coinbase Smart Wallet, 4337 accounts and Safes; tokens and routers stay contracts", () => {
+  assert.equal(ERC1967_IMPLEMENTATION_SLOT, "0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc")
+  assert.deepEqual(classifyRecipientCode({ code: "0x" }), { kind: "wallet", label: null })
+  assert.deepEqual(classifyRecipientCode({ code: null }), { kind: "wallet", label: null })
+  const d7702 = "0xef0100" + "63c0c19a282a1b52b07dd5a65b58948a07dae32b"
+  assert.equal(isDelegationCode(d7702), true)
+  assert.equal(isDelegationCode("0xef0100abcd"), false)
+  assert.equal(needsContractProbe(d7702), false)
+  assert.equal(classifyRecipientCode({ code: d7702 }).kind, "delegated")
+  assert.equal(slotToAddress(CBSW_IMPL_SLOT), "0x000100abaad02f1cfc8bbe32bd5a564817339e72")
+  assert.equal(slotToAddress("0x" + "0".repeat(64)), null)
+  // jesse.base.eth: Coinbase Smart Wallet proxy, found by its implementation slot.
+  assert.deepEqual(classifyRecipientCode({ code: CBSW_PROXY, implementationSlot: CBSW_IMPL_SLOT, entryPoint: "0x5FF137D4b0FDCD49DcA30c7CF57E578a026d2789" }), { kind: "smart-wallet", label: "Coinbase Smart Wallet" })
+  // Unknown 4337 account / Safe without token functions.
+  assert.equal(classifyRecipientCode({ code: TOKEN_CODE, entryPoint: "0x0000000071727De22E5E9d8BAf0edAc6f37da032" }).label, "Smart wallet")
+  assert.equal(classifyRecipientCode({ code: TOKEN_CODE, hasThreshold: true }).label, "Safe")
+  // TOBY / WETH: token functions answer, so never a wallet, even if something else answers too.
+  assert.equal(classifyRecipientCode({ code: TOKEN_CODE, looksLikeToken: true }).kind, "contract")
+  assert.equal(classifyRecipientCode({ code: TOKEN_CODE, looksLikeToken: true, entryPoint: FRIEND }).kind, "contract")
+  // Kyber router: nothing answers.
+  assert.equal(classifyRecipientCode({ code: TOKEN_CODE, implementationSlot: "0x" + "0".repeat(64), entryPoint: null }).kind, "contract")
+  assert.equal(classifyRecipientCode({ code: TOKEN_CODE, entryPoint: "0x" + "0".repeat(40) }).kind, "contract")
+  // Unknown ERC-1967 implementation alone is not enough.
+  assert.equal(classifyRecipientCode({ code: CBSW_PROXY, implementationSlot: "0x" + "0".repeat(24) + "1".repeat(40), looksLikeToken: true }).kind, "contract")
+})
+
+test("send checks: smart wallet gets a calm gold note and no tick; the token contract keeps the red warning", () => {
+  const sw = checkSend({ ...base, recipientIsContract: false, recipientSmartWallet: "Coinbase Smart Wallet" })
+  assert.deepEqual(sw.warnings, [])
+  assert.equal(sw.needsAck, false)
+  assert.deepEqual(sw.info, ["This is a smart wallet (Coinbase Smart Wallet). Sends to it work like a normal wallet."])
+  assert.doesNotMatch(sw.notes.join(" "), /Couldn't check/)
+  const safe = checkSend({ ...base, recipientIsContract: false, recipientSmartWallet: "Safe" })
+  assert.match(safe.info[0], /smart wallet \(Safe\)/)
+  const tokenSelf = checkSend({ ...base, to: TOBY, recipientIsContract: true, recipientSmartWallet: null })
+  assert.equal(tokenSelf.needsAck, true)
+  assert.deepEqual(tokenSelf.info, [])
+  const contract = checkSend({ ...base, recipientIsContract: true })
+  assert.equal(contract.needsAck, true)
+  assert.match(contract.warnings[0], /smart contract/)
+})
+
+test("activity: Etherscan V2 txlist + tokentx + tokennfttx merge without double rows", () => {
+  const txs = [
+    { hash: "0xa", from: ME, to: FRIEND, value: "2000000000000000000", timeStamp: "1796100000", isError: "0", txreceipt_status: "1", functionName: "" },
+    { hash: "0xb", from: ME, to: TOBY, value: "0", timeStamp: "1796100100", isError: "0", txreceipt_status: "1", functionName: "transfer(address _to, uint256 _value)" },
+    { hash: "0xc", from: ME, to: FRIEND, value: "0", timeStamp: "1796090000", isError: "1", txreceipt_status: "0", functionName: "swap(bytes)" },
+    { hash: "0xc", from: ME, to: FRIEND, value: "0", timeStamp: "1796090000", isError: "1", txreceipt_status: "0", functionName: "swap(bytes)" },
+  ]
+  const tok = [{ hash: "0xb", from: ME, to: FRIEND, value: "1500000", tokenSymbol: "USDC", tokenDecimal: "6", contractAddress: "0xusdc", timeStamp: "1796100100", logIndex: "3" }]
+  const nft = [{ hash: "0xd", from: FRIEND, to: ME, tokenID: "7", tokenName: "Satoby", tokenSymbol: "", contractAddress: "0xnft", timeStamp: "1796100200", logIndex: "1" }]
+  const items = normalizeEtherscan(ME, txs, tok, nft)
+  assert.deepEqual(items.map((i) => i.hash), ["0xd", "0xb", "0xa", "0xc"])
+  assert.equal(items[0].kind, "nft")
+  assert.equal(items[0].asset, "Satoby")
+  assert.equal(items[0].direction, "received")
+  assert.equal(items[0].amount, "1")
+  assert.equal(items[1].amount, "1.5")
+  assert.equal(items[1].asset, "USDC")
+  assert.equal(items[2].amount, "2")
+  assert.equal(items[2].timestamp, new Date(1796100000 * 1000).toISOString())
+  assert.equal(items[3].status, "failed")
+  assert.equal(items[3].method, "swap")
+  assert.deepEqual(etherscanList({ status: "1", message: "OK", result: [1] }), [1])
+  assert.deepEqual(etherscanList({ status: "0", message: "No transactions found", result: [] }), [])
+  assert.deepEqual(etherscanList({ status: "0", message: "No transactions found", result: "" }), [])
+  assert.equal(etherscanList({ status: "0", message: "NOTOK", result: "Invalid API Key" }), null)
+})
+
+test("activity route: Blockscout, then Etherscan V2 on Base, then Alchemy; keys never logged or returned", async () => {
+  const act = await read("app/api/wallet/activity/route.ts")
+  assert.match(act, /chainid=8453/)
+  for (const a of ["txlist", "tokentx", "tokennfttx"]) assert.match(act, new RegExp(`get\\("${a}"\\)`))
+  assert.match(act, /process\.env\.BASESCAN_API_KEY/)
+  assert.ok(act.indexOf("await blockscout(") < act.indexOf("await etherscan(") && act.indexOf("await etherscan(") < act.indexOf("await alchemy("))
+  assert.doesNotMatch(act, /console\./)
+  assert.doesNotMatch(act, /sources: \{?[^}]*key/i)
 })
