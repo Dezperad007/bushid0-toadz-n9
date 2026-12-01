@@ -1,9 +1,10 @@
-import { type NextRequest, NextResponse } from "next/server"
+import { after, type NextRequest, NextResponse } from "next/server"
 import { createClient } from "@supabase/supabase-js"
 import { isInternalRequest } from "@/lib/internal-auth"
 import { getVerifiedIdentity } from "@/lib/verified-identity"
 import { toPublicLeaderboardRow } from "@/lib/leaderboard-privacy"
 import { getLeaderboardTotals, type LeaderboardTotals } from "@/lib/leaderboard-totals"
+import { parseLeaderboardSearch, searchOrFilter } from "@/lib/leaderboard-search"
 import { baseAppProfileService } from "@/lib/base-app-profile"
 
 // Force dynamic rendering for this route
@@ -47,6 +48,8 @@ interface LeaderboardUser {
 interface LeaderboardResponse {
   users: LeaderboardUser[]
   totalUsers: number
+  /** Rows matching the current search (equals totalUsers when there is no search). */
+  totalMatches?: number
   /** Board-wide totals across all profiles (not just this page). */
   totals?: LeaderboardTotals
   lastUpdated: string
@@ -175,6 +178,7 @@ async function batchFetchFarcasterUsers(fids: number[]): Promise<Map<number, any
 
 async function enrichUserDataLive(users: any[], currentFid: number | null = null, currentWallet: string | null = null): Promise<LeaderboardUser[]> {
   const enrichedUsers: LeaderboardUser[] = []
+  const profileCacheWrites: { id: string | number; data: Record<string, unknown> }[] = []
 
 
   // Separate users by type
@@ -271,25 +275,21 @@ async function enrichUserDataLive(users: any[], currentFid: number | null = null
         enrichedData.pfpUrl = customPfpUrl
       }
       
-      // For real Farcaster users, update database cache (but NOT custom fields)
+      // Refresh the cached Farcaster fields (never custom ones), only when something changed.
+      // Queued and written after the response is built: 50 awaited writes per cold load
+      // were most of the leaderboard's latency, and unchanged rows needed no write at all.
       if (user.fid && user.fid > 0) {
         const farcasterData = farcasterProfiles.get(user.fid)
         if (farcasterData) {
-
-          // Update database cache with fresh Farcaster data (but NOT custom fields)
-          const updateData: any = {
-            username: farcasterData.username,
-            custody_address: farcasterData.custodyAddress,
-            updated_at: new Date().toISOString()
+          const updateData: Record<string, unknown> = {}
+          if (farcasterData.username && farcasterData.username !== user.username) updateData.username = farcasterData.username
+          if (farcasterData.custodyAddress && farcasterData.custodyAddress !== user.custody_address) updateData.custody_address = farcasterData.custodyAddress
+          if (!user.custom_display_name && farcasterData.displayName && farcasterData.displayName !== user.display_name) updateData.display_name = farcasterData.displayName
+          if (!user.custom_pfp_url && farcasterData.pfpUrl && farcasterData.pfpUrl !== user.pfp_url) updateData.pfp_url = farcasterData.pfpUrl
+          if (Object.keys(updateData).length > 0 && user.id) {
+            updateData.updated_at = new Date().toISOString()
+            profileCacheWrites.push({ id: user.id, data: updateData })
           }
-          // Only update display_name/pfp_url if user hasn't set custom ones
-          if (!user.custom_display_name) {
-            updateData.display_name = farcasterData.displayName
-          }
-          if (!user.custom_pfp_url) {
-            updateData.pfp_url = farcasterData.pfpUrl
-          }
-          await supabase.from('user_profiles').update(updateData).eq('id', user.id)
         }
       }
       // For wallet users (non-Farcaster), use Base App profile data as base
@@ -368,6 +368,17 @@ async function enrichUserDataLive(users: any[], currentFid: number | null = null
     }
   }
 
+  if (profileCacheWrites.length > 0) {
+    // Runs after the response is sent (next/server after); a failed cache refresh
+    // must not fail or slow the board. Outside a request scope, just fire it.
+    const flush = () =>
+      Promise.allSettled(profileCacheWrites.map((w) => supabase.from("user_profiles").update(w.data).eq("id", w.id)))
+    try {
+      after(flush)
+    } catch {
+      void flush()
+    }
+  }
   return enrichedUsers
 }
 
@@ -443,34 +454,54 @@ async function computeLeaderboard(request: NextRequest): Promise<NextResponse<Le
     const pointsCol = combined ? "display_points" : "total_points"
     const activityCol = combined ? "display_last_activity" : "last_activity"
 
-    let query = supabase
-      .from(table)
-      .select("*")
-      .gte(activityCol, activeSince)
-      .order(pointsCol, { ascending: false })
-      .order(activityCol, { ascending: false, nullsFirst: false })
-
-    // Add search filter if provided
-    if (search) {
-      const fidSearch = Number.parseInt(search)
-      if (!isNaN(fidSearch)) {
-        query = query.eq("fid", fidSearch)
-      } else {
-        query = query.or(`username.ilike.%${search}%,display_name.ilike.%${search}%`)
+    const parsedSearch = parseLeaderboardSearch(search)
+    // Same filters for the page and its count, so pagination matches what the search found.
+    const applyFilters = <Q extends { gte: any; eq: any; or: any }>(q: Q): Q => {
+      let out = q.gte(activityCol, activeSince)
+      if (parsedSearch?.kind === "fid") {
+        out = combined ? out.or(`fid.eq.${parsedSearch.fid},linked_fids.cs.{${parsedSearch.fid}}`) : out.eq("fid", parsedSearch.fid)
+      } else if (parsedSearch?.kind === "text") {
+        out = out.or(searchOrFilter(parsedSearch.text))
       }
+      return out
     }
 
-    // Get total count for pagination
-    const { count: totalCount } = await supabase
-      .from(table)
-      .select("*", { count: "exact", head: true })
-      .gte(activityCol, activeSince)
+    /** True board position of a row: rows ahead in the same order the board is sorted by. */
+    const boardRank = async (row: any): Promise<number> => {
+      const pts = Number(row[pointsCol] ?? row.total_points ?? 0) || 0
+      const act = row[activityCol] ?? row.last_activity
+      const fid = Number(row.fid) || 0
+      const ahead = act
+        ? `${pointsCol}.gt.${pts},and(${pointsCol}.eq.${pts},${activityCol}.gt."${act}"),and(${pointsCol}.eq.${pts},${activityCol}.eq."${act}",fid.lt.${fid})`
+        : `${pointsCol}.gt.${pts}`
+      const { count } = await supabase
+        .from(table)
+        .select("*", { count: "exact", head: true })
+        .gte(activityCol, activeSince)
+        .or(ahead)
+      return (count || 0) + 1
+    }
 
-    // Add pagination
     const startIndex = (page - 1) * limit
-    query = query.range(startIndex, startIndex + limit - 1)
+    // Ties keep a stable order (points, then most recent activity, then fid) so ranks
+    // and pages never shuffle between loads; the pinned own rank uses the same order.
+    const query = applyFilters(supabase.from(table).select("*") as any)
+      .order(pointsCol, { ascending: false })
+      .order(activityCol, { ascending: false, nullsFirst: false })
+      .order("fid", { ascending: true })
+      .range(startIndex, startIndex + limit - 1)
 
-    const { data: rawUsers, error } = await query
+    // Page, active total, match count and board totals are independent: fetch together.
+    const [pageResult, { count: totalCount }, matchCountResult, totals] = await Promise.all([
+      query,
+      supabase.from(table).select("*", { count: "exact", head: true }).gte(activityCol, activeSince),
+      parsedSearch
+        ? applyFilters(supabase.from(table).select("*", { count: "exact", head: true }) as any)
+        : Promise.resolve(null),
+      getLeaderboardTotals(supabase as any),
+    ])
+    const matchCount: number = parsedSearch ? ((matchCountResult as any)?.count ?? 0) : (totalCount ?? 0)
+    const { data: rawUsers, error } = pageResult as { data: any[] | null; error: any }
     // Present combined points as total_points so enrichment/sorting stays unchanged.
     const users = combined
       ? (rawUsers || []).map((u: any) => ({ ...u, total_points: u.display_points ?? u.total_points, last_activity: u.display_last_activity ?? u.last_activity }))
@@ -536,13 +567,7 @@ async function computeLeaderboard(request: NextRequest): Promise<NextResponse<Le
       if (currentUser) {
         // Get their rank by counting users with more points
         if (combined) currentUser.total_points = currentUser.display_points ?? currentUser.total_points
-        const { count: usersAbove } = await supabase
-          .from(table)
-          .select("*", { count: "exact", head: true })
-          .gte(activityCol, activeSince)
-          .gt(pointsCol, currentUser.total_points || 0)
-
-        const rank = (usersAbove || 0) + 1
+        const rank = await boardRank(currentUser)
         
         // Lookup custom profile by wallet address
         let customDisplayName = currentUser.custom_display_name
@@ -588,13 +613,15 @@ async function computeLeaderboard(request: NextRequest): Promise<NextResponse<Le
     // Enrich with LIVE Farcaster data
     const enrichedUsers = await enrichUserDataLive(users, currentFid, currentWallet)
 
-    // Re-sort after enrichment and assign final ranks
-    const finalSortedUsers = enrichedUsers
-      .sort((a, b) => b.points - a.points)
-      .map((user, index) => ({
-        ...user,
-        rank: startIndex + index + 1,
-      }))
+    // Keep the database order (points, recent activity, fid). Unfiltered pages rank by
+    // position; search results show each toad's real board rank, not 1..n of the matches.
+    const searchRanks = parsedSearch
+      ? await Promise.all(users.map((u: any) => boardRank(u).catch(() => null)))
+      : null
+    const finalSortedUsers = enrichedUsers.map((user, index) => ({
+      ...user,
+      rank: searchRanks?.[index] ?? startIndex + index + 1,
+    }))
 
     // The caller's own verified row keeps its private fields; everyone else's is public-only.
     const ownRow = finalSortedUsers.find((u) => u.isCurrentUser) ?? currentUserData
@@ -607,13 +634,14 @@ async function computeLeaderboard(request: NextRequest): Promise<NextResponse<Le
     const response: LeaderboardResponse & { currentUser?: any } = {
       users: trusted ? finalSortedUsers : (finalSortedUsers.map((u) => toPublicLeaderboardRow(u)) as LeaderboardUser[]),
       totalUsers: totalCount || 0,
-      totals: await getLeaderboardTotals(supabase),
+      totalMatches: matchCount,
+      totals,
       lastUpdated: new Date().toISOString(),
       source: "supabase-live-enriched",
       pagination: {
         currentPage: page,
-        totalPages: Math.ceil((totalCount || 0) / limit),
-        hasNextPage: startIndex + limit < (totalCount || 0),
+        totalPages: Math.ceil(matchCount / limit),
+        hasNextPage: startIndex + limit < matchCount,
         hasPreviousPage: page > 1,
       },
       currentUser: trusted ? currentUserData : null,

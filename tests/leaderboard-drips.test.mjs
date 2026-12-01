@@ -11,11 +11,11 @@ function fakeClient(rows, calls = []) {
   return {
     from(table) {
       return {
-        select(cols) {
+        select(cols, opts) {
           return {
             range(from, to) {
-              calls.push({ table, cols, from, to })
-              return Promise.resolve({ data: rows.slice(from, to + 1), error: null })
+              calls.push({ table, cols, from, to, opts })
+              return Promise.resolve({ data: rows.slice(from, to + 1), error: null, count: opts?.count ? rows.length : null })
             },
           }
         },
@@ -48,6 +48,7 @@ test("getLeaderboardTotals pages through every profile and caches", async () => 
   assert.equal(calls.length, 3)
   assert.equal(calls[0].table, "user_profiles")
   assert.equal(calls[0].cols, "claimed_tokens, games_played")
+  assert.deepEqual(calls[0].opts, { count: "exact" }, "first page carries the row count")
   t = 30_000
   await getLeaderboardTotals(fakeClient(rows, calls), () => t)
   assert.equal(calls.length, 3, "served from cache")
@@ -59,7 +60,8 @@ test("cards and total both read user_profiles.claimed_tokens, the column the cla
   assert.match(claim, /claimed_tokens: \(user\.claimed_tokens \|\| 0\) \+ 1/)
   const route = read("app/api/leaderboard/route.ts")
   assert.equal((route.match(/dripCount: (user|currentUser)\.claimed_tokens \|\| 0/g) || []).length, 3)
-  assert.match(route, /totals: await getLeaderboardTotals\(supabase\)/)
+  assert.match(route, /getLeaderboardTotals\(supabase as any\)/)
+  assert.match(route, /^      totals,$/m)
 })
 
 test("leaderboard header shows only Active Toadz, Games Played and Drips", () => {
