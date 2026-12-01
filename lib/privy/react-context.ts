@@ -33,6 +33,10 @@ export type PrivyBridgeValue = {
   disconnect: () => Promise<void>
   retryWalletSetup: () => void
   clearSessionError: () => void
+  /** True when the active wallet is a Privy embedded wallet (email/Google login). */
+  canExportKey: boolean
+  /** Opens Privy's own key-export screen for the active embedded wallet. The app never sees the key. */
+  exportKey: () => Promise<void>
 }
 
 export const defaultPrivyBridge: PrivyBridgeValue = {
@@ -58,6 +62,8 @@ export const defaultPrivyBridge: PrivyBridgeValue = {
   disconnect: async () => {},
   retryWalletSetup: () => {},
   clearSessionError: () => {},
+  canExportKey: false,
+  exportKey: async () => {},
 }
 
 export const PrivyBridgeContext = createContext<PrivyBridgeValue>(defaultPrivyBridge)

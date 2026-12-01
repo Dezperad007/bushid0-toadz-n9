@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import {
   usePrivy, useSignMessage, useWallets, useConnectWallet, useConnectOrCreateWallet,
-  useLinkAccount, useLogin, useCreateWallet, type ConnectedWallet,
+  useLinkAccount, useLogin, useCreateWallet, useExportWallet, type ConnectedWallet,
 } from "@privy-io/react-auth"
 import { useSetActiveWallet } from "@privy-io/wagmi"
 import { useAccount } from "wagmi"
@@ -31,6 +31,7 @@ function walletName(wallet: Pick<ConnectedWallet, "meta" | "walletClientType">):
 
 export function PrivyBridge({ children }: { children: ReactNode }) {
   const { ready, authenticated, error: sdkInitError, linkWallet, logout } = usePrivy()
+  const { exportWallet } = useExportWallet()
   // The wallet the user actually picks in Privy's modal is the only wallet a
   // Connect/Switch may adopt. Without this, a still-remembered injected wallet
   // was auto-selected the moment "Connect" was pressed after a disconnect.
@@ -481,6 +482,7 @@ export function PrivyBridge({ children }: { children: ReactNode }) {
   const isConnected = !userDisconnected && !!activeWallet && !!establishedAddress
     && establishedAddress.toLowerCase() === activeWallet.address.toLowerCase()
   connectedRef.current = isConnected
+  const canExportKey = isConnected && !!activeWallet && isEmbeddedWallet(activeWallet.walletClientType)
   const value: PrivyBridgeValue = {
     enabled: true,
     ready: ready && walletsReady,
@@ -504,6 +506,11 @@ export function PrivyBridge({ children }: { children: ReactNode }) {
     disconnect,
     retryWalletSetup: () => { void retryWalletSetup() },
     clearSessionError: () => setSessionError(false),
+    canExportKey,
+    // Privy renders and controls the whole export flow; the key never reaches this app.
+    exportKey: async () => {
+      if (canExportKey && activeWallet) await exportWallet({ address: activeWallet.address })
+    },
   }
   return <PrivyBridgeContext.Provider value={value}>{children}</PrivyBridgeContext.Provider>
 }
