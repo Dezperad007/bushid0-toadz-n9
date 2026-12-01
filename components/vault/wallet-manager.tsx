@@ -166,7 +166,7 @@ export function WalletManager({
       {isLoading ? (
         <div className="mt-3 flex gap-2" aria-busy="true">
           {[0, 1, 2].map((i) => (
-            <div key={i} className="h-8 w-28 animate-pulse rounded-full bg-[#1652F0]/15" />
+            <div key={i} className="h-8 w-28 animate-pulse rounded-full bg-[#e0b23a]/15" />
           ))}
         </div>
       ) : wallets.length === 0 ? (
@@ -225,13 +225,13 @@ export function WalletManager({
           spellCheck={false}
           autoComplete="off"
           aria-invalid={trimmed.length > 0 && !isValid}
-          className="min-h-11 min-w-0 flex-1 rounded border border-[#1652F0]/30 bg-[#000d1a] px-3 py-2 font-mono text-xs text-white placeholder:text-gray-600 focus:border-[#e0b23a] focus:outline-none"
+          className="min-h-11 min-w-0 flex-1 rounded border border-[#e0b23a]/30 bg-[#000d1a] px-3 py-2 font-mono text-xs text-white placeholder:text-gray-600 focus:border-[#e0b23a] focus:outline-none"
         />
         <div className="flex gap-2">
           <button
             type="submit"
             disabled={!isValid || busy || atCap}
-            className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded bg-[#1652F0] px-4 py-2 text-sm text-white transition-colors hover:bg-[#2a66ff] disabled:cursor-not-allowed disabled:bg-gray-700 disabled:text-gray-400 sm:flex-none"
+            className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded bg-[#e0b23a] px-4 py-2 text-sm text-[#001F3F] transition-colors hover:bg-[#f0c75a] disabled:cursor-not-allowed disabled:bg-gray-700 disabled:text-gray-400 sm:flex-none"
           >
             <Plus className="h-4 w-4" aria-hidden="true" />
             Add wallet
@@ -335,7 +335,7 @@ function WalletChip({
       className={`inline-flex items-center gap-1 rounded-full border py-1 pl-1 pr-1 text-xs transition-colors ${
         active
           ? "border-[#e0b23a] bg-[#e0b23a]/15 text-white"
-          : "border-[#1652F0]/30 bg-[#000d1a] text-gray-300 hover:border-[#e0b23a]/60"
+          : "border-[#e0b23a]/30 bg-[#000d1a] text-gray-300 hover:border-[#e0b23a]/60"
       }`}
     >
       <button
@@ -352,7 +352,7 @@ function WalletChip({
         {count !== undefined && (
           <span
             className={`rounded-full px-1.5 text-[10px] leading-4 ${
-              active ? "bg-[#1652F0] text-white" : "bg-[#e0b23a]/15 text-[#fff1b8]"
+              active ? "bg-[#e0b23a] text-[#001F3F]" : "bg-[#e0b23a]/15 text-[#fff1b8]"
             }`}
           >
             {count}

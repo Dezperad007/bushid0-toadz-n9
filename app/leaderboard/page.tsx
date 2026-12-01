@@ -307,17 +307,17 @@ function LeaderboardContent() {
       <SafeAreaWrapper>
         <div className="min-h-screen bg-[#000d1a] p-3 sm:p-5" role="status" aria-live="polite">
           <div className="mx-auto max-w-4xl">
-            <div className="mb-2 h-8 w-48 animate-pulse rounded bg-[#1652F0]/20" />
-            <div className="mb-6 h-4 w-64 animate-pulse rounded bg-[#1652F0]/10" />
+            <div className="mb-2 h-8 w-48 animate-pulse rounded bg-[#e0b23a]/20" />
+            <div className="mb-6 h-4 w-64 animate-pulse rounded bg-[#e0b23a]/10" />
             <div className="mb-4 h-10 w-full animate-pulse rounded-lg bg-[#001F3F]" />
             <div className="space-y-3">
               {Array.from({ length: 6 }).map((_, i) => (
-                <div key={i} className="flex items-center gap-4 rounded-xl border border-[#1652F0]/20 bg-[#001F3F] p-4">
+                <div key={i} className="flex items-center gap-4 rounded-xl border border-[#e0b23a]/20 bg-[#001F3F] p-4">
                   <div className="h-8 w-8 animate-pulse rounded bg-[#e0b23a]/20" />
-                  <div className="h-10 w-10 animate-pulse rounded-full bg-[#1652F0]/20" />
+                  <div className="h-10 w-10 animate-pulse rounded-full bg-[#e0b23a]/20" />
                   <div className="flex-1 space-y-2">
-                    <div className="h-3 w-1/3 animate-pulse rounded bg-[#1652F0]/20" />
-                    <div className="h-2.5 w-1/4 animate-pulse rounded bg-[#1652F0]/10" />
+                    <div className="h-3 w-1/3 animate-pulse rounded bg-[#e0b23a]/20" />
+                    <div className="h-2.5 w-1/4 animate-pulse rounded bg-[#e0b23a]/10" />
                   </div>
                   <div className="h-5 w-16 animate-pulse rounded bg-[#e0b23a]/20" />
                 </div>
@@ -340,7 +340,7 @@ function LeaderboardContent() {
             <div className="text-sm text-gray-400 mb-4">{error}</div>
             <Button
               onClick={() => fetchLeaderboard(currentPage, searchTerm)}
-              className="min-h-11 bg-[#1652F0] text-white hover:bg-[#2a66ff]"
+              className="min-h-11 bg-[#e0b23a] text-[#001F3F] hover:bg-[#f0c75a]"
             >
               Try Again
             </Button>
@@ -382,7 +382,7 @@ function LeaderboardContent() {
                     Edit Profile
                   </Button>
                 )}
-                <Button onClick={() => window.history.back()} className="min-h-11 bg-[#1652F0] text-white hover:bg-[#2a66ff] text-sm">
+                <Button onClick={() => window.history.back()} className="min-h-11 bg-[#e0b23a] text-[#001F3F] hover:bg-[#f0c75a] text-sm">
                   Back
                 </Button>
               </div>
@@ -400,13 +400,13 @@ function LeaderboardContent() {
                 placeholder="Search by username or FID…"
                 value={searchTerm}
                 onChange={(e) => handleSearch(e.target.value)}
-                className="w-full rounded-lg border border-[#1652F0]/40 bg-[#001F3F] px-4 py-2.5 text-white placeholder:text-sky-100/40 focus:border-[#e0b23a] focus:outline-none focus:ring-2 focus:ring-[#e0b23a]/30"
+                className="w-full rounded-lg border border-[#e0b23a]/40 bg-[#001F3F] px-4 py-2.5 text-white placeholder:text-sky-100/40 focus:border-[#e0b23a] focus:outline-none focus:ring-2 focus:ring-[#e0b23a]/30"
               />
             </div>
 
             {/* Stats */}
             {leaderboard && (
-              <div className="rounded-xl border border-[#1652F0]/30 bg-[#001F3F]/80 p-4 mb-4">
+              <div className="rounded-xl border border-[#e0b23a]/30 bg-[#001F3F]/80 p-4 mb-4">
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-center">
                   <div>
                     <div className="text-2xl font-bold text-sky-300 tabular-nums">{leaderboard.totalUsers.toLocaleString()}</div>
@@ -500,7 +500,7 @@ function LeaderboardContent() {
                   <Button
                     onClick={handleSaveProfile}
                     disabled={isSavingProfile || !editName.trim()}
-                    className="text-white min-h-11 flex-1 bg-[#1652F0] hover:bg-[#2a66ff] disabled:opacity-50"
+                    className="text-[#001F3F] min-h-11 flex-1 bg-[#e0b23a] hover:bg-[#f0c75a] disabled:opacity-50"
                   >
                     {isSavingProfile ? "Saving..." : "Save"}
                   </Button>
@@ -571,7 +571,7 @@ function LeaderboardContent() {
                             : user.rank === 2
                               ? "border-slate-300/70 bg-gradient-to-r from-slate-300/10 to-[#001F3F]"
                               : "border-amber-700 bg-gradient-to-r from-amber-700/15 to-[#001F3F]"
-                          : "border-[#1652F0]/25"
+                          : "border-[#e0b23a]/25"
                     }`}
                   >
                     <div className="flex items-center justify-between">
@@ -625,7 +625,7 @@ function LeaderboardContent() {
                     </div>
 
                     {/* Detailed Stats */}
-                    <div className="mt-3 grid grid-cols-3 gap-x-2 gap-y-3 border-t border-[#1652F0]/20 pt-3 text-sm">
+                    <div className="mt-3 grid grid-cols-3 gap-x-2 gap-y-3 border-t border-[#e0b23a]/20 pt-3 text-sm">
                       <div className="text-center">
                         <div className="font-semibold text-sky-300">{user.highScore.toLocaleString()}</div>
                         <div className="text-xs text-gray-400">High Score</div>
@@ -665,7 +665,7 @@ function LeaderboardContent() {
               })}
             </ol>
           ) : (
-            <div className="rounded-xl border border-dashed border-[#1652F0]/40 py-12 text-center">
+            <div className="rounded-xl border border-dashed border-[#e0b23a]/40 py-12 text-center">
               <div className="text-5xl mb-3" aria-hidden="true">{"🐸"}</div>
               <div className="text-xl font-semibold mb-2">{searchTerm ? "no toad by that name" : "the pond is quiet"}</div>
               <div className="text-sky-100/60">
@@ -685,7 +685,7 @@ function LeaderboardContent() {
               <Button
                 onClick={() => setCurrentPage(Math.max(1, currentPage - 1))}
                 disabled={currentPage === 1}
-                className="min-h-11 bg-[#1652F0] text-white hover:bg-[#2a66ff] disabled:bg-[#001F3F] disabled:text-sky-100/40"
+                className="min-h-11 bg-[#e0b23a] text-[#001F3F] hover:bg-[#f0c75a] disabled:bg-[#001F3F] disabled:text-sky-100/40"
               >
                 Previous
               </Button>
@@ -695,7 +695,7 @@ function LeaderboardContent() {
               <Button
                 onClick={() => setCurrentPage(currentPage + 1)}
                 disabled={currentPage >= Math.ceil(leaderboard.totalUsers / 50)}
-                className="min-h-11 bg-[#1652F0] text-white hover:bg-[#2a66ff] disabled:bg-[#001F3F] disabled:text-sky-100/40"
+                className="min-h-11 bg-[#e0b23a] text-[#001F3F] hover:bg-[#f0c75a] disabled:bg-[#001F3F] disabled:text-sky-100/40"
               >
                 Next
               </Button>

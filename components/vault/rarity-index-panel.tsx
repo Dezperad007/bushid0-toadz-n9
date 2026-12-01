@@ -96,7 +96,7 @@ export function RarityIndexPanel({ collection, onComplete }: RarityIndexPanelPro
           aria-valuemax={100}
           aria-valuenow={Math.round(progress * 100)}
         >
-          <div className="h-full bg-[#1652F0] transition-all duration-500" style={{ width: `${progress * 100}%` }} />
+          <div className="h-full bg-[#e0b23a] transition-all duration-500" style={{ width: `${progress * 100}%` }} />
         </div>
       )}
 
@@ -111,7 +111,7 @@ export function RarityIndexPanel({ collection, onComplete }: RarityIndexPanelPro
             type="button"
             onClick={build}
             disabled={building}
-            className="rounded bg-[#1652F0] px-3 py-1 text-white transition-colors hover:bg-[#2a66ff] disabled:opacity-60"
+            className="rounded bg-[#e0b23a] px-3 py-1 text-[#001F3F] transition-colors hover:bg-[#f0c75a] disabled:opacity-60"
           >
             {building ? "Indexing…" : complete ? "Refresh index" : "Build index"}
           </button>

@@ -24,7 +24,7 @@ export function NftCard({ nft, index, onSelect, holderLabel, sealed = false }: N
       onClick={() => onSelect(nft)}
       className={`vault-rise group relative flex flex-col overflow-hidden rounded-sm border text-left transition-all duration-300 hover:-translate-y-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e0b23a] ${
         sealed
-          ? "border-[#1652F0]/15 bg-[#001a33] hover:border-[#e0b23a]/50"
+          ? "border-[#e0b23a]/15 bg-[#001a33] hover:border-[#e0b23a]/50"
           : "border-[#e0b23a]/30 bg-[#000d1a] hover:border-[#e0b23a]/80 hover:shadow-[0_0_30px_-10px_rgba(224,178,58,0.6)]"
       }`}
       style={{ animationDelay: `${Math.min(index, 18) * 45}ms` }}

@@ -125,7 +125,7 @@ export function VaultGallery({ addresses, focus, walletNames, onOpenExternal }: 
         <button
           type="button"
           onClick={() => mutate()}
-          className="mt-3 rounded bg-[#1652F0] px-4 py-1.5 text-sm text-white hover:bg-[#2a66ff]"
+          className="mt-3 rounded bg-[#e0b23a] px-4 py-1.5 text-sm text-[#001F3F] hover:bg-[#f0c75a]"
         >
           Try again
         </button>
@@ -445,18 +445,18 @@ function VaultSkeleton() {
       <div className="grid grid-cols-3 gap-2 sm:gap-3">
         {[0, 1, 2].map((i) => (
           <div key={i} className="flex flex-col items-center gap-2 rounded-sm border border-[#e0b23a]/15 bg-[#000d1a] p-3">
-            <div className="h-8 w-16 animate-pulse rounded bg-[#1652F0]/15" />
-            <div className="h-3 w-14 animate-pulse rounded bg-[#1652F0]/15" />
+            <div className="h-8 w-16 animate-pulse rounded bg-[#e0b23a]/15" />
+            <div className="h-3 w-14 animate-pulse rounded bg-[#e0b23a]/15" />
           </div>
         ))}
       </div>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
         {Array.from({ length: 6 }).map((_, i) => (
-          <div key={i} className="overflow-hidden rounded-lg border border-[#1652F0]/15 bg-[#001F3F]">
-            <div className="aspect-square animate-pulse bg-[#1652F0]/15" />
+          <div key={i} className="overflow-hidden rounded-lg border border-[#e0b23a]/15 bg-[#001F3F]">
+            <div className="aspect-square animate-pulse bg-[#e0b23a]/15" />
             <div className="flex flex-col gap-2 p-3">
-              <div className="h-3 w-3/4 animate-pulse rounded bg-[#1652F0]/15" />
-              <div className="h-2.5 w-1/2 animate-pulse rounded bg-[#1652F0]/15" />
+              <div className="h-3 w-3/4 animate-pulse rounded bg-[#e0b23a]/15" />
+              <div className="h-2.5 w-1/2 animate-pulse rounded bg-[#e0b23a]/15" />
             </div>
           </div>
         ))}

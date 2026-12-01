@@ -309,7 +309,7 @@ export function ToadAgentChat() {
         </button>
 
         {!isOpen && (
-          <span className="pointer-events-none absolute inset-0 -z-10 rounded-full bg-[#1652F0]/40 animate-ping motion-reduce:animate-none [animation-duration:2.4s]" />
+          <span className="pointer-events-none absolute inset-0 -z-10 rounded-full bg-[#e0b23a]/40 animate-ping motion-reduce:animate-none [animation-duration:2.4s]" />
         )}
       </div>
 
@@ -338,7 +338,7 @@ export function ToadAgentChat() {
           }`}
         >
           {/* Header */}
-          <div className="border-b border-[#e0b23a]/15 bg-gradient-to-r from-[#1652F0]/45 via-[#001126] to-[#000d1a] px-4 py-3">
+          <div className="border-b border-[#e0b23a]/15 bg-gradient-to-r from-[#e0b23a]/15 via-[#001126] to-[#000d1a] px-4 py-3">
             <div className="flex items-center gap-3">
               <div className="relative h-10 w-10 shrink-0">
                 <div className="relative h-10 w-10 overflow-hidden rounded-full ring-1 ring-[#e0b23a]/50">
@@ -346,7 +346,7 @@ export function ToadAgentChat() {
                 </div>
                 <span
                   className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-[#000d1a] ${
-                    isLoading ? "bg-amber-400 animate-pulse" : "bg-[#1652F0]"
+                    isLoading ? "bg-amber-400 animate-pulse" : "bg-[#e0b23a]"
                   }`}
                 />
               </div>
@@ -404,7 +404,7 @@ export function ToadAgentChat() {
                     onClick={() => setActiveTab(id)}
                     className={`flex flex-1 items-center justify-center gap-1.5 rounded-md whitespace-nowrap px-2 py-1.5 text-xs font-medium transition-colors ${
                       activeTab === id
-                        ? "bg-[#1652F0] text-zinc-950 shadow-[0_0_14px_rgba(224,178,58,0.35)]"
+                        ? "bg-[#e0b23a] text-[#001F3F] shadow-[0_0_14px_rgba(224,178,58,0.35)]"
                         : "text-zinc-400 hover:bg-[#001F3F] hover:text-white"
                     }`}
                   >
@@ -463,7 +463,7 @@ export function ToadAgentChat() {
                                   type="button"
                                   onClick={() => ask(prompt)}
                                   disabled={isLoading}
-                                  className="rounded-full border border-[#1652F0]/30/80 bg-[#001126]/80 px-2.5 py-1 text-[11px] text-zinc-300 transition-colors hover:border-[#e0b23a]/60 hover:text-[#e0b23a] disabled:cursor-not-allowed disabled:opacity-50"
+                                  className="rounded-full border border-[#e0b23a]/30 bg-[#001126]/80 px-2.5 py-1 text-[11px] text-zinc-300 transition-colors hover:border-[#e0b23a]/60 hover:text-[#e0b23a] disabled:cursor-not-allowed disabled:opacity-50"
                                 >
                                   {prompt}
                                 </button>
@@ -485,7 +485,7 @@ export function ToadAgentChat() {
                     if (message.role === "user") {
                       return (
                         <div key={message.id} className="flex justify-end">
-                          <div className="max-w-[85%] rounded-2xl rounded-br-md bg-[#1652F0] px-4 py-2.5 text-zinc-950 shadow-[0_4px_20px_rgba(224,178,58,0.25)]">
+                          <div className="max-w-[85%] rounded-2xl rounded-br-md bg-[#e0b23a] px-4 py-2.5 text-[#001F3F] shadow-[0_4px_20px_rgba(224,178,58,0.25)]">
                             <p className="whitespace-pre-wrap text-sm leading-relaxed">{text}</p>
                           </div>
                         </div>
@@ -518,9 +518,9 @@ export function ToadAgentChat() {
                       </div>
                       <div className="rounded-2xl rounded-tl-md border border-[#e0b23a]/15 bg-[#001126]/90 px-4 py-3 backdrop-blur-sm">
                         <div className="flex gap-1.5">
-                          <span className="h-2 w-2 animate-bounce rounded-full bg-[#1652F0]" style={{ animationDelay: "0ms" }} />
-                          <span className="h-2 w-2 animate-bounce rounded-full bg-[#1652F0]" style={{ animationDelay: "150ms" }} />
-                          <span className="h-2 w-2 animate-bounce rounded-full bg-[#1652F0]" style={{ animationDelay: "300ms" }} />
+                          <span className="h-2 w-2 animate-bounce rounded-full bg-[#e0b23a]" style={{ animationDelay: "0ms" }} />
+                          <span className="h-2 w-2 animate-bounce rounded-full bg-[#e0b23a]" style={{ animationDelay: "150ms" }} />
+                          <span className="h-2 w-2 animate-bounce rounded-full bg-[#e0b23a]" style={{ animationDelay: "300ms" }} />
                         </div>
                       </div>
                     </div>
@@ -560,7 +560,7 @@ export function ToadAgentChat() {
                         type="button"
                         onClick={() => ask(prompt)}
                         disabled={isLoading}
-                        className="shrink-0 rounded-full border border-[#1652F0]/20 bg-[#001126] px-2.5 py-1 text-[11px] text-zinc-400 transition-colors hover:border-[#e0b23a]/50 hover:text-[#e0b23a] disabled:cursor-not-allowed disabled:opacity-50"
+                        className="shrink-0 rounded-full border border-[#e0b23a]/20 bg-[#001126] px-2.5 py-1 text-[11px] text-zinc-400 transition-colors hover:border-[#e0b23a]/50 hover:text-[#e0b23a] disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         {prompt}
                       </button>
@@ -579,7 +579,7 @@ export function ToadAgentChat() {
                       }}
                       placeholder="Ask the toad oracle..."
                       disabled={isLoading}
-                      className="flex-1 rounded-xl border border-[#1652F0]/20 bg-[#001126] px-4 py-2.5 text-sm text-white placeholder-zinc-500 transition-all focus:border-[#e0b23a]/50 focus:outline-none focus:ring-1 focus:ring-[#e0b23a]/25 disabled:opacity-50"
+                      className="flex-1 rounded-xl border border-[#e0b23a]/20 bg-[#001126] px-4 py-2.5 text-sm text-white placeholder-zinc-500 transition-all focus:border-[#e0b23a]/50 focus:outline-none focus:ring-1 focus:ring-[#e0b23a]/25 disabled:opacity-50"
                     />
                     {isLoading ? (
                       <Button
@@ -595,7 +595,7 @@ export function ToadAgentChat() {
                         type="submit"
                         disabled={!input.trim()}
                         aria-label="Send"
-                        className="rounded-xl bg-[#1652F0] px-4 text-zinc-950 shadow-[0_0_16px_rgba(224,178,58,0.3)] transition-all hover:bg-[#1652F0] disabled:cursor-not-allowed disabled:opacity-50"
+                        className="rounded-xl bg-[#e0b23a] px-4 text-[#001F3F] shadow-[0_0_16px_rgba(224,178,58,0.3)] transition-all hover:bg-[#f0c75a] disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         <Send className="h-4 w-4" />
                       </Button>

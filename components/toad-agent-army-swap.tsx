@@ -462,7 +462,7 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
                 onClick={() => step === "pick" && setTarget(k)}
                 disabled={step !== "pick"}
                 className={`rounded px-1.5 py-0.5 transition-colors ${
-                  target === k ? "bg-[#1652F0] text-white" : "text-zinc-400 hover:text-white"
+                  target === k ? "bg-[#e0b23a] text-[#001F3F]" : "text-zinc-400 hover:text-white"
                 }`}
               >
                 {k}
@@ -522,15 +522,15 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
                   className={`flex w-full items-center gap-2 rounded-lg border p-2 text-left transition-all ${
                     isSel
                       ? "border-emerald-700/50 bg-emerald-900/30"
-                      : "border-transparent bg-[#001F3F]/50 hover:border-[#1652F0]/30"
+                      : "border-transparent bg-[#001F3F]/50 hover:border-[#e0b23a]/30"
                   } ${st.kind === "no-route" || st.kind === "skipped" ? "opacity-50" : ""}`}
                 >
                   <div
                     className={`flex h-4 w-4 flex-shrink-0 items-center justify-center rounded transition-colors ${
-                      isSel ? "bg-[#1652F0]" : "border border-[#1652F0]/40"
+                      isSel ? "bg-[#e0b23a]" : "border border-[#e0b23a]/40"
                     }`}
                   >
-                    {isSel && <Check className="h-2.5 w-2.5 text-white" />}
+                    {isSel && <Check className="h-2.5 w-2.5 text-[#001F3F]" />}
                   </div>
 
                   <TokenLogo address={t.address} logo={t.logo} symbol={t.symbol} size={24} />
@@ -597,7 +597,7 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
 
       {/* Footer actions */}
       {visible.length > 0 && (
-        <div className="flex-shrink-0 space-y-2 border-t border-[#1652F0]/20 pt-2">
+        <div className="flex-shrink-0 space-y-2 border-t border-[#e0b23a]/20 pt-2">
           {step === "pick" && (
             <>
               <div className="flex justify-between text-xs">
@@ -607,7 +607,7 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
               <Button
                 onClick={reviewSweep}
                 disabled={selectedTokens.length === 0 || canSign === false}
-                className="w-full rounded-lg bg-[#1652F0] py-2.5 text-xs font-medium text-white hover:bg-[#1652F0] disabled:opacity-50"
+                className="w-full rounded-lg bg-[#e0b23a] py-2.5 text-xs font-medium text-[#001F3F] hover:bg-[#f0c75a] disabled:opacity-50"
               >
                 Review sweep
               </Button>
@@ -645,14 +645,14 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
                 <Button
                   onClick={reset}
                   variant="outline"
-                  className="flex-1 rounded-lg border-[#1652F0]/30 bg-transparent py-2.5 text-xs text-zinc-300 hover:bg-[#001F3F]"
+                  className="flex-1 rounded-lg border-[#e0b23a]/30 bg-transparent py-2.5 text-xs text-zinc-300 hover:bg-[#001F3F]"
                 >
                   Back
                 </Button>
                 <Button
                   onClick={executeSweep}
                   disabled={quoting || quotedCount === 0 || (riskyCount > 0 && !armyAck)}
-                  className="flex-[2] rounded-lg bg-[#1652F0] py-2.5 text-xs font-medium text-white hover:bg-[#1652F0] disabled:opacity-50"
+                  className="flex-[2] rounded-lg bg-[#e0b23a] py-2.5 text-xs font-medium text-[#001F3F] hover:bg-[#f0c75a] disabled:opacity-50"
                 >
                   {quoting ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
@@ -759,7 +759,7 @@ function RowBadge({ status }: { status: RowStatus }) {
     case "pending":
       return <span className={`${cls} bg-blue-900/60 text-blue-300`}>landing…</span>
     case "done":
-      return <span className={`${cls} bg-[#1652F0] text-white`}>done</span>
+      return <span className={`${cls} bg-[#e0b23a] text-[#001F3F]`}>done</span>
     case "failed":
       return <span className={`${cls} bg-red-900/60 text-red-300`}>failed</span>
     case "skipped":

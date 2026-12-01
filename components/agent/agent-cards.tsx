@@ -43,7 +43,7 @@ function Card({
 
   return (
     <div className={`mt-2 overflow-hidden rounded-xl border ${borderCls} bg-[#001126]/80`}>
-      <div className={`border-b border-[#1652F0]/20 ${bgCls} px-3 py-1.5`}>
+      <div className={`border-b border-[#e0b23a]/20 ${bgCls} px-3 py-1.5`}>
         <span className={`font-serif text-[10px] uppercase tracking-[0.18em] ${textCls}`}>
           {title}
         </span>
@@ -64,7 +64,7 @@ const compact = (n: number | null | undefined) =>
 function RiskBadge({ level }: { level?: string }) {
   if (!level) return null
   const map: Record<string, string> = {
-    safe: "border-emerald-500/30 bg-[#1652F0]/10 text-emerald-400",
+    safe: "border-emerald-500/30 bg-emerald-500/10 text-emerald-400",
     moderate: "border-blue-500/30 bg-blue-500/10 text-blue-400",
     risky: "border-amber-500/30 bg-amber-500/10 text-amber-400",
     dangerous: "border-red-500/30 bg-red-500/10 text-red-400",
@@ -113,7 +113,7 @@ export function QuoteCard({ data }: { data: any }) {
             <TokenTrustBadge trust={data.buyTrust} compact className="ml-1 align-middle" />
           </span>
         </div>
-        <dl className="mt-2 space-y-1 border-t border-[#1652F0]/20 pt-2 text-[11px]">
+        <dl className="mt-2 space-y-1 border-t border-[#e0b23a]/20 pt-2 text-[11px]">
           <div className="flex justify-between">
             <dt className="text-zinc-500">Rate</dt>
             <dd className="font-mono text-zinc-300">
@@ -132,7 +132,7 @@ export function QuoteCard({ data }: { data: any }) {
           </div>
         </dl>
         {Array.isArray(data.warnings) && data.warnings.length > 0 && (
-          <ul className="mt-2 space-y-1 border-t border-[#1652F0]/20 pt-2">
+          <ul className="mt-2 space-y-1 border-t border-[#e0b23a]/20 pt-2">
             {data.warnings.map((w: string) => (
               <li key={w} className="flex gap-1.5 text-[10px] leading-relaxed text-amber-300/90">
                 <TriangleAlert className="mt-0.5 h-2.5 w-2.5 shrink-0" />
@@ -239,7 +239,7 @@ export function TokenDetailCard({ data }: { data: any }) {
           </div>
         </div>
 
-        <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 border-t border-[#1652F0]/20 pt-2 text-[11px]">
+        <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 border-t border-[#e0b23a]/20 pt-2 text-[11px]">
           <Stat label="Liquidity" value={compact(t.liquidityUsd)} />
           <Stat label="24h volume" value={compact(t.volume24hUsd)} />
           <Stat label="FDV" value={compact(t.fdvUsd)} />
@@ -247,7 +247,7 @@ export function TokenDetailCard({ data }: { data: any }) {
         </dl>
 
         {Array.isArray(t.warnings) && t.warnings.length > 0 && (
-          <ul className="mt-2 space-y-1 border-t border-[#1652F0]/20 pt-2">
+          <ul className="mt-2 space-y-1 border-t border-[#e0b23a]/20 pt-2">
             {t.warnings.map((w: string) => (
               <li key={w} className="flex gap-1.5 text-[10px] leading-relaxed text-amber-300/90">
                 <TriangleAlert className="mt-0.5 h-2.5 w-2.5 shrink-0" />
@@ -289,7 +289,7 @@ export function PortfolioCard({ data }: { data: any }) {
       </div>
 
       {holdings.length > 0 && (
-        <ul className="divide-y divide-zinc-800 border-t border-[#1652F0]/20">
+        <ul className="divide-y divide-zinc-800 border-t border-[#e0b23a]/20">
           {holdings.slice(0, 10).map((h) => (
             <li key={h.symbol} className="px-3 py-1.5">
               <div className="flex items-center justify-between gap-2">
@@ -302,7 +302,7 @@ export function PortfolioCard({ data }: { data: any }) {
               {typeof h.percent === "number" && (
                 <div className="mt-1 h-0.5 overflow-hidden rounded-full bg-[#001F3F]">
                   <div
-                    className="h-full rounded-full bg-[#1652F0]/70"
+                    className="h-full rounded-full bg-[#e0b23a]/70"
                     style={{ width: `${Math.min(100, h.percent)}%` }}
                   />
                 </div>
@@ -313,7 +313,7 @@ export function PortfolioCard({ data }: { data: any }) {
       )}
 
       {data.note && (
-        <p className="border-t border-[#1652F0]/20 px-3 py-2 text-[10px] leading-relaxed text-zinc-500">
+        <p className="border-t border-[#e0b23a]/20 px-3 py-2 text-[10px] leading-relaxed text-zinc-500">
           {data.note}
         </p>
       )}
@@ -341,7 +341,7 @@ export function GasCard({ data }: { data: any }) {
         </span>
       </div>
       {data.estimatedSwapCostUsd != null && (
-        <div className="flex justify-between border-t border-[#1652F0]/20 px-3 py-1.5 text-[11px]">
+        <div className="flex justify-between border-t border-[#e0b23a]/20 px-3 py-1.5 text-[11px]">
           <span className="text-zinc-500">Typical swap</span>
           <span className="font-mono text-zinc-300">~{fmtUsd(data.estimatedSwapCostUsd, 4)}</span>
         </div>
@@ -494,7 +494,7 @@ export function LeaderboardCard({ data }: { data: any }) {
           </span>
         </div>
       )}
-      <ol className={`divide-y divide-zinc-800 ${me ? "border-t border-[#1652F0]/20" : ""}`}>
+      <ol className={`divide-y divide-zinc-800 ${me ? "border-t border-[#e0b23a]/20" : ""}`}>
         {top.map((u) => (
           <li
             key={`${u.rank}-${u.name}`}
@@ -517,7 +517,7 @@ export function LeaderboardCard({ data }: { data: any }) {
         ))}
       </ol>
       {typeof data.totalUsers === "number" && (
-        <p className="border-t border-[#1652F0]/20 px-3 py-1.5 text-[10px] text-zinc-500">
+        <p className="border-t border-[#e0b23a]/20 px-3 py-1.5 text-[10px] text-zinc-500">
           {data.totalUsers.toLocaleString()} toads on the board
         </p>
       )}
@@ -542,7 +542,7 @@ export function LoreCard({ data }: { data: any }) {
         <p className="mt-1 text-[12px] leading-relaxed text-zinc-300 text-pretty">{scroll.body}</p>
       </div>
       {riddle?.question && (
-        <div className="border-t border-[#1652F0]/20 px-3 py-2">
+        <div className="border-t border-[#e0b23a]/20 px-3 py-2">
           <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-zinc-500">Riddle</p>
           <p className="mt-1 text-[12px] italic leading-relaxed text-zinc-300 text-pretty">{riddle.question}</p>
         </div>

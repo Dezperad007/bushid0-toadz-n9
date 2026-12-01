@@ -61,7 +61,7 @@ export function TokenLogo({
     return (
       <span
         style={{ ...style, fontSize: Math.max(8, size * 0.38) }}
-        className={`flex shrink-0 items-center justify-center rounded-full bg-[linear-gradient(140deg,#1652F0,#001F3F)] font-semibold text-[#fff1b8] ring-1 ring-[#e0b23a]/40 ${className}`}
+        className={`flex shrink-0 items-center justify-center rounded-full bg-[linear-gradient(140deg,#0b2d57,#001F3F)] font-semibold text-[#fff1b8] ring-1 ring-[#e0b23a]/40 ${className}`}
         aria-hidden
       >
         {symbol.replace(/[^A-Za-z0-9]/g, "").slice(0, 2).toUpperCase() || "?"}

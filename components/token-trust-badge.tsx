@@ -32,7 +32,7 @@ export function TokenTrustBadge({
       ) : trust.level === "partial" ? (
         <span
           title={`Partially listed — ${src}`}
-          className="rounded border border-[#1652F0]/40 bg-[#1652F0]/10 px-1 text-[8px] uppercase leading-[14px] tracking-wide text-[#7fa3ff]"
+          className="rounded border border-[#e0b23a]/40 bg-[#e0b23a]/10 px-1 text-[8px] uppercase leading-[14px] tracking-wide text-[#ffe9a8]"
         >
           {compact ? "1 src" : "Partial"}
         </span>

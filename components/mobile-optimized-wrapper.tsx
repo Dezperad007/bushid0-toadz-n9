@@ -215,13 +215,13 @@ export function MobileOptimizedWrapper({ children }: Props) {
 
             /* Clickable links styling */
             .basescan-link {
-              color: #1652F0 !important;
+              color: #3B82F6 !important;
               text-decoration: underline !important;
               cursor: pointer !important;
             }
 
             .basescan-link:hover {
-              color: #0A3D8A !important;
+              color: #60A5FA !important;
               text-decoration: none !important;
             }
           `

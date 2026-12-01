@@ -51,7 +51,7 @@ export function NftDetailSheet({ nft, walletNames, onClose, onOpenExternal }: Nf
 
             <div className="flex flex-col gap-5 sm:flex-row">
               <div className="flex w-full shrink-0 flex-col gap-3 sm:w-64">
-                <div className="relative aspect-square w-full overflow-hidden rounded-lg border border-[#1652F0]/30 bg-[#00152b]">
+                <div className="relative aspect-square w-full overflow-hidden rounded-lg border border-[#e0b23a]/30 bg-[#00152b]">
                   {nft.animationUrl ? (
                     <video
                       src={nft.animationUrl}
@@ -131,7 +131,7 @@ export function NftDetailSheet({ nft, walletNames, onClose, onOpenExternal }: Nf
                       {nft.holders.map((h) => (
                         <li
                           key={h.address}
-                          className="inline-flex items-center gap-2 rounded-full border border-[#1652F0]/30 bg-[#001F3F] py-1 pl-3 pr-2 text-xs"
+                          className="inline-flex items-center gap-2 rounded-full border border-[#e0b23a]/30 bg-[#001F3F] py-1 pl-3 pr-2 text-xs"
                         >
                           <span className={walletNames[h.address] ? "" : "font-mono"}>
                             {walletNames[h.address] ?? shortAddress(h.address)}
@@ -149,7 +149,7 @@ export function NftDetailSheet({ nft, walletNames, onClose, onOpenExternal }: Nf
               </div>
             </div>
 
-            <div className="flex flex-wrap gap-2 border-t border-[#1652F0]/20 pt-4">
+            <div className="flex flex-wrap gap-2 border-t border-[#e0b23a]/20 pt-4">
               {basescanUrl && <ExternalButton label="BaseScan" onClick={() => onOpenExternal(basescanUrl)} />}
               {openseaUrl && <ExternalButton label="OpenSea" onClick={() => onOpenExternal(openseaUrl)} />}
               {zoraUrl && nft.standard === "ERC-1155" && collection?.key !== "SEED" && (
@@ -169,7 +169,7 @@ function TraitTile({ trait, index }: { trait: NftTrait; index: number }) {
   return (
     <div
       className={`vault-rise relative overflow-hidden rounded border bg-[#001F3F] px-3 py-2 ${
-        rare ? "border-[#fff1b8]/60" : "border-[#1652F0]/20"
+        rare ? "border-[#fff1b8]/60" : "border-[#e0b23a]/20"
       }`}
       style={{ animationDelay: `${Math.min(index, 12) * 35}ms` }}
     >

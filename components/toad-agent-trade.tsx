@@ -368,7 +368,7 @@ export function ToadAgentTrade({ walletAddress }: ToadAgentTradeProps) {
         <button
           onClick={flip}
           aria-label="Flip pair"
-          className="flex h-8 w-8 items-center justify-center rounded-lg border-2 border-[#1652F0]/20 bg-[#0b2d57] transition-colors hover:bg-[#123d70]"
+          className="flex h-8 w-8 items-center justify-center rounded-lg border-2 border-[#e0b23a]/20 bg-[#0b2d57] transition-colors hover:bg-[#123d70]"
         >
           <ArrowDownUp className="h-3.5 w-3.5 text-white" />
         </button>
@@ -475,8 +475,8 @@ export function ToadAgentTrade({ walletAddress }: ToadAgentTradeProps) {
         <Button
           onClick={handleTrade}
           disabled={(mustAck && !riskAck) || !walletAddress || !quote || busy || !fromAmount || insufficient || canSign === false}
-          className={`w-full rounded-xl py-3 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-50 ${
-            impactSevere ? "bg-amber-600 hover:bg-amber-500" : "bg-[#1652F0] hover:bg-[#1652F0]"
+          className={`w-full rounded-xl py-3 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50 ${
+            impactSevere ? "bg-amber-600 text-white hover:bg-amber-500" : "bg-[#e0b23a] text-[#001F3F] hover:bg-[#f0c75a]"
           }`}
         >
           {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
@@ -581,13 +581,13 @@ function TokenSheet({
   return (
     <ListingsCtx.Provider value={merged}>
     <div className="absolute inset-0 z-20 flex flex-col bg-[#001126]">
-      <div className="flex items-center justify-between border-b border-[#1652F0]/20 px-3 py-2">
+      <div className="flex items-center justify-between border-b border-[#e0b23a]/20 px-3 py-2">
         <span className="text-xs font-medium text-white">{side === "from" ? "You pay" : "You receive"}</span>
         <button onClick={onClose} aria-label="Close token list" className="rounded p-1 text-zinc-400 hover:text-white">
           <X className="h-3.5 w-3.5" />
         </button>
       </div>
-      <div className="flex items-center gap-1.5 border-b border-[#1652F0]/20 px-3 py-2">
+      <div className="flex items-center gap-1.5 border-b border-[#e0b23a]/20 px-3 py-2">
         <Search className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
         <input
           type="text"
