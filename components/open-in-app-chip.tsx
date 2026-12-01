@@ -29,13 +29,13 @@ const FARCASTER_URL = `https://farcaster.xyz/~/frames/launch?domain=${APP_DOMAIN
  * Small, out-of-the-way alternative to the old full-width banner. The app works in a
  * plain mobile browser now, so opening in Coinbase Wallet / Farcaster is an option, not a nudge.
  */
-export function OpenInAppChip() {
+export function OpenInAppChip({ embedded = false }: { embedded?: boolean } = {}) {
   const [open, setOpen] = useState(false)
 
   return (
     <div
-      className="fixed left-3 z-30 flex flex-col items-start gap-1"
-      style={{ top: "max(0.75rem, env(safe-area-inset-top))" }}
+      className={embedded ? "flex flex-col items-start gap-1" : "fixed left-3 z-30 flex flex-col items-start gap-1"}
+      style={embedded ? undefined : { top: "max(0.75rem, env(safe-area-inset-top))" }}
     >
       <button
         type="button"

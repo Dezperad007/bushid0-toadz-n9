@@ -14,6 +14,7 @@ import { useWallet, AccountChoiceRequired } from "@/hooks/use-wallet"
 import { WalletPicker } from "@/components/wallet/wallet-picker"
 import { WalletCorner } from "@/components/wallet/wallet-corner"
 import { OpenInAppChip } from "@/components/open-in-app-chip"
+import { CommunityHomeChip } from "@/components/community-home-chip"
 import { readActiveWallet, type WalletOption } from "@/lib/wallet-providers"
 import { getSigningProvider, ensureBaseChain } from "@/lib/wallet-tx"
 import { authFetch, authFetchDetailed, walletFetch, clearWalletSessionToken } from "@/lib/auth-fetch"
@@ -2225,8 +2226,22 @@ ${shareUrl}`
             aria-hidden="true"
           />
           <div className="fixed inset-0 bg-[#001F3F]/80" aria-hidden="true" />
-          {/* Mobile browsers work standalone now; Base App / Farcaster are a small optional chip */}
-          {isMobileEnvironment && !isFarcasterEnvironment && !isCoinbaseEnvironment && <OpenInAppChip />}
+          {/* Community home (always) plus the optional Open-in-app chip for standalone mobile browsers */}
+          <div
+            className="fixed z-[100] flex items-start gap-1.5"
+            style={{
+              top: "max(0.75rem, env(safe-area-inset-top))",
+              left: "max(0.75rem, env(safe-area-inset-left))",
+            }}
+          >
+            <CommunityHomeChip
+              inMiniApp={!!sdk && isSDKReady && isMiniAppEnvironment}
+              openUrl={sdk?.actions?.openUrl}
+            />
+            {isMobileEnvironment && !isFarcasterEnvironment && !isCoinbaseEnvironment && (
+              <OpenInAppChip embedded />
+            )}
+          </div>
           {showReminderBanner && (
             <div className="mx-auto my-2 flex max-w-md items-start gap-2 rounded-lg border border-[#e0b23a]/60 bg-[#001F3F]/90 px-3 py-2 text-sm text-[#ffe9a8]">
               <button onClick={handleReminderBanner} className="flex-1 text-left font-serif tracking-wide">
