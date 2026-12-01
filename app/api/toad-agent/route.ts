@@ -14,6 +14,7 @@ import { walletToFid } from '@/lib/wallet-fid'
 import { track } from '@/lib/activity-tracker'
 import { internalOrigin } from '@/lib/internal-url'
 import { callRouteInProcess } from '@/lib/internal-route-call'
+import { internalAuthHeaders } from '@/lib/internal-auth'
 import { tokenTrust, listingSummary, type TokenTrust, type Listing } from '@/lib/token-trust'
 import { getListings, getListing } from '@/lib/token-verification'
 import { quoteSwap as quoteSwapService, resolveTradeToken, validateBalance } from '@/lib/swap-service'
@@ -674,6 +675,12 @@ export async function POST(req: NextRequest) {
     if (!walletAddress) {
       return NextResponse.json({ error: 'Wallet address required' }, { status: 400 })
     }
+    // "Me" for the leaderboard, as a trusted in-process call: the verified Farcaster fid,
+    // or the signed wallet for wallet-session users (never an unverified body wallet alone).
+    const leaderboardMeQuery =
+      identity.kind === 'farcaster'
+        ? `currentFid=${identity.fid}`
+        : `currentWallet=${encodeURIComponent(identity.wallet.toLowerCase())}`
     if (!/^0x[0-9a-fA-F]{40}$/.test(walletAddress)) {
       return NextResponse.json({ error: 'Invalid wallet address' }, { status: 400 })
     }
@@ -885,7 +892,8 @@ CONVERSATION TURN: ${isFirstTurn ? 'FIRST reply. You may open with ONE short mys
               try {
                 const lbRes = await callRouteInProcess(
                   () => import('@/app/api/leaderboard/route'),
-                  `${internalBaseUrl}/api/leaderboard?limit=25&currentWallet=${walletAddress}`,
+                  `${internalBaseUrl}/api/leaderboard?limit=25&${leaderboardMeQuery}`,
+                  { headers: internalAuthHeaders() },
                 )
                 if (lbRes.ok) {
                   const lb = await lbRes.json()
@@ -1360,7 +1368,8 @@ CONVERSATION TURN: ${isFirstTurn ? 'FIRST reply. You may open with ONE short mys
             try {
               const res = await callRouteInProcess(
                 () => import('@/app/api/leaderboard/route'),
-                `${internalBaseUrl}/api/leaderboard?limit=${n}&currentWallet=${walletAddress}`,
+                `${internalBaseUrl}/api/leaderboard?limit=${n}&${leaderboardMeQuery}`,
+                { headers: internalAuthHeaders() },
               )
               const data = await res.json()
               if (!res.ok || !Array.isArray(data.users)) return { error: 'The leaderboard scroll is smudged. Try again shortly.' }

@@ -18,22 +18,21 @@ interface LeaderboardUser {
   displayName: string
   pfpUrl?: string
   points: number
-  transactions: number
-  items: number
-  tobyHoldings: number
+  items?: number
   rank: number
   lastActive: string
-  claimedTokens: number
   streakDays: number
   gamesPlayed: number
-  activities: number
   totalScore: number
   highScore: number
   treasuresFound: number
   timePlayedMinutes: number
+  isCurrentUser?: boolean
+  // Private fields: only present on the caller's own verified row (?me=1).
   walletAddress?: string
   custodyAddress?: string
-  isCurrentUser?: boolean
+  claimedTokens?: number
+  availablePoints?: number
 }
 
 interface LeaderboardResponse {
@@ -128,20 +127,31 @@ function LeaderboardContent() {
         page: page.toString(),
         limit: "50",
         ...(search && { search }),
-        ...(currentFid && { currentFid: String(currentFid) }),
-        ...(currentWalletAddress && { currentWallet: currentWalletAddress }),
       })
 
-      const response = await fetch(`/api/leaderboard?${params}`)
+      // Public board (cacheable, no wallets or holdings), plus the caller's own row
+      // through a verified request (Quick Auth or wallet session) when signed in.
+      const [response, meRow] = await Promise.all([
+        fetch(`/api/leaderboard?${params}`),
+        isLoggedIn
+          ? authFetch(sdk, `/api/leaderboard?${params}&me=1`)
+              .then(async (r) => (r.ok ? ((await r.json())?.currentUser as LeaderboardUser | null) : null))
+              .catch(() => null)
+          : Promise.resolve(null),
+      ])
       if (!response.ok) {
         throw new Error(`Failed to fetch leaderboard: ${response.status}`)
       }
 
   const data = await response.json()
-  setLeaderboard(data)
-  // Set current user position if returned (for users not in top 50)
-  // Own rank stays pinned: API sends it when off this page; otherwise use the flagged row.
-  const ownRow = data.currentUser || (data.users || []).find((u: LeaderboardUser) => u.isCurrentUser)
+  const users: LeaderboardUser[] = (data.users || []).map((u: LeaderboardUser) =>
+    (meRow && meRow.fid && u.fid === meRow.fid) || (currentFid && String(u.fid) === String(currentFid))
+      ? { ...u, ...(meRow && u.fid === meRow.fid ? meRow : {}), rank: u.rank, isCurrentUser: true }
+      : u,
+  )
+  setLeaderboard({ ...data, users })
+  // Own rank stays pinned: the verified ?me=1 row, else the row matched by FID on this page.
+  const ownRow = meRow || users.find((u) => u.isCurrentUser)
   if (ownRow) {
     setCurrentUserPosition(ownRow)
   } else {
@@ -288,10 +298,7 @@ function LeaderboardContent() {
     if (user.isCurrentUser) return true
     if (!isLoggedIn) return false
     if (currentFid && String(user.fid) === String(currentFid)) return true
-    if (currentWalletAddress) {
-      if (user.walletAddress?.toLowerCase() === currentWalletAddress) return true
-      if (user.custodyAddress?.toLowerCase() === currentWalletAddress) return true
-    }
+    // Other people's rows carry no wallet; the own row is matched by FID or the verified ?me=1 flag.
     return false
   }
 
@@ -551,7 +558,7 @@ function LeaderboardContent() {
                 const isSelf = isCurrentUser(user)
                 return (
                   <li
-                    key={user.fid || user.walletAddress}
+                    key={`${user.fid}-${user.rank}`}
                     aria-current={isSelf ? "true" : undefined}
                     className={`rounded-xl border bg-[#001F3F]/90 p-3 sm:p-4 transition-colors duration-200 hover:bg-[#0a2a52] ${
                       user.rank > 8 ? "[contain-intrinsic-size:auto_260px] [content-visibility:auto]" : ""
@@ -651,7 +658,7 @@ function LeaderboardContent() {
                     <div className="mt-3 flex justify-between gap-2 text-xs text-sky-100/50">
                       <span>{"🔥"} {user.streakDays} day streak</span>
                       <span className="sm:hidden">{formatLastActive(user.lastActive)}</span>
-                      <span>{"🏆"} {user.claimedTokens} claimed</span>
+                      {typeof user.claimedTokens === "number" && <span>{"🏆"} {user.claimedTokens} claimed</span>}
                     </div>
                   </li>
                 )

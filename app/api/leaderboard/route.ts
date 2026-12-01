@@ -1,6 +1,8 @@
 import { type NextRequest, NextResponse } from "next/server"
 import { createClient } from "@supabase/supabase-js"
 import { isInternalRequest } from "@/lib/internal-auth"
+import { getVerifiedIdentity } from "@/lib/verified-identity"
+import { toPublicLeaderboardRow } from "@/lib/leaderboard-privacy"
 import { baseAppProfileService } from "@/lib/base-app-profile"
 
 // Force dynamic rendering for this route
@@ -377,6 +379,10 @@ const lbCache = new Map<string, { at: number; body: any; status: number; headers
 
 export async function GET(request: NextRequest): Promise<NextResponse<LeaderboardResponse>> {
   const u = new URL(request.url)
+  // Only anonymous public pages are shared through the warm-instance cache; a
+  // personal (?me=1) or trusted in-process response must never be served to others.
+  if (u.searchParams.get("me") === "1" || isInternalRequest(request)) return computeLeaderboard(request)
+  for (const k of ["currentFid", "currentWallet"]) u.searchParams.delete(k)
   const key = [...u.searchParams.entries()].sort().map(([k, v]) => `${k}=${v}`).join("&")
   const hit = lbCache.get(key)
   if (hit && Date.now() - hit.at < LB_CACHE_TTL_MS) {
@@ -398,8 +404,27 @@ async function computeLeaderboard(request: NextRequest): Promise<NextResponse<Le
     const page = Math.max(1, Number.parseInt(searchParams.get("page") || "1") || 1)
     const limit = Math.min(100, Math.max(1, Number.parseInt(searchParams.get("limit") || "50") || 50))
     const search = searchParams.get("search") || ""
-    const currentFid = searchParams.get("currentFid") ? Number(searchParams.get("currentFid")) : null
-    const currentWallet = searchParams.get("currentWallet")?.toLowerCase() || null
+    // Who "me" is. Never taken from query params on public calls: a currentFid/currentWallet
+    // param would otherwise link any wallet to its row. Trusted in-process server calls
+    // (internal secret, e.g. the toad agent for its verified wallet) may pass them.
+    const trusted = isInternalRequest(request)
+    const meOnly = searchParams.get("me") === "1"
+    let currentFid: number | null = null
+    let currentWallet: string | null = null
+    if (trusted) {
+      currentFid = searchParams.get("currentFid") ? Number(searchParams.get("currentFid")) : null
+      currentWallet = searchParams.get("currentWallet")?.toLowerCase() || null
+    } else if (meOnly) {
+      const identity = await getVerifiedIdentity(request)
+      if (!identity) {
+        return NextResponse.json({ error: "Authentication required" } as any, {
+          status: 401,
+          headers: { "Cache-Control": "no-store" },
+        })
+      }
+      if (identity.kind === "farcaster") currentFid = identity.fid
+      else currentWallet = identity.wallet.toLowerCase()
+    }
 
 
     const activeSince = LEADERBOARD_RESET_CUTOFF
@@ -563,8 +588,16 @@ async function computeLeaderboard(request: NextRequest): Promise<NextResponse<Le
         rank: startIndex + index + 1,
       }))
 
+    // The caller's own verified row keeps its private fields; everyone else's is public-only.
+    const ownRow = finalSortedUsers.find((u) => u.isCurrentUser) ?? currentUserData
+    if (meOnly && !trusted) {
+      return NextResponse.json({ currentUser: ownRow ?? null } as any, {
+        headers: { "Cache-Control": "private, no-store" },
+      })
+    }
+
     const response: LeaderboardResponse & { currentUser?: any } = {
-      users: finalSortedUsers,
+      users: trusted ? finalSortedUsers : (finalSortedUsers.map((u) => toPublicLeaderboardRow(u)) as LeaderboardUser[]),
       totalUsers: totalCount || 0,
       lastUpdated: new Date().toISOString(),
       source: "supabase-live-enriched",
@@ -574,12 +607,12 @@ async function computeLeaderboard(request: NextRequest): Promise<NextResponse<Le
         hasNextPage: startIndex + limit < (totalCount || 0),
         hasPreviousPage: page > 1,
       },
-      currentUser: currentUserData,
+      currentUser: trusted ? currentUserData : null,
     }
 
 
     // Anonymous pages are identical for everyone: let the CDN serve them for 30s.
-    const personal = !!(currentFid || normalizedCurrentWallet)
+    const personal = trusted
     return NextResponse.json(response, {
       headers: personal
         ? { "Cache-Control": "no-cache, no-store, must-revalidate", Pragma: "no-cache", Expires: "0" }
