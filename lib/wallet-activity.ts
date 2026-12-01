@@ -1,5 +1,5 @@
 /**
- * Wallet Activity: normalize Base transfers (Blockscout or Alchemy) into one list.
+ * Wallet Activity: normalize Base transfers (Blockscout, Etherscan V2 or Alchemy) into one list.
  * Pure (no imports) so node tests can load it.
  */
 
@@ -111,6 +111,92 @@ export function normalizeAlchemy(address: string, transfers: any[], limit = 25):
     })
   }
   return sortTrim(out, limit)
+}
+
+const unixIso = (ts: unknown): string | null => {
+  const n = Number(ts)
+  return Number.isFinite(n) && n > 0 ? new Date(n * 1000).toISOString() : null
+}
+const methodName = (fn: unknown): string | null => {
+  if (typeof fn !== "string" || !fn) return null
+  const name = fn.split("(")[0].trim()
+  return name || null
+}
+
+/**
+ * Etherscan V2 (chainid=8453) account txlist + tokentx + tokennfttx, merged.
+ * Token and NFT transfers come first; a zero-value call that only moved tokens is not
+ * listed twice. Failed transactions keep their row with status "failed".
+ */
+export function normalizeEtherscan(address: string, txs: any[], tokenTxs: any[], nftTxs: any[], limit = 25): ActivityItem[] {
+  const me = lc(address)
+  const out: ActivityItem[] = []
+  const moved = new Set<string>()
+  const seen = new Set<string>()
+  const push = (item: ActivityItem, key: string) => {
+    if (seen.has(key)) return
+    seen.add(key)
+    out.push(item)
+  }
+  for (const [list, nft] of [[tokenTxs, false], [nftTxs, true]] as const) {
+    for (const t of Array.isArray(list) ? list : []) {
+      if (!t?.hash) continue
+      const from = lc(t.from)
+      const to = lc(t.to)
+      if (from !== me && to !== me) continue
+      moved.add(lc(t.hash))
+      const d = dir(me, from, to)
+      const decimals = Number(t.tokenDecimal)
+      const amount = nft ? (t.tokenValue && /^\d+$/.test(String(t.tokenValue)) ? String(t.tokenValue) : "1") : fmt(t.value, Number.isFinite(decimals) ? decimals : 18)
+      push(
+        {
+          hash: t.hash,
+          direction: d,
+          asset: t.tokenSymbol || t.tokenName || (nft ? "NFT" : "token"),
+          amount,
+          counterparty: d === "sent" ? t.to ?? null : t.from ?? null,
+          timestamp: unixIso(t.timeStamp),
+          status: "ok",
+          kind: nft ? "nft" : "token",
+          method: methodName(t.functionName),
+        },
+        `${lc(t.hash)}-${nft ? "nft" : "tok"}-${lc(t.contractAddress)}-${t.tokenID ?? ""}-${d}-${t.logIndex ?? ""}`,
+      )
+    }
+  }
+  for (const t of Array.isArray(txs) ? txs : []) {
+    if (!t?.hash) continue
+    const from = lc(t.from)
+    const to = lc(t.to)
+    const value = String(t.value ?? "0")
+    const hasValue = /^\d+$/.test(value) && BigInt(value) > 0n
+    const failed = t.isError === "1" || t.txreceipt_status === "0"
+    if (!hasValue && !failed && moved.has(lc(t.hash))) continue
+    const d = dir(me, from, to || lc(t.contractAddress))
+    push(
+      {
+        hash: t.hash,
+        direction: d,
+        asset: "ETH",
+        amount: hasValue ? fmt(value, 18) : null,
+        counterparty: d === "sent" ? (t.to || t.contractAddress || null) : t.from ?? null,
+        timestamp: unixIso(t.timeStamp),
+        status: failed ? "failed" : "ok",
+        kind: hasValue ? "eth" : "call",
+        method: methodName(t.functionName),
+      },
+      `${lc(t.hash)}-tx`,
+    )
+  }
+  return sortTrim(out, limit)
+}
+
+/** Etherscan's {status, message, result}: the list, [] for "No transactions found", null on an API error. */
+export function etherscanList(body: any): any[] | null {
+  if (!body || typeof body !== "object") return null
+  if (Array.isArray(body.result)) return body.result
+  if (typeof body.message === "string" && /no (transactions|records) found/i.test(body.message)) return []
+  return null
 }
 
 function sortTrim(items: ActivityItem[], limit: number): ActivityItem[] {
