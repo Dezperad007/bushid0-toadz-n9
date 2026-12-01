@@ -38,7 +38,7 @@ function quote(handle: string, postId: number, text: string, riddle = false): Da
 }
 
 /** Verbatim excerpts from lore_posts (line breaks joined with spaces). Never edit the words. */
-const QUOTES: DailyMessage[] = [
+export const LORE_QUOTES: DailyMessage[] = [
   quote("toadgod1017", 37, "the stone does not bend in wind. it stills itself, and waits."),
   quote("toadgod1017", 70, "there is no light without darkness."),
   quote("toadgod1017", 37, "hold silence in chaos; that is the strength beneath form."),
@@ -133,7 +133,7 @@ const INSPIRED: DailyMessage[] = [
 ]
 
 /** Alternates quote / inspired so real quotes land every other day and never bunch. */
-export const DAILY_MESSAGES: DailyMessage[] = QUOTES.flatMap((q, i) => (INSPIRED[i] ? [q, INSPIRED[i]] : [q]))
+export const DAILY_MESSAGES: DailyMessage[] = LORE_QUOTES.flatMap((q, i) => (INSPIRED[i] ? [q, INSPIRED[i]] : [q]))
 
 /**
  * Deterministic daily pick: walks the alternating list one step per UTC day, so every
