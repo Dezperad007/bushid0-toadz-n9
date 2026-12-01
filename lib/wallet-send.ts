@@ -127,8 +127,11 @@ export function checkSend(i: SendCheckInput): SendCheck {
   } else if (to === DEAD_ADDRESS) {
     warnings.push("This is a burn address. Anything sent there can never be recovered.")
   } else if (i.recipientSmartWallet) {
-    const eg = /coinbase/i.test(i.recipientSmartWallet) ? "Coinbase Smart Wallet" : i.recipientSmartWallet
-    info.push(`This is a smart wallet (${eg}). Sends to it work like a normal wallet.`)
+    info.push(
+      /7702/.test(i.recipientSmartWallet)
+        ? "This is a normal wallet upgraded with smart-wallet features (EIP-7702). Sends to it work like a normal wallet."
+        : `This is a smart wallet (${i.recipientSmartWallet}). Sends to it work like a normal wallet.`,
+    )
   } else if (i.recipientIsContract) {
     warnings.push("This address is a smart contract, not a personal wallet. Only send if you know it can receive this token (some exchanges and smart wallets can; many contracts cannot).")
   }
