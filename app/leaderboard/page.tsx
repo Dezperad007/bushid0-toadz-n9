@@ -5,6 +5,7 @@ import { useState, useEffect, useCallback, useMemo, Suspense } from "react"
 import { useSearchParams } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { SafeAreaWrapper } from "@/components/safe-area-wrapper"
+import { ControllerIcon, DropletIcon, ToadIcon } from "@/components/leaderboard-icons"
 import { UserIdentity } from "@/components/user-identity"
 import { useFarcasterSDK } from "@/hooks/use-farcaster-sdk"
 import { useQuickAuth } from "@/hooks/use-quick-auth"
@@ -416,7 +417,7 @@ function LeaderboardContent() {
                     <div className="text-xl font-bold tabular-nums text-sky-300 sm:text-2xl">
                       {(leaderboard.totalUsers ?? 0).toLocaleString()}
                     </div>
-                    <div className="mt-0.5 text-[11px] uppercase tracking-wide text-[#e0b23a]/80">{"🐸"} Active Toadz</div>
+                    <div className="mt-1 flex items-center justify-center gap-1 text-[11px] uppercase tracking-wide text-[#e0b23a]/80"><ToadIcon size={17} className="shrink-0 text-[#e0b23a]" /> Active Toadz</div>
                   </div>
                   <div className="px-1">
                     <div className="text-xl font-bold tabular-nums text-sky-300 sm:text-2xl">
@@ -425,7 +426,7 @@ function LeaderboardContent() {
                         leaderboard.users.reduce((sum, user) => sum + (user.gamesPlayed ?? 0), 0)
                       ).toLocaleString()}
                     </div>
-                    <div className="mt-0.5 text-[11px] uppercase tracking-wide text-[#e0b23a]/80">{"🎮"} Games Played</div>
+                    <div className="mt-1 flex items-center justify-center gap-1 text-[11px] uppercase tracking-wide text-[#e0b23a]/80"><ControllerIcon size={17} className="shrink-0 text-[#e0b23a]" /> Games Played</div>
                   </div>
                   <div className="px-1">
                     <div className="text-xl font-bold tabular-nums text-[#e0b23a] sm:text-2xl">
@@ -434,7 +435,7 @@ function LeaderboardContent() {
                         leaderboard.users.reduce((sum, user) => sum + (user.dripCount ?? 0), 0)
                       ).toLocaleString()}
                     </div>
-                    <div className="mt-0.5 text-[11px] uppercase tracking-wide text-[#e0b23a]/80">{"💧"} Drips</div>
+                    <div className="mt-1 flex items-center justify-center gap-1 text-[11px] uppercase tracking-wide text-[#e0b23a]/80"><DropletIcon size={17} className="shrink-0 text-[#e0b23a]" /> Drips</div>
                   </div>
                 </div>
               </div>
@@ -642,7 +643,7 @@ function LeaderboardContent() {
                       </div>
                       <div className="text-center">
                         <div className="font-semibold text-[#e0b23a]">{(user.dripCount ?? 0).toLocaleString()}</div>
-                        <div className="text-xs text-gray-400">{"💧"} Drips</div>
+                        <div className="flex items-center justify-center gap-1 text-xs text-gray-400"><DropletIcon size={13} className="shrink-0 text-[#e0b23a]" /> Drips</div>
                       </div>
                       <div className="text-center">
                         <div className="font-semibold text-sky-300">{(user.gamesPlayed ?? 0).toLocaleString()}</div>

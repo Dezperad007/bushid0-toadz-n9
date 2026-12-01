@@ -64,8 +64,9 @@ test("cards and total both read user_profiles.claimed_tokens, the column the cla
 
 test("leaderboard header shows only Active Toadz, Games Played and Drips", () => {
   const page = read("app/leaderboard/page.tsx")
-  for (const label of ["Active Toadz", "Games Played", "💧"]) assert.ok(page.includes(label), label)
+  for (const label of ["Active Toadz", "Games Played", "Drips", "<ToadIcon", "<ControllerIcon", "<DropletIcon"]) assert.ok(page.includes(label), label)
   for (const gone of ["Active Warriors", "Total Points", "Avg Score"]) assert.equal(page.includes(gone), false, gone)
   assert.match(page, /grid grid-cols-3 divide-x/)
+  for (const emoji of ["🐸 Active", "🎮", "💧"]) assert.equal(page.includes(emoji), false, `emoji ${emoji} replaced by icons`)
   assert.doesNotMatch(page, /tracker|\bdice\b|\broll\b|🎲/i)
 })
