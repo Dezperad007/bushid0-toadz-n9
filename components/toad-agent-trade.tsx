@@ -23,13 +23,18 @@ import {
 import { Button } from "@/components/ui/button"
 import { useFarcasterSDK } from "@/hooks/use-farcaster-sdk"
 import {
+  buildCheckedSwap,
   fetchFreshWalletTokens,
   hasSigningProvider,
   isUserRejection,
   prepareSigner,
   sendSequential,
   waitForSwap,
+  type BuildResponse,
+  type UnsignedTx,
 } from "@/lib/wallet-tx"
+import { impactLevel, typedConfirmOk } from "@/lib/swap-limits"
+import { HighImpactConfirm, RequoteNotice } from "@/components/agent/swap-safety"
 import type { WalletToken } from "@/app/api/wallet/tokens/route"
 
 const NATIVE_ETH = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE"
@@ -69,9 +74,10 @@ const sameAddr = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
 type Quote = {
   routeSummary: unknown
-  sell: { symbol: string; amount: string; usd: number }
-  buy: { symbol: string; amount: string; usd: number }
+  sell: { symbol: string; amount: string; usd: number; amountRaw?: string }
+  buy: { symbol: string; amount: string; usd: number; amountRaw?: string }
   priceImpactPct: number | null
+  priceImpactSource?: "router" | "spot" | null
   gasUsd: number
   rate: string
   hops: number
@@ -90,7 +96,7 @@ function useTrustFor() {
   return (t: TradeToken) => trustWith(m, t)
 }
 
-type Phase = "idle" | "building" | "approving" | "signing" | "pending" | "done" | "submitted" | "error"
+type Phase = "idle" | "building" | "requote" | "approving" | "signing" | "pending" | "done" | "submitted" | "error"
 
 interface ToadAgentTradeProps {
   walletAddress: string | null
@@ -110,6 +116,15 @@ export function ToadAgentTrade({ walletAddress }: ToadAgentTradeProps) {
   const [txHash, setTxHash] = useState<string | null>(null)
   const [canSign, setCanSign] = useState<boolean | null>(null)
   const [riskAck, setRiskAck] = useState(false)
+  const [typed, setTyped] = useState("")
+  const [requote, setRequote] = useState<{ build: BuildResponse; worseBps: number } | null>(null)
+  // Router-enforced floor from the last build (replaces the estimate once known).
+  const [routerMin, setRouterMin] = useState<string | null>(null)
+  useEffect(() => {
+    setRouterMin(null)
+    setRequote(null)
+    setTyped("")
+  }, [fromAmount, fromToken.address, toToken.address, slippageBps])
   // A new pair needs a fresh acknowledgement.
   useEffect(() => setRiskAck(false), [fromToken.address, toToken.address])
 
@@ -226,45 +241,32 @@ export function ToadAgentTrade({ walletAddress }: ToadAgentTradeProps) {
     setTimeout(pull, 12_000)
   }
 
-  const handleTrade = async () => {
-    if (!walletAddress || !quote) return
-    setError(null)
-    setTxHash(null)
-    setPhase("building")
-    try {
-      const provider = await prepareSigner(sdk, walletAddress)
+  const signTxs = async (txs: UnsignedTx[]) => {
+    if (!walletAddress) return
+    const provider = await prepareSigner(sdk, walletAddress)
+    const hash = await sendSequential(provider, walletAddress, txs, (p) => setPhase(p))
+    setTxHash(hash)
+    setPhase("pending")
 
-      const res = await fetch("/api/swap/build", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          wallet: walletAddress,
-          sellToken: fromToken.address,
-          buyToken: toToken.address,
-          amount: fromAmount,
-          slippageBps,
-        }),
-      })
-      const build = await res.json()
-      if (!res.ok || build.error) throw new Error(build.error ?? "Could not build this swap.")
-      if (!Array.isArray(build.txs) || build.txs.length === 0) throw new Error("Router returned nothing to sign.")
-
-      const hash = await sendSequential(provider, walletAddress, build.txs, (p) => setPhase(p))
-      setTxHash(hash)
-      setPhase("pending")
-
-      const outcome = await waitForSwap(hash)
-      if (outcome === "reverted") {
-        setError("The swap reverted on-chain. No tokens were exchanged.")
-        setPhase("error")
-        rescanWallet()
-        return
-      }
-      // "timeout" means the tx is still propagating, not that it failed.
-      setPhase(outcome === "confirmed" ? "done" : "submitted")
-      setFromAmount("")
-      setQuote(null)
+    const outcome = await waitForSwap(hash)
+    if (outcome === "reverted") {
+      setError("The swap reverted on-chain. No tokens were exchanged.")
+      setPhase("error")
       rescanWallet()
+      return
+    }
+    // "timeout" means the tx is still propagating, not that it failed.
+    setPhase(outcome === "confirmed" ? "done" : "submitted")
+    setFromAmount("")
+    setQuote(null)
+    setTyped("")
+    rescanWallet()
+  }
+
+  const guarded = async (fn: () => Promise<void>) => {
+    setError(null)
+    try {
+      await fn()
     } catch (e: any) {
       if (isUserRejection(e)) {
         setPhase("idle")
@@ -275,9 +277,61 @@ export function ToadAgentTrade({ walletAddress }: ToadAgentTradeProps) {
     }
   }
 
+  // Build, check (pinned router, exact approval, ≤1% worse than shown), then sign.
+  const handleTrade = () =>
+    guarded(async () => {
+      if (!walletAddress || !quote) return
+      setTxHash(null)
+      setPhase("building")
+      await prepareSigner(sdk, walletAddress)
+      const checked = await buildCheckedSwap({
+        wallet: walletAddress,
+        sellToken: fromToken.address,
+        buyToken: toToken.address,
+        amount: fromAmount,
+        slippageBps,
+        shownOutRaw: quote.buy.amountRaw ?? null,
+        sellAmountRaw: quote.sell.amountRaw ?? null,
+      })
+      setRouterMin(checked.build.minAmountOutFormatted)
+      if (checked.kind === "requote") {
+        setRequote({ build: checked.build, worseBps: checked.worseBps })
+        setPhase("requote")
+        return
+      }
+      await signTxs(checked.build.txs)
+    })
+
+  const acceptRequote = () => {
+    if (!requote || !quote) return
+    const b = requote.build
+    const newImpact = b.fresh?.priceImpactPct ?? quote.priceImpactPct
+    setQuote({
+      ...quote,
+      buy: {
+        ...quote.buy,
+        amount: b.amountOutFormatted ?? b.fresh?.buyAmount ?? quote.buy.amount,
+        amountRaw: b.amountOut,
+        usd: b.fresh?.buyUsd ?? quote.buy.usd,
+      },
+      priceImpactPct: newImpact,
+      warnings: b.fresh?.warnings ?? quote.warnings,
+    })
+    setRequote(null)
+    // Crossing the high-impact line still needs the typed confirmation first.
+    if (impactLevel(newImpact) === "severe" && !typedConfirmOk(typed)) {
+      setPhase("idle")
+      return
+    }
+    guarded(() => signTxs(b.txs))
+  }
+
   const impact = quote?.priceImpactPct ?? null
-  const impactSevere = impact !== null && impact <= -10
-  const impactWarn = impact !== null && impact <= -3 && !impactSevere
+  const level = impactLevel(impact)
+  const impactSevere = level === "severe"
+  const impactWarn = level === "warn" || level === "unknown"
+  const needTyped = impactSevere && !typedConfirmOk(typed)
+  // Estimate until the router builds; then the router's own enforced floor.
   const minReceived = quote ? Number(quote.buy.amount) * (1 - slippageBps / 10_000) : null
   const busy = phase === "building" || phase === "approving" || phase === "signing" || phase === "pending"
   const fromBal = balanceOf(fromToken)
@@ -310,7 +364,7 @@ export function ToadAgentTrade({ walletAddress }: ToadAgentTradeProps) {
             </span>
             <span
               className={`flex items-center text-[10px] ${
-                priceData.prices.ETH.change24h >= 0 ? "text-emerald-400" : "text-red-400"
+                priceData.prices.ETH.change24h >= 0 ? "text-[#e0b23a]" : "text-red-400"
               }`}
             >
               {priceData.prices.ETH.change24h >= 0 ? (
@@ -338,7 +392,7 @@ export function ToadAgentTrade({ walletAddress }: ToadAgentTradeProps) {
           {fromBal?.balance && (
             <button
               onClick={() => setFromAmount(fromBal.balance!)}
-              className="text-[10px] text-zinc-400 transition-colors hover:text-emerald-400"
+              className="text-[10px] text-zinc-400 transition-colors hover:text-[#e0b23a]"
             >
               Bal: {formatBalance(fromBal.balance)}
               {fromBal.balanceUSD ? ` ($${fromBal.balanceUSD.toFixed(2)})` : ""} · Max
@@ -368,7 +422,7 @@ export function ToadAgentTrade({ walletAddress }: ToadAgentTradeProps) {
         <button
           onClick={flip}
           aria-label="Flip pair"
-          className="flex h-8 w-8 items-center justify-center rounded-lg border-2 border-[#e0b23a]/20 bg-[#0b2d57] transition-colors hover:bg-[#123d70]"
+          className="flex h-8 w-8 items-center justify-center rounded-lg border-2 border-[#e0b23a]/20 bg-[#0b2d57] transition-colors hover:bg-[#e0b23a]/15"
         >
           <ArrowDownUp className="h-3.5 w-3.5 text-white" />
         </button>
@@ -399,16 +453,18 @@ export function ToadAgentTrade({ walletAddress }: ToadAgentTradeProps) {
           <dl className="space-y-1 text-[11px]">
             <Row label="Rate" value={`1 ${quote.sell.symbol} = ${formatRate(quote.rate)} ${quote.buy.symbol}`} />
             <Row
-              label="Price impact"
+              label={quote.priceImpactSource === "spot" ? "Price impact (vs spot)" : "Price impact"}
               value={impact !== null ? `${impact.toFixed(2)}%` : "unknown"}
               tone={impactSevere ? "bad" : impactWarn ? "warn" : "ok"}
             />
             <Row
-              label="Min. received"
+              label={routerMin ? "Min. received (router)" : "Min. received (est.)"}
               value={
-                minReceived !== null
-                  ? `${minReceived.toLocaleString(undefined, { maximumFractionDigits: 6 })} ${quote.buy.symbol}`
-                  : "—"
+                routerMin
+                  ? `${Number(routerMin).toLocaleString(undefined, { maximumFractionDigits: 6 })} ${quote.buy.symbol}`
+                  : minReceived !== null
+                    ? `≈ ${minReceived.toLocaleString(undefined, { maximumFractionDigits: 6 })} ${quote.buy.symbol}`
+                    : "—"
               }
             />
             <Row label="Network fee" value={`~$${quote.gasUsd.toFixed(4)}`} />
@@ -423,7 +479,7 @@ export function ToadAgentTrade({ walletAddress }: ToadAgentTradeProps) {
                     key={bps}
                     onClick={() => setSlippageBps(bps)}
                     className={`rounded px-1.5 py-px font-mono text-[10px] ${
-                      slippageBps === bps ? "bg-[#123d70] text-white" : "text-zinc-400 hover:text-white"
+                      slippageBps === bps ? "bg-[#e0b23a] font-semibold text-[#001F3F]" : "text-zinc-400 hover:text-white"
                     }`}
                   >
                     {bps / 100}%
@@ -453,8 +509,8 @@ export function ToadAgentTrade({ walletAddress }: ToadAgentTradeProps) {
       )}
 
       {(phase === "done" || phase === "submitted") && txHash ? (
-        <div className="flex items-center justify-between rounded-xl border border-emerald-700/50 bg-emerald-900/30 px-3 py-2.5">
-          <span className="flex items-center gap-1.5 text-xs font-medium text-emerald-400">
+        <div className="flex items-center justify-between rounded-xl border border-[#e0b23a]/40 bg-[#e0b23a]/10 px-3 py-2.5">
+          <span className="flex items-center gap-1.5 text-xs font-medium text-[#e0b23a]">
             {phase === "done" ? <Check className="h-4 w-4" /> : <Loader2 className="h-4 w-4 animate-spin" />}
             {phase === "done" ? "Swap landed" : "Submitted, waiting for Base"}
           </span>
@@ -462,21 +518,38 @@ export function ToadAgentTrade({ walletAddress }: ToadAgentTradeProps) {
             href={`https://basescan.org/tx/${txHash}`}
             target="_blank"
             rel="noopener noreferrer"
-            className="flex items-center gap-1 text-[11px] text-zinc-400 underline-offset-2 hover:text-emerald-400 hover:underline"
+            className="flex items-center gap-1 text-[11px] text-zinc-400 underline-offset-2 hover:text-[#e0b23a] hover:underline"
           >
             BaseScan <ExternalLink className="h-3 w-3" />
           </a>
         </div>
       ) : (
         <>
+        {phase === "requote" && requote && quote ? (
+          <RequoteNotice
+            symbol={quote.buy.symbol}
+            shownAmount={Number(quote.buy.amount).toLocaleString(undefined, { maximumFractionDigits: 6 })}
+            newAmount={Number(requote.build.amountOutFormatted ?? requote.build.fresh?.buyAmount ?? 0).toLocaleString(undefined, { maximumFractionDigits: 6 })}
+            minAmount={requote.build.minAmountOutFormatted ? Number(requote.build.minAmountOutFormatted).toLocaleString(undefined, { maximumFractionDigits: 6 }) : null}
+            worseBps={requote.worseBps}
+            impactPct={requote.build.fresh?.priceImpactPct ?? null}
+            onAccept={acceptRequote}
+            onCancel={() => {
+              setRequote(null)
+              setPhase("idle")
+            }}
+          />
+        ) : (
+        <>
         {mustAck && !busy && (
           <TrustAcknowledge trusts={tradeTrusts} checked={riskAck} onChange={setRiskAck} />
         )}
+        {quote && impactSevere && !busy && <HighImpactConfirm impactPct={impact} value={typed} onChange={setTyped} />}
         <Button
           onClick={handleTrade}
-          disabled={(mustAck && !riskAck) || !walletAddress || !quote || busy || !fromAmount || insufficient || canSign === false}
+          disabled={(mustAck && !riskAck) || needTyped || !walletAddress || !quote || busy || !fromAmount || insufficient || canSign === false}
           className={`w-full rounded-xl py-3 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50 ${
-            impactSevere ? "bg-amber-600 text-white hover:bg-amber-500" : "bg-[#e0b23a] text-[#001F3F] hover:bg-[#f0c75a]"
+            impactSevere ? "bg-red-600 text-white hover:bg-red-500" : "bg-[#e0b23a] text-[#001F3F] hover:bg-[#f0c75a]"
           }`}
         >
           {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
@@ -491,7 +564,7 @@ export function ToadAgentTrade({ walletAddress }: ToadAgentTradeProps) {
                   : !quote
                     ? "No route"
                     : phase === "building"
-                      ? "Checking wallet..."
+                      ? "Checking route..."
                       : phase === "approving"
                         ? "Approve in wallet..."
                         : phase === "signing"
@@ -502,6 +575,8 @@ export function ToadAgentTrade({ walletAddress }: ToadAgentTradeProps) {
                               ? "Swap anyway"
                               : "Swap"}
         </Button>
+        </>
+        )}
         </>
       )}
 
@@ -519,7 +594,7 @@ function TokenTrigger({ token, onOpen }: { token: TradeToken; onOpen: () => void
   return (
     <button
       onClick={onOpen}
-      className="flex flex-shrink-0 items-center gap-1.5 rounded-lg bg-[#0b2d57] px-2 py-1.5 transition-colors hover:bg-[#123d70]"
+      className="flex flex-shrink-0 items-center gap-1.5 rounded-lg bg-[#0b2d57] px-2 py-1.5 transition-colors hover:bg-[#e0b23a]/15"
     >
       <TokenLogo address={token.address} logo={token.logo} symbol={token.symbol} size={16} />
       <span className="max-w-[72px] truncate text-xs font-medium text-white">{token.symbol}</span>

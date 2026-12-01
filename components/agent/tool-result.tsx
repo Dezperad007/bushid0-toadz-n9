@@ -49,7 +49,7 @@ export function ToolResult({ part }: { part: any }) {
   if (state === "input-streaming" || state === "input-available") {
     return (
       <div className="mt-2 flex items-center gap-2 rounded-lg border border-[#e0b23a]/20 bg-[#001126]/60 px-3 py-2">
-        <Loader2 className="h-3 w-3 animate-spin text-emerald-500" />
+        <Loader2 className="h-3 w-3 animate-spin text-[#e0b23a]" />
         <span className="text-[11px] text-zinc-400">{PENDING_LABEL[name] ?? "Consulting the pond"}…</span>
       </div>
     )

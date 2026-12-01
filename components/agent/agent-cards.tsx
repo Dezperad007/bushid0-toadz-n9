@@ -17,6 +17,7 @@ import {
 } from "lucide-react"
 import { TokenTrustBadge } from "@/components/token-trust-badge"
 import { tokenTrust } from "@/lib/token-trust"
+import { impactLevel } from "@/lib/swap-limits"
 
 const trustOf = (t: any) =>
   t?.trust ??
@@ -26,15 +27,15 @@ const trustOf = (t: any) =>
 
 function Card({
   title,
-  accent = "emerald",
+  accent = "gold",
   children,
 }: {
   title: string
-  accent?: "emerald" | "amber" | "red" | "blue"
+  accent?: "gold" | "amber" | "red" | "blue"
   children: React.ReactNode
 }) {
   const ring = {
-    emerald: "border-emerald-500/25 bg-emerald-950/20 text-emerald-400",
+    gold: "border-[#e0b23a]/30 bg-[#e0b23a]/10 text-[#e0b23a]",
     amber: "border-amber-500/25 bg-amber-950/20 text-amber-400",
     red: "border-red-500/25 bg-red-950/20 text-red-400",
     blue: "border-blue-500/25 bg-blue-950/20 text-blue-400",
@@ -64,7 +65,7 @@ const compact = (n: number | null | undefined) =>
 function RiskBadge({ level }: { level?: string }) {
   if (!level) return null
   const map: Record<string, string> = {
-    safe: "border-emerald-500/30 bg-emerald-500/10 text-emerald-400",
+    safe: "border-[#e0b23a]/40 bg-[#e0b23a]/10 text-[#e0b23a]",
     moderate: "border-blue-500/30 bg-blue-500/10 text-blue-400",
     risky: "border-amber-500/30 bg-amber-500/10 text-amber-400",
     dangerous: "border-red-500/30 bg-red-500/10 text-red-400",
@@ -87,7 +88,7 @@ function Change({ pct }: { pct: number | null | undefined }) {
   const up = pct >= 0
   const Icon = up ? TrendingUp : TrendingDown
   return (
-    <span className={`inline-flex items-center gap-0.5 font-mono ${up ? "text-emerald-400" : "text-red-400"}`}>
+    <span className={`inline-flex items-center gap-0.5 font-mono ${up ? "text-[#e0b23a]" : "text-red-400"}`}>
       <Icon className="h-3 w-3" />
       {up ? "+" : ""}
       {pct.toFixed(2)}%
@@ -99,8 +100,9 @@ function Change({ pct }: { pct: number | null | undefined }) {
 
 export function QuoteCard({ data }: { data: any }) {
   const impact = data.priceImpactPct as number | null
+  const lvl = impactLevel(impact)
   return (
-    <Card title="Quote" accent={impact !== null && impact <= -5 ? "amber" : "emerald"}>
+    <Card title="Quote" accent={lvl === "severe" ? "red" : lvl === "warn" ? "amber" : "gold"}>
       <div className="px-3 py-2.5">
         <div className="flex items-center justify-between gap-2 text-sm">
           <span className="font-mono text-zinc-300">
@@ -108,7 +110,7 @@ export function QuoteCard({ data }: { data: any }) {
             <TokenTrustBadge trust={data.sellTrust} compact className="ml-1 align-middle" />
           </span>
           <span className="text-zinc-600">→</span>
-          <span className="truncate font-mono font-semibold text-emerald-400">
+          <span className="truncate font-mono font-semibold text-[#e0b23a]">
             {data.buy?.amount} <span className="text-zinc-400">{data.buy?.symbol}</span>
             <TokenTrustBadge trust={data.buyTrust} compact className="ml-1 align-middle" />
           </span>
@@ -122,8 +124,8 @@ export function QuoteCard({ data }: { data: any }) {
           </div>
           <div className="flex justify-between">
             <dt className="text-zinc-500">Price impact</dt>
-            <dd className={`font-mono ${impact !== null && impact <= -5 ? "text-amber-400" : "text-zinc-300"}`}>
-              {impact !== null ? `${impact.toFixed(2)}%` : "—"}
+            <dd className={`font-mono ${lvl === "severe" ? "text-red-400" : lvl === "warn" ? "text-amber-400" : "text-zinc-300"}`}>
+              {impact !== null ? `${impact.toFixed(2)}%${data.priceImpactSource === "spot" ? " (vs spot)" : ""}` : "—"}
             </dd>
           </div>
           <div className="flex justify-between">
@@ -212,7 +214,7 @@ export function TokenListCard({ data, title }: { data: any; title: string }) {
 export function TokenDetailCard({ data }: { data: any }) {
   const t = norm(data.token ?? data)
   return (
-    <Card title={t.symbol ?? "Token"} accent={t.riskLevel === "dangerous" ? "red" : "emerald"}>
+    <Card title={t.symbol ?? "Token"} accent={t.riskLevel === "dangerous" ? "red" : "gold"}>
       <div className="px-3 py-2.5">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
@@ -225,7 +227,7 @@ export function TokenDetailCard({ data }: { data: any }) {
               href={`https://basescan.org/token/${t.address}`}
               target="_blank"
               rel="noopener noreferrer"
-              className="mt-0.5 inline-flex items-center gap-1 font-mono text-[10px] text-zinc-500 hover:text-emerald-400"
+              className="mt-0.5 inline-flex items-center gap-1 font-mono text-[10px] text-zinc-500 hover:text-[#e0b23a]"
             >
               {t.address?.slice(0, 6)}…{t.address?.slice(-4)}
               <ExternalLink className="h-2.5 w-2.5" />
@@ -285,7 +287,7 @@ export function PortfolioCard({ data }: { data: any }) {
           <Wallet className="h-3 w-3" />
           Total value
         </span>
-        <span className="font-mono text-base font-semibold text-emerald-400">{total}</span>
+        <span className="font-mono text-base font-semibold text-[#e0b23a]">{total}</span>
       </div>
 
       {holdings.length > 0 && (
@@ -330,10 +332,10 @@ export function GasCard({ data }: { data: any }) {
   const hot = condition === "elevated" || (gwei ?? 0) >= 1
 
   return (
-    <Card title="Base Gas" accent={hot ? "amber" : "emerald"}>
+    <Card title="Base Gas" accent={hot ? "amber" : "gold"}>
       <div className="flex items-center justify-between gap-3 px-3 py-2.5">
         <span className="flex items-center gap-1.5 text-[11px] capitalize text-zinc-400">
-          <Flame className={`h-3.5 w-3.5 ${hot ? "text-amber-400" : "text-emerald-400"}`} />
+          <Flame className={`h-3.5 w-3.5 ${hot ? "text-amber-400" : "text-[#e0b23a]"}`} />
           {condition}
         </span>
         <span className="font-mono text-sm text-zinc-100">

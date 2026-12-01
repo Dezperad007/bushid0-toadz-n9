@@ -22,6 +22,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { useFarcasterSDK } from "@/hooks/use-farcaster-sdk"
 import {
+  buildCheckedSwap,
   fetchFreshWalletTokens,
   hasSigningProvider,
   isUserRejection,
@@ -32,7 +33,10 @@ import {
   waitForBatch,
   waitForSwap,
   type UnsignedTx,
+  type CheckedBuild,
 } from "@/lib/wallet-tx"
+import { impactLevel, typedConfirmOk } from "@/lib/swap-limits"
+import { HighImpactConfirm } from "@/components/agent/swap-safety"
 import type { WalletToken } from "@/app/api/wallet/tokens/route"
 import { BASE_TOKENS } from "@/lib/base-tokens"
 
@@ -58,9 +62,14 @@ const THRESHOLDS = [5, 25, 100] as const
 
 type QuoteInfo = {
   outAmount: string
+  /** Raw output the user was shown; a fresh build >~1% below it is re-shown, not signed. */
+  outRaw?: string
+  sellRaw?: string
   outUsd: number
   priceImpactPct: number | null
   warnings: string[]
+  /** Set when this row was re-quoted because the price moved (bps worse than before). */
+  requotedBps?: number
 }
 
 type RowStatus =
@@ -94,6 +103,7 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
   const [target, setTarget] = useState<TargetKey>("USDC")
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [armyAck, setArmyAck] = useState(false)
+  const [typed, setTyped] = useState("")
   const [status, setStatus] = useState<Record<string, RowStatus>>({})
   const [step, setStep] = useState<Step>("pick")
   const [showUnpriced, setShowUnpriced] = useState(false)
@@ -172,6 +182,7 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
 
   const reset = () => {
     setArmyAck(false)
+    setTyped("")
     setStatus({})
     setStep("pick")
     setBanner(null)
@@ -212,6 +223,8 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
               kind: "quoted",
               quote: {
                 outAmount: String(q.buy?.amount ?? ""),
+                outRaw: q.buy?.amountRaw ? String(q.buy.amountRaw) : undefined,
+                sellRaw: q.sell?.amountRaw ? String(q.sell.amountRaw) : undefined,
                 outUsd: Number(q.buy?.usd ?? 0),
                 priceImpactPct: q.priceImpactPct ?? null,
                 warnings: Array.isArray(q.warnings) ? q.warnings : [],
@@ -226,23 +239,43 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
     await Promise.all([worker(), worker(), worker()])
   }
 
-  const buildFor = async (t: WalletToken): Promise<UnsignedTx[]> => {
-    const res = await fetch("/api/swap/build", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        wallet: walletAddress,
-        sellToken: t.address,
-        buyToken: TARGETS[target].address,
-        amount: t.balance,
-        slippageBps: 150,
-      }),
+  // Fresh calldata, checked against the pinned router and the amount this row showed.
+  const buildFor = async (t: WalletToken): Promise<CheckedBuild> => {
+    const st = status[t.address.toLowerCase()]
+    const q = st?.kind === "quoted" ? st.quote : null
+    return buildCheckedSwap({
+      wallet: walletAddress!,
+      sellToken: t.address,
+      buyToken: TARGETS[target].address,
+      amount: t.balance,
+      slippageBps: 150,
+      shownOutRaw: q?.outRaw ?? null,
+      sellAmountRaw: q?.sellRaw ?? null,
     })
-    const build = await res.json()
-    if (!res.ok || build.error) throw new Error(build.error ?? "Could not build swap")
-    const txs: UnsignedTx[] = build.txs ?? []
-    if (!txs.length) throw new Error("Router returned nothing to sign")
-    return txs
+  }
+
+  /** Put a row back to "quoted" with the router's new numbers instead of signing it. */
+  const markRequoted = (t: WalletToken, checked: Extract<CheckedBuild, { kind: "requote" }>) => {
+    const key = t.address.toLowerCase()
+    const b = checked.build
+    setStatus((s) => {
+      const prev = s[key]?.kind === "quoted" ? (s[key] as Extract<RowStatus, { kind: "quoted" }>).quote : null
+      return {
+        ...s,
+        [key]: {
+          kind: "quoted",
+          quote: {
+            outAmount: b.amountOutFormatted ?? b.fresh?.buyAmount ?? prev?.outAmount ?? "",
+            outRaw: b.amountOut,
+            sellRaw: prev?.sellRaw,
+            outUsd: b.fresh?.buyUsd ?? prev?.outUsd ?? 0,
+            priceImpactPct: b.fresh?.priceImpactPct ?? prev?.priceImpactPct ?? null,
+            warnings: b.fresh?.warnings ?? prev?.warnings ?? [],
+            requotedBps: checked.worseBps,
+          },
+        },
+      }
+    })
   }
 
   // Step 2: sign. One wallet_sendCalls bundle when the wallet supports EIP-5792,
@@ -274,18 +307,38 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
         ...s,
         ...Object.fromEntries(plan.map((t) => [t.address.toLowerCase(), { kind: "building" as const }])),
       }))
+      const requoted: WalletToken[] = []
       await Promise.all(
         plan.map(async (t) => {
           const key = t.address.toLowerCase()
           try {
-            const txs = await buildFor(t)
-            bundle.push(...txs)
+            const checked = await buildFor(t)
+            if (checked.kind === "requote") {
+              markRequoted(t, checked)
+              requoted.push(t)
+              return
+            }
+            bundle.push(...checked.build.txs)
             included.push(t)
           } catch (e: any) {
             setStatus((s) => ({ ...s, [key]: { kind: "failed", reason: e?.message ?? "Build failed" } }))
           }
         }),
       )
+
+      // Price moved on some rows: sign nothing, re-show the review with the new numbers.
+      if (requoted.length > 0) {
+        // Rows that built fine go back to their (unchanged) quoted state from before this attempt.
+        setStatus((s) => ({
+          ...s,
+          ...Object.fromEntries(included.map((t) => [t.address.toLowerCase(), status[t.address.toLowerCase()] ?? { kind: "idle" as const }])),
+        }))
+        setBanner(
+          `The price moved on ${requoted.length} token${requoted.length === 1 ? "" : "s"} (more than 1% worse). Nothing was signed. Review the new amounts and sweep again.`,
+        )
+        setStep("review")
+        return
+      }
 
       if (included.length === 0) {
         setBanner("None of the selected tokens could be built into a swap right now.")
@@ -317,7 +370,12 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
           // signing one at a time rather than leaving the user stuck.
           setBanner("Your wallet could not take the bundle as one signature. Signing each swap instead.")
           setCanBatch(false)
-          await sweepSequential(provider, included)
+          const again = await sweepSequential(provider, included)
+          if (again > 0) {
+            setStep("review")
+            rescanWallet()
+            return
+          }
         }
       }
 
@@ -326,19 +384,26 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
       return
     }
 
-    await sweepSequential(provider, plan)
-    setStep("summary")
+    const requotedCount = await sweepSequential(provider, plan)
+    setStep(requotedCount > 0 ? "review" : "summary")
     rescanWallet()
   }
 
-  const sweepSequential = async (provider: Awaited<ReturnType<typeof prepareSigner>>, plan: WalletToken[]) => {
-    if (!walletAddress) return
+  /** Returns how many rows were re-quoted (not signed) because the price moved. */
+  const sweepSequential = async (provider: Awaited<ReturnType<typeof prepareSigner>>, plan: WalletToken[]): Promise<number> => {
+    if (!walletAddress) return 0
+    let requotedCount = 0
     for (const t of plan) {
       const key = t.address.toLowerCase()
       try {
         setStatus((s) => ({ ...s, [key]: { kind: "building" } }))
-        const txs = await buildFor(t)
-        const hash = await sendSequential(provider, walletAddress, txs, (phase) =>
+        const checked = await buildFor(t)
+        if (checked.kind === "requote") {
+          markRequoted(t, checked)
+          requotedCount++
+          continue
+        }
+        const hash = await sendSequential(provider, walletAddress, checked.build.txs, (phase) =>
           setStatus((s) => ({ ...s, [key]: { kind: phase } })),
         )
         setStatus((s) => ({ ...s, [key]: { kind: "pending", hash } }))
@@ -361,6 +426,12 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
         setStatus((s) => ({ ...s, [key]: { kind: "failed", reason: e?.message ?? "Failed" } }))
       }
     }
+    if (requotedCount > 0) {
+      setBanner(
+        `The price moved on ${requotedCount} token${requotedCount === 1 ? "" : "s"} (more than 1% worse), so ${requotedCount === 1 ? "it was" : "they were"} not signed. Review the new amounts and sweep again.`,
+      )
+    }
+    return requotedCount
   }
 
   // Chain-verified rescan so swept tokens leave the list immediately, with a
@@ -385,13 +456,23 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
   if (isLoading && !data) {
     return (
       <div className="flex h-full flex-col items-center justify-center py-6">
-        <Loader2 className="mb-3 h-6 w-6 animate-spin text-emerald-500" />
+        <Loader2 className="mb-3 h-6 w-6 animate-spin text-[#e0b23a]" />
         <p className="text-xs text-zinc-400">Scanning every token on Base...</p>
       </div>
     )
   }
 
   const quotedCount = selectedTokens.filter((t) => status[t.address.toLowerCase()]?.kind === "quoted").length
+  // Rows at/above the high-impact line need a typed confirmation before the sweep can be signed.
+  const severeRows = selectedTokens.filter((t) => {
+    const st = status[t.address.toLowerCase()]
+    return st?.kind === "quoted" && impactLevel(st.quote.priceImpactPct) === "severe"
+  })
+  const worstImpact = severeRows.reduce<number | null>((w, t) => {
+    const st = status[t.address.toLowerCase()]
+    const v = st?.kind === "quoted" ? st.quote.priceImpactPct : null
+    return v !== null && (w === null || v < w) ? v : w
+  }, null)
   const quoting = step === "review" && selectedTokens.some((t) => status[t.address.toLowerCase()]?.kind === "quoting")
   const quotedUsd = selectedTokens.reduce((s, t) => {
     const st = status[t.address.toLowerCase()]
@@ -416,7 +497,7 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
         </div>
         <button
           onClick={rescanWallet}
-          className="rounded p-1 text-zinc-500 hover:text-emerald-400"
+          className="rounded p-1 text-zinc-500 hover:text-[#e0b23a]"
           aria-label="Rescan wallet"
           disabled={step === "sweeping"}
         >
@@ -445,7 +526,7 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
                 onClick={() => step === "pick" && setThreshold(v)}
                 disabled={step !== "pick"}
                 className={`rounded px-1.5 py-0.5 transition-colors ${
-                  threshold === v ? "bg-[#123d70] text-white" : "text-zinc-400 hover:text-white"
+                  threshold === v ? "bg-[#e0b23a] text-[#001F3F]" : "text-zinc-400 hover:text-white"
                 }`}
               >
                 ${v}
@@ -499,7 +580,7 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
               <div className="flex gap-2 text-[10px]">
                 <button
                   onClick={() => setSelected(new Set(visible.map((t) => t.address.toLowerCase())))}
-                  className="text-emerald-400 hover:text-emerald-300"
+                  className="text-[#e0b23a] hover:text-[#f0c75a]"
                 >
                   Select all
                 </button>
@@ -521,7 +602,7 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
                   disabled={step !== "pick"}
                   className={`flex w-full items-center gap-2 rounded-lg border p-2 text-left transition-all ${
                     isSel
-                      ? "border-emerald-700/50 bg-emerald-900/30"
+                      ? "border-[#e0b23a]/50 bg-[#e0b23a]/10"
                       : "border-transparent bg-[#001F3F]/50 hover:border-[#e0b23a]/30"
                   } ${st.kind === "no-route" || st.kind === "skipped" ? "opacity-50" : ""}`}
                 >
@@ -554,7 +635,7 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
                   </div>
 
                   <div className="flex-shrink-0 text-right">
-                    <p className="text-xs font-medium text-emerald-400">
+                    <p className="text-xs font-medium text-[#e0b23a]">
                       {t.price !== null ? `$${t.balanceUSD.toFixed(2)}` : <span className="text-[10px] text-zinc-500">no price</span>}
                     </p>
                     <RowBadge status={st} />
@@ -602,7 +683,7 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
             <>
               <div className="flex justify-between text-xs">
                 <span className="text-zinc-400">{selectedTokens.length} selected</span>
-                <span className="font-medium text-emerald-400">${totalUsd.toFixed(2)}</span>
+                <span className="font-medium text-[#e0b23a]">${totalUsd.toFixed(2)}</span>
               </div>
               <Button
                 onClick={reviewSweep}
@@ -633,11 +714,14 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
                   onChange={setArmyAck}
                 />
               )}
+              {severeRows.length > 0 && (
+                <HighImpactConfirm impactPct={worstImpact} value={typed} onChange={setTyped} />
+              )}
               <div className="flex justify-between text-xs">
                 <span className="text-zinc-400">
                   {quoting ? "Finding routes..." : `${quotedCount} routable`}
                 </span>
-                <span className="font-medium text-emerald-400">
+                <span className="font-medium text-[#e0b23a]">
                   ≈ {quotedUsd > 0 ? `$${quotedUsd.toFixed(2)}` : "—"} {target}
                 </span>
               </div>
@@ -651,7 +735,7 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
                 </Button>
                 <Button
                   onClick={executeSweep}
-                  disabled={quoting || quotedCount === 0 || (riskyCount > 0 && !armyAck)}
+                  disabled={quoting || quotedCount === 0 || (riskyCount > 0 && !armyAck) || (severeRows.length > 0 && !typedConfirmOk(typed))}
                   className="flex-[2] rounded-lg bg-[#e0b23a] py-2.5 text-xs font-medium text-[#001F3F] hover:bg-[#f0c75a] disabled:opacity-50"
                 >
                   {quoting ? (
@@ -675,7 +759,7 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
           )}
 
           {step === "sweeping" && (
-            <div className="flex items-center justify-center gap-2 py-2 text-xs text-emerald-400">
+            <div className="flex items-center justify-center gap-2 py-2 text-xs text-[#e0b23a]">
               <Loader2 className="h-4 w-4 animate-spin" />
               {canBatch ? "Confirm the bundle in your wallet..." : "Confirm each swap in your wallet..."}
             </div>
@@ -685,7 +769,7 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
             <>
               <div className="flex justify-between text-xs">
                 <span className="text-zinc-400">Sweep finished</span>
-                <span className="font-medium text-emerald-400">
+                <span className="font-medium text-[#e0b23a]">
                   {doneCount} swap{doneCount === 1 ? "" : "s"} landed
                 </span>
               </div>
@@ -715,7 +799,11 @@ function RowDetail({ status, balance, target }: { status: RowStatus; balance: st
       return (
         <>
           → {Number(status.quote.outAmount).toLocaleString(undefined, { maximumFractionDigits: 6 })} {target}
-          {imp !== null && imp <= -3 && <span className="text-amber-400"> · {imp.toFixed(1)}% impact</span>}
+          {imp !== null && impactLevel(imp) === "severe" && <span className="font-semibold text-red-400"> · {imp.toFixed(1)}% impact</span>}
+          {imp !== null && impactLevel(imp) === "warn" && <span className="text-amber-400"> · {imp.toFixed(1)}% impact</span>}
+          {status.quote.requotedBps !== undefined && (
+            <span className="text-[#e0b23a]"> · ↻ re-quoted −{(status.quote.requotedBps / 100).toFixed(2)}%</span>
+          )}
         </>
       )
     }
@@ -731,7 +819,7 @@ function RowDetail({ status, balance, target }: { status: RowStatus; balance: st
           target="_blank"
           rel="noopener noreferrer"
           onClick={(e) => e.stopPropagation()}
-          className="inline-flex items-center gap-0.5 text-zinc-400 underline-offset-2 hover:text-emerald-400 hover:underline"
+          className="inline-flex items-center gap-0.5 text-zinc-400 underline-offset-2 hover:text-[#e0b23a] hover:underline"
         >
           BaseScan <ExternalLink className="h-2.5 w-2.5" />
         </a>
@@ -747,17 +835,17 @@ function RowBadge({ status }: { status: RowStatus }) {
     case "quoting":
       return <Loader2 className="ml-auto mt-0.5 h-3 w-3 animate-spin text-zinc-500" />
     case "quoted":
-      return <span className={`${cls} bg-emerald-900/60 text-emerald-300`}>ready</span>
+      return <span className={`${cls} bg-[#e0b23a]/20 text-[#e0b23a]`}>ready</span>
     case "no-route":
       return <span className={`${cls} bg-[#001F3F] text-zinc-500`}>no route</span>
     case "building":
-      return <span className={`${cls} bg-blue-900/60 text-blue-300`}>routing…</span>
+      return <span className={`${cls} bg-[#e0b23a]/10 text-[#e0b23a]/80`}>routing…</span>
     case "approving":
-      return <span className={`${cls} bg-blue-900/60 text-blue-300`}>approve…</span>
+      return <span className={`${cls} bg-[#e0b23a]/10 text-[#e0b23a]/80`}>approve…</span>
     case "signing":
-      return <span className={`${cls} bg-blue-900/60 text-blue-300`}>sign…</span>
+      return <span className={`${cls} bg-[#e0b23a]/10 text-[#e0b23a]/80`}>sign…</span>
     case "pending":
-      return <span className={`${cls} bg-blue-900/60 text-blue-300`}>landing…</span>
+      return <span className={`${cls} bg-[#e0b23a]/10 text-[#e0b23a]/80`}>landing…</span>
     case "done":
       return <span className={`${cls} bg-[#e0b23a] text-[#001F3F]`}>done</span>
     case "failed":

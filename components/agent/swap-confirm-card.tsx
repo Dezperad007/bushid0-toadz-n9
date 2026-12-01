@@ -4,15 +4,30 @@ import { useState } from "react"
 import { ArrowDown, Loader2, ShieldAlert, TriangleAlert, ExternalLink, Check, Route } from "lucide-react"
 import { TokenTrustBadge, TrustAcknowledge } from "@/components/token-trust-badge"
 import { needsAcknowledge, type TokenTrust } from "@/lib/token-trust"
-import { WARN_SLIPPAGE_BPS } from "@/lib/swap-limits"
+import { WARN_SLIPPAGE_BPS, impactLevel, typedConfirmOk, type ImpactLevel } from "@/lib/swap-limits"
 import { useFarcasterSDK } from "@/hooks/use-farcaster-sdk"
-import { isUserRejection, prepareSigner, sendSequential, waitForSwap, type UnsignedTx } from "@/lib/wallet-tx"
+import {
+  buildCheckedSwap,
+  isUserRejection,
+  prepareSigner,
+  sendSequential,
+  waitForSwap,
+  type BuildResponse,
+  type UnsignedTx,
+} from "@/lib/wallet-tx"
+import { parseUnits } from "@/lib/base-tokens"
+import { HighImpactConfirm, RequoteNotice, ScanIcon, securitySummary } from "./swap-safety"
+
+type Side = { symbol: string; amount: string; usd: number; address: string; decimals: number; amountRaw?: string }
+type Sec = { honeypot?: boolean; warnings?: string[]; sellTaxPct?: number | null; buyTaxPct?: number | null } | null
 
 export type SwapConfirmData = {
   action: "swapConfirm"
-  sell: { symbol: string; amount: string; usd: number; address: string; decimals: number }
-  buy: { symbol: string; amount: string; usd: number; address: string; decimals: number }
+  sell: Side
+  buy: Side
   priceImpactPct: number | null
+  priceImpactSource?: "router" | "spot" | null
+  impactLevel?: ImpactLevel
   gasUsd: number
   rate: string
   hops: number
@@ -24,93 +39,122 @@ export type SwapConfirmData = {
   wallet: string
   sellTrust?: TokenTrust
   buyTrust?: TokenTrust
+  sellSecurity?: Sec
+  buySecurity?: Sec
 }
 
-type Phase = "idle" | "building" | "approving" | "signing" | "pending" | "done" | "error" | "cancelled"
+type Phase = "idle" | "building" | "requote" | "approving" | "signing" | "pending" | "done" | "error" | "cancelled"
+type Requote = { build: BuildResponse; worseBps: number }
 
 /**
  * Inline swap confirmation card.
  *
  * The server only ever returns unsigned calldata; the user signs in their own
- * wallet here. No private key is involved on either side.
+ * wallet here. No private key is involved on either side. Before signing, the
+ * calldata is checked (pinned router, exact approval) and compared with the
+ * numbers on this card; a worse fresh route is re-shown instead of signed.
  */
 export function SwapConfirmCard({ data }: { data: SwapConfirmData }) {
   const { sdk } = useFarcasterSDK()
   const [phase, setPhase] = useState<Phase>("idle")
   const [error, setError] = useState<string | null>(null)
   const [txHash, setTxHash] = useState<string | null>(null)
+  const [typed, setTyped] = useState("")
+  const [requote, setRequote] = useState<Requote | null>(null)
+  // What the card currently shows: starts as the agent's quote, replaced by an accepted re-quote.
+  const [shown, setShown] = useState<{ amount: string; amountRaw?: string; impact: number | null; min: string | null }>({
+    amount: data.buy.amount,
+    amountRaw: data.buy.amountRaw,
+    impact: data.priceImpactPct,
+    min: null,
+  })
 
   const trusts = [data.sellTrust, data.buyTrust].filter(Boolean) as TokenTrust[]
   const mustAck = needsAcknowledge(...trusts)
   const [ack, setAck] = useState(false)
-  const impact = data.priceImpactPct
-  const impactSevere = impact !== null && impact <= -10
-  const impactWarn = impact !== null && impact <= -3 && !impactSevere
+  const impact = shown.impact
+  const level = impactLevel(impact)
+  const severe = level === "severe"
+  const needTyped = severe && !typedConfirmOk(typed)
+  const scanSide = data.buySecurity !== undefined ? data.buySecurity : undefined
+  const scan = securitySummary(scanSide)
 
-  async function handleConfirm() {
+  async function sign(txs: UnsignedTx[]) {
+    const provider = await prepareSigner(sdk, data.wallet)
+    const hash = await sendSequential(provider, data.wallet, txs, (p) => setPhase(p))
+    setTxHash(hash)
+    setPhase("pending")
+    // Only a mined receipt with status 0x0 is a revert; "timeout" means the tx
+    // is still propagating and is treated as submitted.
+    const outcome = await waitForSwap(hash)
+    if (outcome === "reverted") {
+      setError("The swap reverted on-chain. No tokens were exchanged.")
+      setPhase("error")
+      return
+    }
+    setPhase("done")
+  }
+
+  async function run(fn: () => Promise<void>) {
     setError(null)
-    setPhase("building")
-
     try {
-      // Chain + account guards run BEFORE we build, so a wrong network or a
-      // different unlocked account can never sign this route.
-      const provider = await prepareSigner(sdk, data.wallet)
-
-      // Fetch fresh calldata at confirm time so the route can't go stale.
-      const res = await fetch("/api/swap/build", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          wallet: data.wallet,
-          sellToken: data.sell.address,
-          buyToken: data.buy.address,
-          amount: data.sell.amount,
-          slippageBps: data.slippageBps,
-        }),
-      })
-      const build = await res.json()
-      if (!res.ok || build.error) throw new Error(build.error || "Could not build the swap.")
-
-      const txs: UnsignedTx[] = build.txs ?? []
-      if (txs.length === 0) throw new Error("The router returned no transaction to sign.")
-
-      // `txs` is ordered: an optional exact-amount ERC-20 approval, then the swap.
-      const hash = await sendSequential(provider, data.wallet, txs, (p) => setPhase(p))
-
-      setTxHash(hash)
-      setPhase("pending")
-
-      // Only a mined receipt with status 0x0 is a revert; "timeout" means the tx
-      // is still propagating and is treated as submitted.
-      const outcome = await waitForSwap(hash)
-      if (outcome === "reverted") {
-        setError("The swap reverted on-chain. No tokens were exchanged.")
-        setPhase("error")
-        return
-      }
-      setPhase("done")
+      await fn()
     } catch (e: any) {
-      const msg: string = e?.message ?? "Something went wrong."
-      // User rejection is not an error worth shouting about.
       if (isUserRejection(e)) {
         setPhase("cancelled")
         return
       }
       console.error("[v0] agent swap error:", e)
-      setError(msg)
+      setError(e?.message ?? "Something went wrong.")
       setPhase("error")
     }
+  }
+
+  const handleConfirm = () =>
+    run(async () => {
+      setPhase("building")
+      // Chain + account guards run BEFORE we build, so a wrong network or a
+      // different unlocked account can never sign this route.
+      await prepareSigner(sdk, data.wallet)
+      const checked = await buildCheckedSwap({
+        wallet: data.wallet,
+        sellToken: data.sell.address,
+        buyToken: data.buy.address,
+        amount: data.sell.amount,
+        slippageBps: data.slippageBps,
+        shownOutRaw: shown.amountRaw ?? rawFrom(shown.amount, data.buy.decimals),
+        sellAmountRaw: data.sell.amountRaw ?? null,
+      })
+      if (checked.kind === "requote") {
+        setRequote({ build: checked.build, worseBps: checked.worseBps })
+        setPhase("requote")
+        return
+      }
+      setShown((s) => ({ ...s, min: checked.build.minAmountOutFormatted }))
+      await sign(checked.build.txs)
+    })
+
+  const acceptRequote = () => {
+    if (!requote) return
+    const b = requote.build
+    const newImpact = b.fresh?.priceImpactPct ?? shown.impact
+    setShown({ amount: b.amountOutFormatted ?? b.fresh?.buyAmount ?? shown.amount, amountRaw: b.amountOut, impact: newImpact, min: b.minAmountOutFormatted })
+    setRequote(null)
+    // A re-quote that crosses the high-impact line needs the typed confirmation first.
+    if (impactLevel(newImpact) === "severe" && !typedConfirmOk(typed)) {
+      setPhase("idle")
+      return
+    }
+    run(() => sign(b.txs))
   }
 
   const busy = phase === "building" || phase === "approving" || phase === "signing" || phase === "pending"
 
   return (
-    <div className="mt-2 overflow-hidden rounded-xl border border-emerald-500/25 bg-gradient-to-b from-zinc-900 to-zinc-950 shadow-lg shadow-emerald-950/40">
+    <div className="mt-2 overflow-hidden rounded-xl border border-[#e0b23a]/30 bg-gradient-to-b from-[#00264d] to-[#001126] shadow-lg shadow-black/40">
       {/* Header */}
-      <div className="flex items-center justify-between border-b border-[#e0b23a]/20 bg-emerald-950/30 px-3 py-2">
-        <span className="font-serif text-[11px] uppercase tracking-[0.18em] text-emerald-400">
-          Seal the Trade
-        </span>
+      <div className="flex items-center justify-between border-b border-[#e0b23a]/20 bg-[#e0b23a]/10 px-3 py-2">
+        <span className="font-serif text-[11px] uppercase tracking-[0.18em] text-[#e0b23a]">Seal the Trade</span>
         {data.hops > 0 && (
           <span className="flex items-center gap-1 text-[10px] text-zinc-500">
             <Route className="h-3 w-3" />
@@ -126,47 +170,49 @@ export function SwapConfirmCard({ data }: { data: SwapConfirmData }) {
           <span className="shrink-0 text-sm font-semibold text-zinc-400">{data.sell.symbol}</span>
           <TokenTrustBadge trust={data.sellTrust} compact />
         </div>
-        {data.sell.usd > 0 && (
-          <div className="mt-0.5 text-[11px] text-zinc-600">${data.sell.usd.toFixed(2)}</div>
-        )}
+        {data.sell.usd > 0 && <div className="mt-0.5 text-[11px] text-zinc-500">${data.sell.usd.toFixed(2)}</div>}
 
         <div className="my-2 flex items-center gap-2">
-          <div className="h-px flex-1 bg-[#001F3F]" />
-          <ArrowDown className="h-3.5 w-3.5 text-emerald-500" />
-          <div className="h-px flex-1 bg-[#001F3F]" />
+          <div className="h-px flex-1 bg-[#e0b23a]/15" />
+          <ArrowDown className="h-3.5 w-3.5 text-[#e0b23a]" />
+          <div className="h-px flex-1 bg-[#e0b23a]/15" />
         </div>
 
         <div className="flex items-baseline justify-between gap-2">
-          <span className="truncate font-mono text-lg font-semibold text-emerald-400">
-            {data.buy.amount}
-          </span>
+          <span className="truncate font-mono text-lg font-semibold text-[#e0b23a]">{shown.amount}</span>
           <span className="shrink-0 text-sm font-semibold text-zinc-300">{data.buy.symbol}</span>
           <TokenTrustBadge trust={data.buyTrust} compact />
         </div>
-        {data.buy.usd > 0 && (
-          <div className="mt-0.5 text-[11px] text-zinc-600">${data.buy.usd.toFixed(2)}</div>
-        )}
+        {data.buy.usd > 0 && <div className="mt-0.5 text-[11px] text-zinc-500">${data.buy.usd.toFixed(2)}</div>}
       </div>
 
       {/* Details */}
       <dl className="space-y-1.5 border-t border-[#e0b23a]/20 px-3 py-2.5 text-[11px]">
         <Row label="Rate" value={`1 ${data.sell.symbol} = ${data.rate} ${data.buy.symbol}`} />
         <Row
-          label="Price impact"
+          label={data.priceImpactSource === "spot" ? "Price impact (vs spot)" : "Price impact"}
           value={impact !== null ? `${impact.toFixed(2)}%` : "unknown"}
-          tone={impactSevere ? "bad" : impactWarn ? "warn" : "ok"}
+          tone={severe ? "bad" : level === "warn" || level === "unknown" ? "warn" : "ok"}
         />
+        {shown.min && <Row label="Min. received (router)" value={`${shown.min} ${data.buy.symbol}`} />}
         <Row label="Network fee" value={`~$${data.gasUsd.toFixed(4)}`} />
         <Row
           label="Max slippage"
           value={`${(data.slippageBps / 100).toFixed(2)}%${data.slippageBps > WARN_SLIPPAGE_BPS ? " (high)" : ""}`}
           tone={data.slippageBps > WARN_SLIPPAGE_BPS ? "warn" : "ok"}
         />
+        {scanSide !== undefined && (
+          <div className="flex items-center justify-between gap-2">
+            <dt className="flex items-center gap-1 text-zinc-500">
+              <ScanIcon tone={scan.tone} /> Contract scan
+            </dt>
+            <dd className={`truncate font-mono ${scan.tone === "bad" ? "text-red-400" : scan.tone === "warn" ? "text-amber-400" : "text-zinc-300"}`}>
+              {scan.text}
+            </dd>
+          </div>
+        )}
         {data.feeBps > 0 && (
-          <Row
-            label={`Platform fee (${data.feeBps / 100}%)`}
-            value={`${data.feeAmount} ${data.sell.symbol}`}
-          />
+          <Row label={`Platform fee (${data.feeBps / 100}%)`} value={`${data.feeAmount} ${data.sell.symbol}`} />
         )}
       </dl>
 
@@ -186,7 +232,7 @@ export function SwapConfirmCard({ data }: { data: SwapConfirmData }) {
       <div className="border-t border-[#e0b23a]/20 px-3 py-2.5">
         {phase === "done" ? (
           <div className="flex items-center justify-between gap-2">
-            <span className="flex items-center gap-1.5 text-xs font-medium text-emerald-400">
+            <span className="flex items-center gap-1.5 text-xs font-medium text-[#e0b23a]">
               <Check className="h-4 w-4" />
               Swap submitted
             </span>
@@ -195,7 +241,7 @@ export function SwapConfirmCard({ data }: { data: SwapConfirmData }) {
                 href={`https://basescan.org/tx/${txHash}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex items-center gap-1 text-[11px] text-zinc-400 underline-offset-2 hover:text-emerald-400 hover:underline"
+                className="flex items-center gap-1 text-[11px] text-zinc-400 underline-offset-2 hover:text-[#e0b23a] hover:underline"
               >
                 BaseScan
                 <ExternalLink className="h-3 w-3" />
@@ -205,13 +251,24 @@ export function SwapConfirmCard({ data }: { data: SwapConfirmData }) {
         ) : phase === "cancelled" ? (
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs text-zinc-500">Cancelled. Nothing was sent.</span>
-            <button
-              onClick={() => setPhase("idle")}
-              className="text-[11px] text-emerald-400 hover:text-emerald-300"
-            >
+            <button onClick={() => setPhase("idle")} className="text-[11px] text-[#e0b23a] hover:text-[#f0c75a]">
               Try again
             </button>
           </div>
+        ) : phase === "requote" && requote ? (
+          <RequoteNotice
+            symbol={data.buy.symbol}
+            shownAmount={shown.amount}
+            newAmount={requote.build.amountOutFormatted ?? requote.build.fresh?.buyAmount ?? "?"}
+            minAmount={requote.build.minAmountOutFormatted}
+            worseBps={requote.worseBps}
+            impactPct={requote.build.fresh?.priceImpactPct ?? null}
+            onAccept={acceptRequote}
+            onCancel={() => {
+              setRequote(null)
+              setPhase("cancelled")
+            }}
+          />
         ) : (
           <>
             {mustAck && phase === "idle" && (
@@ -219,18 +276,23 @@ export function SwapConfirmCard({ data }: { data: SwapConfirmData }) {
                 <TrustAcknowledge trusts={trusts} checked={ack} onChange={setAck} />
               </div>
             )}
+            {severe && !busy && (
+              <div className="mb-2">
+                <HighImpactConfirm impactPct={impact} value={typed} onChange={setTyped} />
+              </div>
+            )}
             <button
               onClick={handleConfirm}
-              disabled={busy || (mustAck && !ack)}
+              disabled={busy || (mustAck && !ack) || needTyped}
               className={`flex w-full items-center justify-center gap-2 rounded-lg px-3 py-2.5 text-sm font-semibold transition-colors disabled:cursor-not-allowed ${
-                impactSevere
-                  ? "bg-amber-600 text-white hover:bg-amber-500 disabled:bg-amber-900"
+                severe
+                  ? "bg-red-600 text-white hover:bg-red-500 disabled:bg-red-900/60 disabled:text-red-200/60"
                   : "bg-[#e0b23a] text-[#001F3F] hover:bg-[#f0c75a] disabled:bg-[#e0b23a]/40"
               }`}
             >
               {busy && <Loader2 className="h-4 w-4 animate-spin" />}
-              {phase === "idle" && (impactSevere ? "Swap anyway" : "Confirm swap")}
-              {phase === "building" && "Building route..."}
+              {phase === "idle" && (severe ? "Swap anyway" : "Confirm swap")}
+              {phase === "building" && "Checking route..."}
               {phase === "approving" && "Approve in wallet..."}
               {phase === "signing" && "Confirm in wallet..."}
               {phase === "pending" && "Landing on Base..."}
@@ -244,9 +306,7 @@ export function SwapConfirmCard({ data }: { data: SwapConfirmData }) {
               </p>
             )}
 
-            <p className="mt-2 text-center text-[10px] text-zinc-600">
-              You sign in your own wallet. Not financial advice.
-            </p>
+            <p className="mt-2 text-center text-[10px] text-zinc-500">You sign in your own wallet. Not financial advice.</p>
           </>
         )}
       </div>
@@ -254,15 +314,15 @@ export function SwapConfirmCard({ data }: { data: SwapConfirmData }) {
   )
 }
 
-function Row({
-  label,
-  value,
-  tone = "ok",
-}: {
-  label: string
-  value: string
-  tone?: "ok" | "warn" | "bad"
-}) {
+function rawFrom(amount: string, decimals: number): string | null {
+  try {
+    return parseUnits(amount.replace(/,/g, ""), decimals).toString()
+  } catch {
+    return null
+  }
+}
+
+function Row({ label, value, tone = "ok" }: { label: string; value: string; tone?: "ok" | "warn" | "bad" }) {
   return (
     <div className="flex items-center justify-between gap-2">
       <dt className="text-zinc-500">{label}</dt>
