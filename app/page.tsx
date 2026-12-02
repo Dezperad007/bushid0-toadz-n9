@@ -31,6 +31,7 @@ import { NotificationShareModal } from "@/components/notification-share-modal"
 import { captureNotifShareIntent, clearNotifShareIntent, peekNotifShareIntent } from "@/lib/notif-share-intent"
 import { TokenClaimReveal } from "@/components/token-claim-reveal"
 import { NotifyReminderCard } from "@/components/notify-reminder-card"
+import { BackgroundArt } from "@/components/background-art"
 import { getTokenVisual, formatTokenAmount, formatUsd } from "@/lib/token-visuals"
 import {
   ADD_SESSION_KEY,
@@ -2234,12 +2235,7 @@ ${shareUrl}`
     <MobileOptimizedWrapper>
       <SafeAreaWrapper>
         <div role="main" className="agent-clearance min-h-screen relative flex justify-center items-center p-3 sm:p-5" suppressHydrationWarning>
-          <div
-            className="fixed inset-0 bg-cover bg-center bg-no-repeat"
-            style={{ backgroundImage: "url('/images/bg-leaf.png')" }}
-            aria-hidden="true"
-          />
-          <div className="fixed inset-0 bg-[#001F3F]/80" aria-hidden="true" />
+          <BackgroundArt />
           {/* Community home (always) plus the optional Open-in-app chip for standalone mobile browsers */}
           <div
             className="fixed z-[100] flex items-start gap-1.5"
