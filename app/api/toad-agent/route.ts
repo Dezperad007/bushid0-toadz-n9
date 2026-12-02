@@ -10,7 +10,7 @@ import {
 import { z } from 'zod'
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
-import { walletToFid } from '@/lib/wallet-fid'
+import { resolveWalletFid } from '@/lib/resolve-wallet-fid'
 import { track } from '@/lib/activity-tracker'
 import { internalOrigin } from '@/lib/internal-url'
 import { callRouteInProcess } from '@/lib/internal-route-call'
@@ -822,7 +822,7 @@ CONVERSATION TURN: ${isFirstTurn ? 'FIRST reply. You may open with ONE short mys
                   lbMe = Array.isArray(lb.users) ? lb.users.find((u: any) => u.isCurrentUser) ?? null : null
                 }
               } catch {}
-              const fid = lbMe?.fid && lbMe.fid > 0 ? lbMe.fid : walletToFid(walletAddress)
+              const fid = lbMe?.fid && lbMe.fid > 0 ? lbMe.fid : await resolveWalletFid(walletAddress)
               const { data: profile } = await supabase
                 .from('user_profiles')
                 .select(

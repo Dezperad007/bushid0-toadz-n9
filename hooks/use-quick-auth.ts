@@ -29,6 +29,56 @@ export function useQuickAuth(sdk: SDK | null) {
     error: null,
   })
 
+  // Initialize user in points system
+  const initializeUserInPointsSystem = useCallback(async (user: User): Promise<boolean> => {
+    try {
+
+      // Get connected wallet address if available
+      let walletAddress = null
+      try {
+        if (sdk && typeof sdk.wallet?.getEthereumProvider === "function") {
+          const provider = await sdk.wallet.getEthereumProvider()
+          if (provider && typeof provider.request === "function") {
+            const accounts = await provider.request({ method: "eth_accounts" })
+            if (accounts && accounts.length > 0) {
+              walletAddress = accounts[0]
+            }
+          }
+        }
+      } catch (walletError) {
+      }
+
+      // Initialize user with profile and wallet info
+      const { res: response, via } = await authFetchDetailed(sdk, "/api/auth/points", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          fid: user.fid,
+          activityType: "daily_login",
+          metadata: {
+            username: user.username,
+            displayName: user.displayName,
+            pfpUrl: user.pfpUrl,
+            custodyAddress: user.custodyAddress,
+            walletAddress: walletAddress,
+            timestamp: Date.now(),
+          },
+        }),
+      })
+
+      // Any non-401 answer on the Quick Auth path means the JWT was accepted
+      // (cooldown / rate-limit responses included).
+      if (via === "quickauth") return true
+      console.warn("🎯 Quick Auth points init not verified:", response.status, via)
+      return false
+    } catch (error) {
+      console.error("🎯 Error initializing user in points system:", error)
+      return false
+    }
+    }, [sdk])
+
   // Initialize user from SDK context
   useEffect(() => {
     const initializeAuth = async () => {
@@ -88,57 +138,7 @@ export function useQuickAuth(sdk: SDK | null) {
     }
 
     initializeAuth()
-  }, [sdk])
-
-  // Initialize user in points system
-  const initializeUserInPointsSystem = async (user: User): Promise<boolean> => {
-    try {
-
-      // Get connected wallet address if available
-      let walletAddress = null
-      try {
-        if (sdk && typeof sdk.wallet?.getEthereumProvider === "function") {
-          const provider = await sdk.wallet.getEthereumProvider()
-          if (provider && typeof provider.request === "function") {
-            const accounts = await provider.request({ method: "eth_accounts" })
-            if (accounts && accounts.length > 0) {
-              walletAddress = accounts[0]
-            }
-          }
-        }
-      } catch (walletError) {
-      }
-
-      // Initialize user with profile and wallet info
-      const { res: response, via } = await authFetchDetailed(sdk, "/api/auth/points", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          fid: user.fid,
-          activityType: "daily_login",
-          metadata: {
-            username: user.username,
-            displayName: user.displayName,
-            pfpUrl: user.pfpUrl,
-            custodyAddress: user.custodyAddress,
-            walletAddress: walletAddress,
-            timestamp: Date.now(),
-          },
-        }),
-      })
-
-      // Any non-401 answer on the Quick Auth path means the JWT was accepted
-      // (cooldown / rate-limit responses included).
-      if (via === "quickauth") return true
-      console.warn("🎯 Quick Auth points init not verified:", response.status, via)
-      return false
-    } catch (error) {
-      console.error("🎯 Error initializing user in points system:", error)
-      return false
-    }
-  }
+  }, [sdk, initializeUserInPointsSystem])
 
   // Make authenticated requests with a Farcaster Quick Auth token
   const makeAuthenticatedRequest = useCallback(

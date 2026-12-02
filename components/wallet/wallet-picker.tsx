@@ -1,4 +1,5 @@
 "use client"
+import Image from "next/image"
 
 import { useEffect, useState } from "react"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -29,7 +30,7 @@ const rowBtn =
   "flex w-full items-center gap-3 rounded-lg border border-[#e0b23a]/25 bg-[#06224a]/60 px-3 py-2.5 text-left transition-colors hover:border-[#e0b23a]/70 hover:bg-[#0a2d5e] disabled:opacity-60"
 
 function WalletGlyph({ option }: { option: WalletOption }) {
-  if (option.icon) return <img src={option.icon} alt="" className="h-8 w-8 rounded-md" />
+  if (option.icon) return <Image src={option.icon} alt="" width={32} height={32} unoptimized className="h-8 w-8 rounded-md" />
   const letter =
     option.method === "farcaster" ? "F" : option.method === "coinbase" ? "C" : option.method === "walletconnect" ? "WC" : option.name.charAt(0)
   const tone =

@@ -1,4 +1,5 @@
 "use client"
+import Image from "next/image"
 
 import { Avatar, Name } from "@coinbase/onchainkit/identity"
 import { base } from "viem/chains"
@@ -38,12 +39,13 @@ export function UserIdentity({ address, fid, username, displayName, pfpUrl, size
     <div className="flex items-center space-x-3">
       <div className={`${sizeClasses[size]} rounded-full overflow-hidden bg-[#0b2d57] ring-1 ring-[#e0b23a]/25 flex-shrink-0`}>
         {pfpUrl ? (
-          <img
+          <Image
             src={pfpUrl || "/placeholder.svg"}
             alt=""
+            width={64}
+            height={64}
+            unoptimized
             className="w-full h-full object-cover"
-            loading="lazy"
-            decoding="async"
             onError={(e) => {
               const target = e.target as HTMLImageElement
               target.style.display = "none"

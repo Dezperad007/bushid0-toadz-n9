@@ -6,6 +6,24 @@ import { Panel, ScreenHeader, fmtTokenAmount } from "./wallet-ui"
 import { timeAgo, type ActivityItem } from "@/lib/wallet-activity"
 import { shortAddr } from "@/lib/wallet-send"
 
+/** Known pond tickers render in their canonical caps (TOBY, not toby / Toby). */
+const KNOWN_TICKERS: Record<string, string> = {
+  TOBY: "TOBY",
+  TABOSHI: "TABOSHI",
+  PATIENCE: "PATIENCE",
+  BUSHID0TOADZ7: "BUSHID0TOADZ7",
+  ETH: "ETH",
+  WETH: "WETH",
+  USDC: "USDC",
+}
+
+function formatAsset(asset?: string | null): string {
+  if (!asset) return "token"
+  const key = asset.replace(/^\$/, "").toUpperCase()
+  return KNOWN_TICKERS[key] ?? asset
+}
+
+
 export function WalletActivity({ address, onBack, initial }: { address: string; onBack: () => void; initial?: ActivityItem[] }) {
   const [items, setItems] = useState<ActivityItem[] | null>(initial ?? null)
   const [error, setError] = useState<string | null>(null)
@@ -46,7 +64,7 @@ export function WalletActivity({ address, onBack, initial }: { address: string; 
             {items.map((t, i) => {
               const sent = t.direction === "sent"
               const Icon = t.kind === "call" ? Repeat : sent ? ArrowUpRight : ArrowDownLeft
-              const label = t.kind === "call" ? (t.method ? prettyMethod(t.method) : "Contract call") : sent ? `Sent ${t.asset}` : t.direction === "self" ? `Moved ${t.asset}` : `Received ${t.asset}`
+              const label = t.kind === "call" ? (t.method ? prettyMethod(t.method) : "Contract call") : sent ? `Sent ${formatAsset(t.asset)}` : t.direction === "self" ? `Moved ${formatAsset(t.asset)}` : `Received ${formatAsset(t.asset)}`
               return (
                 <li key={`${t.hash}-${i}`}>
                   <a href={`https://basescan.org/tx/${t.hash}`} target="_blank" rel="noopener noreferrer" className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-[#e0b23a]/5">

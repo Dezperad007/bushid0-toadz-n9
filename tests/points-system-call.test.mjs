@@ -56,7 +56,7 @@ test("POST is dispatched in-process with the internal header and never hits the 
   }
 })
 
-test("GET carries fid/action as query params and no internal secret", async () => {
+test("GET carries fid/action as query params and the internal secret", async () => {
   process.env.INTERNAL_SECRET = FAKE_SECRET
   try {
     const { calls, handlers } = recorder()
@@ -64,7 +64,7 @@ test("GET carries fid/action as query params and no internal secret", async () =
     const u = new URL(calls[0].url)
     assert.equal(u.searchParams.get("fid"), "42")
     assert.equal(u.searchParams.get("action"), "cooldown-status")
-    assert.equal(calls[0].auth, null)
+    assert.equal(calls[0].auth, FAKE_SECRET)
   } finally {
     delete process.env.INTERNAL_SECRET
   }

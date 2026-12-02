@@ -140,6 +140,9 @@ test("riddle hints are stepwise and never contain the answer unless asked", () =
     }
     assert.equal(riddleHint(r, 2, true).answer, r.answer)
     assert.equal(riddleHint(r, 99).level, 4)
+    const lvl2 = riddleHint(r, 2).hints[1]
+    assert.ok(!lvl2.includes(r.emoji), `${r.id}: level 2 leaked the emoji`)
+    assert.doesNotMatch(lvl2, /symbol is /)
   }
 })
 

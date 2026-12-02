@@ -3,7 +3,8 @@ import { type NextRequest, NextResponse } from "next/server"
 import { verifySIWESignature, consumeSignatureNonce, isNonceUsed, type SIWEMessage } from "@/lib/siwe-utils"
 import { supabaseServiceRole } from "@/lib/supabase-server"
 import { isWalletBlocked } from "@/lib/wallet-blocklist"
-import { walletToFid } from "@/lib/wallet-fid"
+import { walletFidCandidates } from "@/lib/wallet-fid"
+import { resolveWalletFid } from "@/lib/resolve-wallet-fid"
 import { createWalletSessionToken, WALLET_SESSION_COOKIE, walletSessionCookieOptions } from "@/lib/wallet-session"
 
 /**
@@ -64,16 +65,27 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Failed to process signature" }, { status: 500 })
     }
 
-    // Find or create user profile with wallet
-    const { data: existingUser, error: fetchError } = await supabaseServiceRole
-      .from("user_profiles")
-      .select("id, fid, wallet_address, wallet_address_verified")
-      .eq("wallet_address", address)
-      .maybeSingle()
+    // Find or create user profile with wallet (address first, then v1/v2 fid)
+    let existingUser = (
+      await supabaseServiceRole
+        .from("user_profiles")
+        .select("id, fid, wallet_address, wallet_address_verified")
+        .eq("wallet_address", address)
+        .maybeSingle()
+    ).data
 
-    if (fetchError && fetchError.code !== "PGRST116") {
-      console.error("[v0] Error fetching user:", fetchError)
-      return NextResponse.json({ error: "Database error" }, { status: 500 })
+    if (!existingUser) {
+      const [v2, v1] = walletFidCandidates(address)
+      const { data: byFid, error: fidErr } = await supabaseServiceRole
+        .from("user_profiles")
+        .select("id, fid, wallet_address, wallet_address_verified")
+        .in("fid", [v2, v1])
+      if (fidErr && fidErr.code !== "PGRST116") {
+        console.error("[v0] Error fetching user:", fidErr)
+        return NextResponse.json({ error: "Database error" }, { status: 500 })
+      }
+      const rows = byFid ?? []
+      existingUser = rows.find((r) => r.fid === v1) ?? rows.find((r) => r.fid === v2) ?? null
     }
 
     let userId: string
@@ -89,9 +101,8 @@ export async function POST(request: NextRequest) {
       }
       userId = existingUser.id
     } else {
-      // Create new wallet-based user
-      // Canonical pseudo-FID (same derivation the points/claim routes use)
-      const pseudoFid = walletToFid(address)
+      // Create new wallet-based user under the v2 namespace (or existing v1).
+      const pseudoFid = await resolveWalletFid(address)
 
       const { data: newUserData, error: createError } = await supabaseServiceRole
         .from("user_profiles")
@@ -148,7 +159,7 @@ export async function POST(request: NextRequest) {
       .from("user_activities")
       .insert([
         {
-          fid: existingUser?.fid || walletToFid(address),
+          fid: existingUser?.fid || (await resolveWalletFid(address)),
           activity_type: "wallet_auth",
           points_earned: 0,
           metadata: {

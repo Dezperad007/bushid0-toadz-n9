@@ -24,9 +24,16 @@ const COOLDOWN_HOURS = {
 }
 
 
-// GET endpoint - fetch user points
+// GET endpoint - fetch user points for a verified caller (via /api/auth/points).
+// External unauthenticated clients cannot getOrCreate a row, read another
+// user's activity, or mint a referral code. Public leaderboard totals live
+// on /api/leaderboard, which is unchanged.
 export async function GET(request: NextRequest) {
   try {
+    if (!isInternalRequest(request)) {
+      return NextResponse.json({ error: "Unauthorized. Use /api/auth/points." }, { status: 401 })
+    }
+
     const { searchParams } = new URL(request.url)
     const fid = searchParams.get("fid")
     const action = searchParams.get("action")

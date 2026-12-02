@@ -35,6 +35,7 @@ test("leaderboard page uses the public board plus a verified ?me=1 request", () 
   assert.doesNotMatch(page, /currentWallet: currentWalletAddress/)
   assert.match(page, /authFetch\(sdk, `\/api\/leaderboard\?\$\{params\}&me=1`\)/)
   assert.doesNotMatch(page, /user\.walletAddress\?\.toLowerCase\(\) === currentWalletAddress/)
+  assert.doesNotMatch(page, /\/api\/resolve-identity/)
 })
 
 test("agent leaderboard calls are trusted in-process calls keyed on the verified identity", () => {

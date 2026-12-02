@@ -4,6 +4,7 @@ import { profileFetch } from "@/lib/profile-auth"
 import { targetUsdForPoints } from "@/lib/claim-payout"
 import { useState, useEffect, useCallback, useRef } from "react"
 import { Button } from "@/components/ui/button"
+import Image from "next/image"
 import { TobyWorldWordmark } from "@/components/tobyworld-wordmark"
 import { FanNote } from "@/components/fan-note"
 import { SafeAreaWrapper } from "@/components/safe-area-wrapper"
@@ -469,8 +470,8 @@ export default function BushidoToadzHome() {
         // Farcaster authenticated user
         response = await makeAuthenticatedRequest("/api/auth/points")
       } else if (effectiveAddress) {
-        // Coinbase/Base wallet user - use effectiveAddress which may come from the caller
-        response = await fetch(`/api/auth/points?walletAddress=${effectiveAddress}`)
+        // Wallet session (cookie + header). No unauthenticated wallet query.
+        response = await walletFetch("/api/auth/points")
       } else {
         return null
       }
@@ -483,7 +484,7 @@ export default function BushidoToadzHome() {
         if (isAuthenticated && makeAuthenticatedRequest) {
           cooldownResponse = await makeAuthenticatedRequest("/api/auth/points?action=cooldown-status")
         } else if (wallet.isConnected && wallet.address) {
-          cooldownResponse = await fetch(`/api/auth/points?action=cooldown-status&walletAddress=${wallet.address}`)
+          cooldownResponse = await walletFetch("/api/auth/points?action=cooldown-status")
         } else {
           return pointsData
         }
@@ -715,7 +716,10 @@ export default function BushidoToadzHome() {
         }
 
         // Step 2: Fetch authoritative points from Supabase
-        const res = await fetch(`/api/auth/points?walletAddress=${addr}`)
+        const res = isAuthenticated && makeAuthenticatedRequest
+          ? await makeAuthenticatedRequest("/api/auth/points")
+          : await walletFetch("/api/auth/points")
+        if (res.status === 401) return
         if (!res.ok) throw new Error(`HTTP ${res.status}`)
         const pointsData = await res.json()
         if (pointsData) {
@@ -724,7 +728,9 @@ export default function BushidoToadzHome() {
         }
 
         // Step 3: Fetch cooldown status
-        const cooldownRes = await fetch(`/api/auth/points?action=cooldown-status&walletAddress=${addr}`)
+        const cooldownRes = isAuthenticated && makeAuthenticatedRequest
+          ? await makeAuthenticatedRequest("/api/auth/points?action=cooldown-status")
+          : await walletFetch("/api/auth/points?action=cooldown-status")
         if (cooldownRes.ok) {
           const cooldownData = await cooldownRes.json()
           setCooldownStatus(cooldownData)
@@ -756,10 +762,8 @@ export default function BushidoToadzHome() {
 
     const loadSavedProfile = async () => {
       try {
-        const params = new URLSearchParams()
-        if (fid) params.set("fid", String(fid))
-        if (addr) params.set("walletAddress", addr)
-        const res = await fetch(`/api/get-profile?${params.toString()}`)
+        const res = await authFetch(sdk, "/api/get-profile")
+        if (res.status === 401) return
         if (!res.ok) return
         const data = await res.json()
         if (data.success && data.profile && data.profile.hasCustomProfile) {
@@ -771,7 +775,7 @@ export default function BushidoToadzHome() {
     }
 
     loadSavedProfile()
-  }, [user?.fid, wallet.address])
+  }, [user?.fid, wallet.address, sdk])
 
   // Cycle the header stats through 24h → 7d → 30d every few seconds so users see
   // each timeframe's price % and holder gain/loss without any interaction.
@@ -2282,19 +2286,20 @@ ${shareUrl}`
 
             <h1 className="flex justify-center pt-10 sm:pt-0 lg:justify-start lg:[grid-area:title]">
                 <span className="sr-only">Bushid∅ Toadz</span>
-                <img
+                <Image
                   src="/images/bushido-toadz-wordmark.png"
                   alt=""
                   aria-hidden="true"
                   width={1100}
                   height={249}
+                  unoptimized
                   className="h-14 w-auto max-w-full drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)] sm:h-16 lg:h-24"
                 />
               </h1>
 
             <section
               aria-label="Market ticker"
-              className="flex flex-col gap-2 rounded-lg border border-[#3B82F6]/60 bg-[#001F3F]/70 p-3 font-serif tracking-wide backdrop-blur-sm sm:p-4 lg:flex-row lg:flex-wrap lg:items-center lg:justify-between lg:gap-x-6 lg:px-6 lg:py-3 lg:[grid-area:ticker] xl:flex-nowrap"
+              className="flex flex-col gap-2 rounded-lg border border-[#e0b23a]/60 bg-[#001F3F]/70 p-3 font-serif tracking-wide backdrop-blur-sm sm:p-4 lg:flex-row lg:flex-wrap lg:items-center lg:justify-between lg:gap-x-6 lg:px-6 lg:py-3 lg:[grid-area:ticker] xl:flex-nowrap"
             >
               {(() => {
                 // Pick the price % and holder delta for the currently-cycling timeframe.
@@ -2305,7 +2310,7 @@ ${shareUrl}`
                 const rows = [
                   {
                     label: "TOBY",
-                    color: "text-blue-400",
+                    color: "text-[#e0b23a]",
                     mc: holderCounts.tobyMarketCap,
                     holders: holderCounts.tobyHolders,
                     holdersAccurate: holderCounts.tobyHoldersAccurate,
@@ -2544,9 +2549,12 @@ ${shareUrl}`
                     className="relative group flex-shrink-0"
                     title="Edit profile"
                   >
-                    <img
+                    <Image
                       src={savedProfile?.pfpUrl || user?.pfpUrl || wallet.baseAppProfile?.pfpUrl || `https://api.dicebear.com/7.x/identicon/svg?seed=${user?.fid || wallet.address}`}
                       alt="Profile"
+                      width={48}
+                      height={48}
+                      unoptimized
                       className="w-10 h-10 sm:w-12 sm:h-12 rounded-full object-cover border-2 border-gray-600 group-hover:border-[#3B82F6] transition-colors"
                       onError={(e) => {
                         (e.target as HTMLImageElement).src = `https://api.dicebear.com/7.x/identicon/svg?seed=${user?.fid || wallet.address}`
@@ -2747,10 +2755,13 @@ ${shareUrl}`
                   onClick={() => navigateToPage("/vault")}
                   className="group relative isolate w-full h-auto overflow-hidden bg-[#001F3F] border border-[#3B82F6] hover:bg-[#001F3F] text-white transition-all duration-200 transform hover:scale-[1.02] active:scale-95 py-2.5 sm:py-3 px-2 text-sm sm:text-base lg:col-span-2 lg:py-4"
                 >
-                  <img
+                  <Image
                     src="/images/tobyworld-island.png"
                     alt=""
                     aria-hidden="true"
+                    fill
+                    unoptimized
+                    sizes="100vw"
                     className="pointer-events-none absolute inset-0 -z-10 h-full w-full object-cover object-[center_40%] scale-105 transition-transform duration-500 group-hover:scale-110"
                   />
                   <span
@@ -3092,9 +3103,12 @@ ${shareUrl}`
 
         {/* Preview */}
         <div className="flex items-center gap-3 mb-4 mt-2">
-          <img
+          <Image
             src={editPfpUrl || user?.pfpUrl || wallet.baseAppProfile?.pfpUrl || `https://api.dicebear.com/7.x/identicon/svg?seed=${user?.fid || wallet.address}`}
             alt="Preview"
+            width={48}
+            height={48}
+            unoptimized
             className="w-12 h-12 rounded-full object-cover border-2 border-gray-600"
             onError={(e) => {
               (e.target as HTMLImageElement).src = `https://api.dicebear.com/7.x/identicon/svg?seed=${user?.fid || wallet.address}`

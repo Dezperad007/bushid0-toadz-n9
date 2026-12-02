@@ -1,4 +1,5 @@
 "use client"
+import Image from "next/image"
 
 import { useState } from "react"
 import { ExternalLink, Layers, Wallet } from "lucide-react"
@@ -65,9 +66,12 @@ export function NftDetailSheet({ nft, walletNames, onClose, onOpenExternal }: Nf
                       aria-label={`${nft.name} animation`}
                     />
                   ) : nft.image && !imgFailed ? (
-                    <img
+                    <Image
                       src={nft.image}
                       alt={nft.name}
+                      fill
+                      unoptimized
+                      sizes="100vw"
                       onError={() => setImgFailed(true)}
                       className="h-full w-full object-cover"
                     />

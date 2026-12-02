@@ -32,8 +32,14 @@ test("user agents are renamed", () => {
 })
 
 test("community note and softened vault tagline", () => {
-  assert.match(read("components/fan-note.tsx"), /Community made app/)
+  const note = read("components/fan-note.tsx")
+  assert.match(note, /Community made app/)
+  assert.match(note, /@Bushid0toadz7/)
+  assert.match(note, /https:\/\/x\.com\/Bushid0toadz7/)
   assert.doesNotMatch(read("lib/tobyworld-nfts.ts"), /Own a piece of the map/)
+  assert.match(read("app/game/page.tsx"), /<FanNote/)
+  assert.match(read("app/leaderboard/page.tsx"), /<FanNote/)
+  assert.match(read("app/vault/page.tsx"), /<FanNote/)
 })
 
 test("game page no longer embeds the video thumbnail and has a labelled back link", () => {

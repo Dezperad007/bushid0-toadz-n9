@@ -9,6 +9,7 @@ import { useAppWallet } from "@/components/wallet/app-wallet-provider"
 import { authFetch } from "@/lib/auth-fetch"
 import { Coins, Trophy, Clock, Star, Target, Zap, ArrowLeft } from 'lucide-react'
 import Link from "next/link"
+import { FanNote } from "@/components/fan-note"
 
 interface GameStats {
   score: number
@@ -458,6 +459,7 @@ export default function GamePage() {
           </CardContent>
         </Card>
       </div>
+        <FanNote />
     </main>
   )
 }

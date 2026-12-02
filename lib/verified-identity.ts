@@ -35,12 +35,15 @@ export type VerifiedIdentity =
 /**
  * Verified identity: Farcaster Quick Auth JWT first, else a signed SIWE wallet
  * session cookie (issued by /api/auth/siwe/verify). Wallet users get their
- * canonical pseudo-FID (walletToFid), which is how user_profiles keys them.
+ * canonical wallet FID (legacy v1 if a row already exists, otherwise v2).
  */
 export async function getVerifiedIdentity(request: Request): Promise<VerifiedIdentity | null> {
   const fid = await getVerifiedFid(request)
   if (fid) return { kind: "farcaster", fid }
   const { getWalletSession } = await import("@/lib/wallet-session")
   const session = getWalletSession(request)
-  return session ? { kind: "wallet", fid: session.fid, wallet: session.wallet } : null
+  if (!session) return null
+  const { resolveWalletFid } = await import("@/lib/resolve-wallet-fid")
+  const resolved = await resolveWalletFid(session.wallet)
+  return { kind: "wallet", fid: resolved, wallet: session.wallet }
 }

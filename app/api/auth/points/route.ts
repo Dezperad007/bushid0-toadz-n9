@@ -1,10 +1,10 @@
 import { parseJsonBody, badJsonResponse } from "@/lib/json-body"
 import { isClientAwardableActivity } from "@/lib/points-activity-policy"
 import { type NextRequest, NextResponse } from "next/server"
-import { getVerifiedFid, getVerifiedIdentity } from "@/lib/verified-identity"
-import { walletToFid } from "@/lib/wallet-fid"
+import { getVerifiedIdentity } from "@/lib/verified-identity"
 import { internalOrigin } from "@/lib/internal-url"
 import { callPointsSystem, clientStatusForUpstream, upstreamErrorCode } from "@/lib/points-system-call"
+import { limitRoute } from "@/lib/route-rate-limit"
 
 // Loaded lazily (like lib/database below) so this module never initializes the
 // Supabase client at import/build time.
@@ -39,30 +39,21 @@ async function primaryFidFor(fid: number): Promise<number> {
 
 export async function GET(request: NextRequest) {
   try {
+    const limited = await limitRoute(request, "auth-points-get")
+    if (limited) return limited
+
     const { searchParams } = new URL(request.url)
     const action = searchParams.get("action")
 
-    // ENHANCED: Support multiple authentication methods
-    let userFid: number | null = null
-
-    // Read-only: prefer the verified identity (JWT or wallet session); fid/walletAddress query
-    // params remain accepted for reads only (points are not secret).
+    // Private points, activity, cooldowns, and referral codes are only for the
+    // authenticated self. Public names / points / ranks stay on /api/leaderboard.
     const identity = await getVerifiedIdentity(request)
-    userFid = identity?.fid ?? null
-    let walletDerived = identity?.kind === "wallet"
-    const queryFid = searchParams.get("fid")
-    if (!userFid && queryFid) userFid = Number.parseInt(queryFid)
-    const walletAddress = searchParams.get("walletAddress")
-    if (!userFid && walletAddress) {
-      userFid = walletToFid(walletAddress)
-      walletDerived = true
-    }
-
+    let userFid: number | null = identity?.fid ?? null
     if (!userFid) {
-      return NextResponse.json({ error: "FID or wallet address required" }, { status: 400 })
+      return NextResponse.json({ error: "Authentication required" }, { status: 401 })
     }
     // Show the same row POST credits (linked wallets credit their primary row).
-    if (walletDerived) userFid = await primaryFidFor(userFid)
+    if (identity?.kind === "wallet") userFid = await primaryFidFor(userFid)
 
 
     // Call the points-system handler in-process (see lib/points-system-call.ts:

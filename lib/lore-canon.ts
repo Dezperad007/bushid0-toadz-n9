@@ -341,7 +341,7 @@ export type RiddleLike = { id: string; title: string; emoji: string; riddle: str
 
 /**
  * Stepwise hints that never contain the answer:
- *  1: the riddle's title; 2: its symbol; 3: how many words and letters; 4: the first letter.
+ *  1: the riddle's title; 2: a direction (never the emoji); 3: how many words and letters; 4: the first letter.
  * The answer is returned only when `reveal` is true (the user asked for it).
  */
 export function riddleHint(r: RiddleLike, level: number, reveal = false) {
@@ -351,7 +351,7 @@ export function riddleHint(r: RiddleLike, level: number, reveal = false) {
   const main = words[0] ?? core
   const hints = [
     `The riddle is called "${r.title}".`,
-    `Its symbol is ${r.emoji}.`,
+    `Look to the title for a path, a place, or a virtue in the pond. The symbol stays hidden.`,
     `The answer is ${words.length} word${words.length === 1 ? "" : "s"}${words.length === 1 ? `, ${Array.from(main).length} letters` : ""}.`,
     `It starts with "${Array.from(main)[0]?.toUpperCase() ?? "?"}".`,
   ]

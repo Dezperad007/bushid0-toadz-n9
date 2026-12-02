@@ -17,6 +17,9 @@ export const ROUTE_LIMITS = {
   "wallet-activity": { limit: 30, windowMs: 60_000 },
   "wallet-recipient": { limit: 60, windowMs: 60_000 },
   "wallet-logo": { limit: 240, windowMs: 60_000 },
+  "resolve-identity": { limit: 30, windowMs: 60_000 },
+  "get-profile": { limit: 30, windowMs: 60_000 },
+  "auth-points-get": { limit: 60, windowMs: 60_000 },
 } as const
 export type RouteLimitName = keyof typeof ROUTE_LIMITS
 

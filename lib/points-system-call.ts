@@ -26,7 +26,7 @@ export async function callPointsSystem(
   for (const [k, v] of Object.entries(options.search ?? {})) url.searchParams.set(k, v)
   const request = new NextRequest(url, {
     method,
-    headers: { "Content-Type": "application/json", ...(method === "GET" ? {} : internalAuthHeaders()) },
+    headers: { "Content-Type": "application/json", ...internalAuthHeaders() },
     body: method === "GET" ? undefined : JSON.stringify(options.body ?? {}),
   })
   return handlers[method](request)

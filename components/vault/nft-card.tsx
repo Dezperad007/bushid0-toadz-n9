@@ -1,4 +1,5 @@
 "use client"
+import Image from "next/image"
 
 import { useState } from "react"
 import { Layers, Lock, Play } from "lucide-react"
@@ -32,10 +33,12 @@ export function NftCard({ nft, index, onSelect, holderLabel, sealed = false }: N
     >
       <div className="relative aspect-square w-full overflow-hidden bg-[#00152b]">
         {showImage ? (
-          <img
+          <Image
             src={nft.image!}
             alt={nft.name}
-            loading="lazy"
+            fill
+            unoptimized
+            sizes="(max-width: 768px) 50vw, 25vw"
             onError={() => setImgFailed(true)}
             className={`h-full w-full object-cover transition-transform duration-500 group-hover:scale-105 ${
               sealed ? "opacity-60 saturate-50 group-hover:opacity-90 group-hover:saturate-100" : ""

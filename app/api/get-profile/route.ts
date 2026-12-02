@@ -1,84 +1,106 @@
 import { type NextRequest, NextResponse } from "next/server"
 import { createClient } from "@supabase/supabase-js"
-import { walletToFid } from "@/lib/wallet-fid"
+import { getVerifiedIdentity } from "@/lib/verified-identity"
+import { walletFidCandidates } from "@/lib/wallet-fid"
+import { escapeIlikeExact, isEthAddressInput } from "@/lib/address-input"
+import { limitRoute } from "@/lib/route-rate-limit"
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
   process.env.SUPABASE_SERVICE_ROLE_KEY!
 )
 
+const PROFILE_COLS = "fid, display_name, pfp_url, custom_display_name, custom_pfp_url, wallet_address, username"
+
+function toPublicSafe(profile: {
+  fid: number
+  username: string | null
+  display_name: string | null
+  custom_display_name: string | null
+  pfp_url: string | null
+  custom_pfp_url: string | null
+}) {
+  return {
+    fid: profile.fid,
+    username: profile.username,
+    displayName: profile.custom_display_name || profile.display_name,
+    pfpUrl: profile.custom_pfp_url || profile.pfp_url,
+  }
+}
+
+function toSelfProfile(profile: {
+  fid: number
+  username: string | null
+  display_name: string | null
+  custom_display_name: string | null
+  pfp_url: string | null
+  custom_pfp_url: string | null
+  wallet_address: string | null
+}) {
+  return {
+    ...toPublicSafe(profile),
+    walletAddress: profile.wallet_address,
+    hasCustomProfile: !!(profile.custom_display_name || profile.custom_pfp_url),
+  }
+}
+
+/**
+ * Authenticated callers receive their own full profile (including wallet).
+ * Unauthenticated callers are rejected — public names/ranks live on /api/leaderboard.
+ */
 export async function GET(request: NextRequest) {
   try {
-    const { searchParams } = new URL(request.url)
-    const fid = searchParams.get("fid")
-    const walletAddress = searchParams.get("walletAddress")
+    const limited = await limitRoute(request, "get-profile")
+    if (limited) return limited
 
-    if (!fid && !walletAddress) {
-      return NextResponse.json({ error: "FID or wallet address required" }, { status: 400 })
+    const identity = await getVerifiedIdentity(request)
+    if (!identity) {
+      return NextResponse.json({ error: "Authentication required" }, { status: 401 })
     }
 
     let profile = null
-    const normalizedWallet = walletAddress?.toLowerCase()
 
-    // Try FID first
-    if (fid && !isNaN(Number(fid))) {
-      const { data } = await supabase
-        .from("user_profiles")
-        .select("fid, display_name, pfp_url, custom_display_name, custom_pfp_url, wallet_address, username")
-        .eq("fid", Number(fid))
-        .maybeSingle()
-      profile = data
-    }
+    const { data: byFid } = await supabase
+      .from("user_profiles")
+      .select(PROFILE_COLS)
+      .eq("fid", identity.fid)
+      .maybeSingle()
+    profile = byFid
 
-    // If no FID match, try wallet
-    if (!profile && normalizedWallet) {
-      const { data } = await supabase
+    if (!profile && identity.kind === "wallet" && isEthAddressInput(identity.wallet)) {
+      const wallet = identity.wallet.toLowerCase()
+      const { data: byWallet } = await supabase
         .from("user_profiles")
-        .select("fid, display_name, pfp_url, custom_display_name, custom_pfp_url, wallet_address, username")
-        .ilike("wallet_address", normalizedWallet)
+        .select(PROFILE_COLS)
+        .ilike("wallet_address", escapeIlikeExact(wallet))
         .maybeSingle()
-      profile = data
-    }
+      profile = byWallet
 
-    // Final fallback: the CANONICAL pseudo-FID for this wallet. Points/games/claims
-    // create the user row under walletToFid(wallet), and a profile edit may have
-    // landed there before wallet_address was backfilled. Matching update-profile's
-    // logic here guarantees the saved custom profile is always found (no resets).
-    if (!profile && normalizedWallet) {
-      const canonicalFid = walletToFid(normalizedWallet)
-      const { data } = await supabase
-        .from("user_profiles")
-        .select("fid, display_name, pfp_url, custom_display_name, custom_pfp_url, wallet_address, username")
-        .eq("fid", canonicalFid)
-        .maybeSingle()
-      profile = data
+      if (!profile) {
+        const [v2, v1] = walletFidCandidates(wallet)
+        const { data: byCanon } = await supabase
+          .from("user_profiles")
+          .select(PROFILE_COLS)
+          .in("fid", [v2, v1])
+        const rows = byCanon ?? []
+        profile = rows.find((r) => r.fid === v1) ?? rows.find((r) => r.fid === v2) ?? null
+      }
     }
 
     if (!profile) {
-      return NextResponse.json({ 
-        success: true, 
+      return NextResponse.json({
+        success: true,
         profile: null,
-        message: "No saved profile found"
+        message: "No saved profile found",
       })
     }
 
-    // Return profile with custom fields taking priority
     return NextResponse.json({
       success: true,
-      profile: {
-        fid: profile.fid,
-        username: profile.username,
-        displayName: profile.custom_display_name || profile.display_name,
-        pfpUrl: profile.custom_pfp_url || profile.pfp_url,
-        walletAddress: profile.wallet_address,
-        hasCustomProfile: !!(profile.custom_display_name || profile.custom_pfp_url),
-      }
+      profile: toSelfProfile(profile),
     })
   } catch (error) {
     console.error("Get profile error:", error)
-    return NextResponse.json(
-      { error: "Failed to get profile" },
-      { status: 500 }
-    )
+    return NextResponse.json({ error: "Failed to get profile" }, { status: 500 })
   }
 }

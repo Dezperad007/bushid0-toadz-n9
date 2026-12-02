@@ -1,7 +1,9 @@
 import { parseJsonBody, badJsonResponse } from "@/lib/json-body"
 import { type NextRequest, NextResponse } from "next/server"
 import { createClient } from "@supabase/supabase-js"
-import { walletToFid } from "@/lib/wallet-fid"
+import { walletFidCandidates } from "@/lib/wallet-fid"
+import { resolveWalletFid } from "@/lib/resolve-wallet-fid"
+import { escapeIlikeExact } from "@/lib/address-input"
 import { getVerifiedIdentity } from "@/lib/verified-identity"
 
 const supabase = createClient(
@@ -101,7 +103,7 @@ export async function POST(request: NextRequest) {
         await supabase
           .from("user_profiles")
           .select("id, fid, wallet_address, is_primary, linked_fid")
-          .ilike("wallet_address", normalizedWallet)
+          .ilike("wallet_address", escapeIlikeExact(normalizedWallet))
           // A wallet can own several rows (shared_wallet links); .maybeSingle() errored on
           // those and the edit silently failed. Edit the primary row.
           .order("is_primary", { ascending: false, nullsFirst: false })
@@ -117,13 +119,13 @@ export async function POST(request: NextRequest) {
       }
 
       if (!existingUser) {
-        const canonicalFid = walletToFid(normalizedWallet)
-        const byCanonical = await supabase
+        const [v2, v1] = walletFidCandidates(normalizedWallet)
+        const { data: byCanonical } = await supabase
           .from("user_profiles")
           .select("id, fid, wallet_address")
-          .eq("fid", canonicalFid)
-          .maybeSingle()
-        existingUser = byCanonical.data
+          .in("fid", [v2, v1])
+        const rows = byCanonical ?? []
+        existingUser = rows.find((r) => r.fid === v1) ?? rows.find((r) => r.fid === v2) ?? null
       }
 
       if (existingUser) {
@@ -151,11 +153,9 @@ export async function POST(request: NextRequest) {
     // If no existing user found, auto-create one for wallet users
     if (!data && normalizedWallet) {
       
-      // CANONICAL pseudo-FID (keccak256 -> mod 1e6 + 2_000_000) so a profile edit
-      // lands on the SAME user_profiles row that points/claims/games use for this
-      // wallet. (Previously a charCode hash created a separate 1M-11M row that the
-      // leaderboard/claim system never saw.)
-      const pseudoFid = walletToFid(normalizedWallet)
+      // Use the resolved wallet FID (existing v1 row, otherwise v2) so a profile
+      // edit lands on the SAME user_profiles row that points/claims/games use.
+      const pseudoFid = await resolveWalletFid(normalizedWallet)
 
       const newUserPayload = {
         fid: fid ? Number(fid) : pseudoFid,

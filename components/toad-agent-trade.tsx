@@ -1,4 +1,5 @@
 "use client"
+import Image from "next/image"
 
 import { TokenLogo } from "@/components/token-logo"
 import { TokenTrustBadge, TrustAcknowledge, SourceChips } from "@/components/token-trust-badge"
@@ -356,7 +357,7 @@ export function ToadAgentTrade({ walletAddress }: ToadAgentTradeProps) {
       {priceData?.prices?.ETH && (
         <div className="flex items-center justify-between rounded-lg bg-[#001F3F]/50 px-2.5 py-1.5">
           <div className="flex items-center gap-1.5">
-            <img src={CURATED[0].logo!} alt="" className="h-4 w-4" />
+            <Image src={CURATED[0].logo!} alt="" width={16} height={16} unoptimized className="h-4 w-4" />
             <span className="text-xs font-medium text-white">ETH</span>
           </div>
           <div className="flex items-center gap-1.5">

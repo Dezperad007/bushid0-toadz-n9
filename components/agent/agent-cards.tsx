@@ -535,9 +535,9 @@ export function LoreCard({ data }: { data: any }) {
   if (!scroll) return null
 
   return (
-    <Card title={`Lore Scroll · ${data.date ?? ""}`} accent="blue">
+    <Card title={`Lore Scroll · ${data.date ?? ""}`} accent="gold">
       <div className="px-3 py-2.5">
-        <p className="flex items-center gap-1.5 font-serif text-sm text-blue-200">
+        <p className="flex items-center gap-1.5 font-serif text-sm text-[#e0b23a]">
           <Scroll className="h-3.5 w-3.5 shrink-0" />
           {scroll.title}
         </p>

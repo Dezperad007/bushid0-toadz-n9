@@ -1,7 +1,8 @@
 import { parseJsonBody, badJsonResponse } from "@/lib/json-body"
 import { type NextRequest, NextResponse } from "next/server"
 import { pointsDatabase, supabase } from "@/lib/database"
-import { walletToFid } from "@/lib/wallet-fid"
+import { resolveWalletFid } from "@/lib/resolve-wallet-fid"
+import { escapeIlikeExact } from "@/lib/address-input"
 import { getVerifiedIdentity } from "@/lib/verified-identity"
 
 // Force dynamic rendering
@@ -211,7 +212,7 @@ export async function POST(request: NextRequest) {
       } else if (wallet) {
         // Resolve the CANONICAL fid for this wallet so game stats read from the
         // exact same row that the points system uses.
-        const canonicalFid = walletToFid(wallet)
+        const canonicalFid = await resolveWalletFid(wallet)
         user = await pointsDatabase.getUser(canonicalFid)
 
         // Fallback: legacy rows may have been stored by wallet_address only
@@ -219,7 +220,7 @@ export async function POST(request: NextRequest) {
           const { data } = await supabase
             .from("user_profiles")
             .select("*")
-            .ilike("wallet_address", wallet)
+            .ilike("wallet_address", escapeIlikeExact(wallet))
             .maybeSingle()
           user = data
         }
@@ -271,7 +272,7 @@ export async function POST(request: NextRequest) {
       // Resolve the CANONICAL fid for this wallet and get/create that SAME row
       // the points system uses. This unifies game stats with points + profile,
       // so everything shows up together on the leaderboard.
-      const canonicalFid = walletToFid(wallet)
+      const canonicalFid = await resolveWalletFid(wallet)
       user = await pointsDatabase.getOrCreateUser(canonicalFid, {
         username: `@${wallet.slice(0, 8)}`,
         display_name: `Base User`,

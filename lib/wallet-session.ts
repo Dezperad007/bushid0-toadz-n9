@@ -39,7 +39,8 @@ export function readWalletSession(token: string | undefined | null): { wallet: s
     const { a, exp } = JSON.parse(Buffer.from(payload, "base64url").toString())
     if (typeof a !== "string" || !/^0x[0-9a-f]{40}$/.test(a)) return null
     if (typeof exp !== "number" || exp < Math.floor(Date.now() / 1000)) return null
-    // Wallet-only users are keyed by the canonical pseudo-FID everywhere (points, claims).
+    // fid is a v2 hint only. Callers that key a row must use resolveWalletFid so
+    // existing v1 accounts stay on their current id until the pending migration.
     return { wallet: a, fid: walletToFid(a) }
   } catch {
     return null

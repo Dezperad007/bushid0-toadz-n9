@@ -4,6 +4,8 @@ import { profileFetch } from "@/lib/profile-auth"
 import { useState, useEffect, useCallback, useMemo, useRef, Suspense } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import { Button } from "@/components/ui/button"
+import Image from "next/image"
+import { FanNote } from "@/components/fan-note"
 import { SafeAreaWrapper } from "@/components/safe-area-wrapper"
 import { ControllerIcon, DropletIcon, ToadIcon } from "@/components/leaderboard-icons"
 import { UserIdentity } from "@/components/user-identity"
@@ -88,48 +90,13 @@ function LeaderboardContent() {
   const [profileSaveMsg, setProfileSaveMsg] = useState("")
   const [isUploadingPfp, setIsUploadingPfp] = useState(false)
 
-  // Resolved identity from DB (handles cross-wallet matching)
-  const [resolvedFid, setResolvedFid] = useState<number | null>(null)
-  const [resolvedWallet, setResolvedWallet] = useState<string | null>(null)
-
-  // Get user identity from URL params (passed by main page during navigation)
+  // Identity for "you" highlighting comes from the Farcaster SDK, a signed-in
+  // wallet, or a ?fid= param. The public board is never keyed on a private
+  // resolve-identity lookup (that used to refetch the list after the first paint).
   const paramFid = searchParams.get("fid")
-  const paramWallet = searchParams.get("wallet")
-
-  // Immediate identity from SDK/params
-  const immediateFid = currentUser?.fid || (paramFid ? parseInt(paramFid, 10) : null)
-  const immediateWallet = paramWallet?.toLowerCase() || wallet?.address?.toLowerCase() || null
-
-  // Use resolved identity (from DB lookup), falling back to immediate
-  const currentFid = resolvedFid || immediateFid
-  const currentWalletAddress = resolvedWallet?.toLowerCase() || immediateWallet
+  const currentFid = currentUser?.fid || (paramFid ? parseInt(paramFid, 10) : null)
+  const currentWalletAddress = wallet?.address?.toLowerCase() || null
   const isLoggedIn = !!(currentFid || currentWalletAddress)
-
-  // Resolve identity via API -- handles the case where Base app wallet differs from Farcaster wallet
-  useEffect(() => {
-    const resolveIdentity = async () => {
-      const fid = immediateFid
-      const w = immediateWallet
-      if (!fid && !w) return
-
-      try {
-        const params = new URLSearchParams()
-        if (fid) params.set("fid", String(fid))
-        if (w) params.set("wallet", w)
-
-        const response = await fetch(`/api/resolve-identity?${params}`)
-        if (response.ok) {
-          const data = await response.json()
-          if (data.fid) setResolvedFid(data.fid)
-          if (data.walletAddress) setResolvedWallet(data.walletAddress)
-        }
-      } catch {
-        // Silently fail -- we'll use immediate identity as fallback
-      }
-    }
-
-    resolveIdentity()
-  }, [immediateFid, immediateWallet])
 
   const fetchLeaderboard = async (page = 1, search = "") => {
     // Only the newest request may update the board (typing fires several in a row).
@@ -185,7 +152,7 @@ function LeaderboardContent() {
   useEffect(() => {
     fetchLeaderboard(currentPage, searchTerm)
   // eslint-disable-next-line react-hooks/exhaustive-deps -- fetchLeaderboard is not memoized; refetch is keyed on these inputs
-  }, [currentPage, searchTerm, currentFid, currentWalletAddress])
+  }, [currentPage, searchTerm, currentUser?.fid, wallet?.address])
 
   // Pre-fill edit form when we know the current user (re-run when wallet connects)
   useEffect(() => {
@@ -535,9 +502,12 @@ function LeaderboardContent() {
                 {/* Preview */}
                 {editPfpUrl && (
                   <div className="flex items-center gap-3 mb-4 mt-2">
-                    <img
+                    <Image
                       src={editPfpUrl}
                       alt="Preview"
+                      width={40}
+                      height={40}
+                      unoptimized
                       className="w-10 h-10 rounded-full object-cover border border-gray-600"
                       onError={(e) => {
                         // Broken link: hide the preview instead of sending the wallet to a third-party avatar service.
@@ -753,6 +723,7 @@ function LeaderboardContent() {
           )}
         </div>
       </div>
+      <FanNote />
       <XHandleLink />
     </SafeAreaWrapper>
   )

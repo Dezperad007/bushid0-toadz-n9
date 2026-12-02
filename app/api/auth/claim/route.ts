@@ -7,7 +7,7 @@ import { createClient } from "@supabase/supabase-js"
 import { pointsDatabase } from "@/lib/database"
 import { ethers } from "ethers"
 import { isWalletBlocked } from "@/lib/wallet-blocklist"
-import { walletToFid } from "@/lib/wallet-fid"
+import { resolveWalletFid } from "@/lib/resolve-wallet-fid"
 import { track } from "@/lib/activity-tracker"
 import { targetUsdForPoints } from "@/lib/claim-payout"
 import {
@@ -133,7 +133,7 @@ async function handleClaim(request: NextRequest) {
       }
 
       // Canonical pseudo-FID for wallet users; payout goes ONLY to the signing wallet.
-      userFid = walletToFid(address)
+      userFid = await resolveWalletFid(address)
       recipientAddress = address
     } else {
       return NextResponse.json({ error: "Authentication required" }, { status: 401 })
