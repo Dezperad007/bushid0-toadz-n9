@@ -24,6 +24,7 @@ test("background art serves WebP with a JPEG fallback and a 40% navy veil", () =
   assert.match(component, /visibilitychange/)
   assert.match(component, /\/images\/sky-mask\.png/)
   assert.match(component, /GAIN = 0\.78/)
+  assert.match(component, /YFRAC = 0\.60/)
   // same-origin assets only — no https: image or script URLs
   assert.doesNotMatch(component, /https?:\/\//)
 })

@@ -5,7 +5,7 @@ import { useEffect, useRef } from "react"
 /** Low-res fog buffer. Ignores devicePixelRatio so mobile does not render 2–3× pixels. */
 const FOG_W = 160
 const FOG_H = 214
-const YFRAC = 0.52
+const YFRAC = 0.60
 const GAIN = 0.78
 const SR = 210
 const SG = 216
@@ -66,15 +66,22 @@ function fbm(x: number, y: number, z: number, seed: number, octaves: number) {
 }
 
 function fogDensity(x: number, y: number, t: number) {
-  const warp = fbm(x * 0.55 + t * 0.012, y * 0.55 + t * 0.009, t * 0.010, 404, 3)
-  const bank = fbm(x * 0.72 + warp * 0.55 + t * 0.036, y * 0.72 + t * 0.048, t * 0.022, 110, 3)
-  const mid = fbm(x * 1.7 + warp * 0.25 - t * 0.022, y * 1.55 + t * 0.033, t * 0.016, 202, 3)
-  const fine = fbm(x * 4.2 + t * 0.045, y * 3.6 + t * 0.018, t * 0.028, 303, 3)
+  // Faster incommensurate drift so banks visibly travel, plus a slow aperiodic
+  // swell (two low-frequency FBMs, never a sine pulse) so density thickens then
+  // thins irregularly. Peak alpha is capped so the UI stays readable.
+  const warp = fbm(x * 0.55 + t * 0.018, y * 0.55 + t * 0.014, t * 0.016, 404, 3)
+  const bank = fbm(x * 0.72 + warp * 0.65 + t * 0.058, y * 0.72 + t * 0.072, t * 0.034, 110, 3)
+  const mid = fbm(x * 1.7 + warp * 0.30 - t * 0.038, y * 1.55 + t * 0.048, t * 0.028, 202, 3)
+  const fine = fbm(x * 4.2 + t * 0.062, y * 3.6 + t * 0.028, t * 0.040, 303, 3)
   let d = 0.5 * bank + 0.32 * mid + 0.18 * fine
-  d = Math.max(0, Math.min(1, (d - 0.28) / 0.52))
+  d = Math.max(0, Math.min(1, (d - 0.26) / 0.54))
   d = d * d * (3 - 2 * d)
-  const env = fbm(x * 0.45 + t * 0.008, y * 0.40 + t * 0.011, t * 0.019, 505, 3)
-  return d * (0.72 + 0.56 * env)
+  const env = fbm(x * 0.45 + t * 0.012, y * 0.40 + t * 0.016, t * 0.028, 505, 3)
+  const swell = fbm(x * 0.16 + t * 0.0058, y * 0.14 + t * 0.0044, t * 0.0072, 808, 3)
+  const swell2 = fbm(x * 0.09 - t * 0.0033, y * 0.11 + t * 0.0026, t * 0.0051, 909, 2)
+  let breath = 0.62 * swell + 0.38 * swell2
+  breath = breath * breath * (3 - 2 * breath)
+  return d * (0.28 + 0.42 * env + 0.7 * breath)
 }
 
 function loadMask(width: number, height: number): Promise<Uint8ClampedArray | null> {
@@ -103,7 +110,8 @@ function loadMask(width: number, height: number): Promise<Uint8ClampedArray | nu
 
 /**
  * Fixed home-page art: approved carved-leaf still, non-repeating silver fog in the
- * sky opening, and a 40% navy veil. Pointer-events none so it never blocks the UI.
+ * sky opening and softly across the wall above the hood and the left slab, and a
+ * 40% navy veil. Pointer-events none so it never blocks the UI.
  */
 export function BackgroundArt() {
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -139,7 +147,7 @@ export function BackgroundArt() {
           const m = mask ? mask[i] / 255 : yn < 0.38 ? 1 : 0
           if (m < 0.02) continue
           const d = fogDensity(x / (FOG_W - 1), yn, t)
-          const a = Math.max(0, Math.min(1, d * m * GAIN))
+          const a = Math.max(0, Math.min(0.88, d * m * GAIN))
           if (a < 0.01) continue
           data[i] = SR
           data[i + 1] = SG
