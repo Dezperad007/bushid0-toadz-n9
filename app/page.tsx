@@ -2310,7 +2310,8 @@ ${shareUrl}`
                 const rows = [
                   {
                     label: "TOBY",
-                    color: "text-[#e0b23a]",
+                    // Official TOBY fill from public/tokens/toby.png (most common body pixel #4FB4FE).
+                    color: "text-[#4FB4FE]",
                     mc: holderCounts.tobyMarketCap,
                     holders: holderCounts.tobyHolders,
                     holdersAccurate: holderCounts.tobyHoldersAccurate,
