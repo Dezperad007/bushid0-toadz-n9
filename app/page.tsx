@@ -2328,7 +2328,8 @@ ${shareUrl}`
                   },
                   {
                     label: "TABOSHI",
-                    color: "text-green-400",
+                    // Official TABOSHI fill from public/tokens/taboshi-leaf.png (most common body pixel #B2E9B4).
+                    color: "text-[#B2E9B4]",
                     mc: holderCounts.taboshiMarketCap,
                     holders: holderCounts.taboshiHolders,
                     holdersAccurate: holderCounts.taboshiHoldersAccurate,
@@ -2345,7 +2346,8 @@ ${shareUrl}`
                   },
                   {
                     label: "PATIENCE",
-                    color: "text-red-400",
+                    // Official PATIENCE lit-face fill from public/tokens/patience-triangle.png (most common mid-bright body pixel #FA2323).
+                    color: "text-[#FA2323]",
                     mc: holderCounts.patienceMarketCap,
                     holders: holderCounts.patienceHolders,
                     holdersAccurate: holderCounts.patienceHoldersAccurate,
