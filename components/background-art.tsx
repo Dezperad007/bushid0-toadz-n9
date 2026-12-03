@@ -9,11 +9,15 @@ const POSTER_WEBP = "/images/bg-leaf-e7.webp"
 const POSTER_JPG = "/images/bg-leaf-e7.jpg"
 
 /**
- * Framing matches the live still at f6332df: full-bleed object-fit: cover with
- * object-position 92% 50%, so a 390×844 cover crop of the 3:4 source keeps the
- * carved leaf and gloved hand in frame on 9:16 phones.
+ * Framing is full-bleed object-fit: cover.
+ * Mobile/portrait stays at the live 92% 50% crop (f6332df / 17b0f9d): a 390×844
+ * cover of the 3:4 source keeps the carved leaf and gloved hand in frame.
+ * Landscape desktops (≥1024px wide and at least 1:1) use 92% 42% so more sky
+ * and silver fog show and the wall top sits near the wordmark, matching the
+ * user's desktop example at 1440×900.
  */
 const BG_OBJECT_POSITION = "92% 50%"
+const BG_OBJECT_POSITION_DESKTOP = "92% 42%"
 
 const CSS = `
 .bg-art-media{position:absolute;inset:0}
@@ -21,6 +25,9 @@ const CSS = `
   object-fit:cover;object-position:${BG_OBJECT_POSITION}}
 .bg-art-media video{opacity:0;transition:opacity 900ms ease}
 .bg-art-media video[data-playing="true"]{opacity:1}
+@media (min-aspect-ratio:1/1) and (min-width:1024px){
+  .bg-art-media img,.bg-art-media video{object-position:${BG_OBJECT_POSITION_DESKTOP}}
+}
 `
 
 /**
