@@ -8,6 +8,7 @@ import { pointsDatabase } from "@/lib/database"
 import { ethers } from "ethers"
 import { isWalletBlocked } from "@/lib/wallet-blocklist"
 import { resolveWalletFid } from "@/lib/resolve-wallet-fid"
+import { broadcastSignedTx } from "@/lib/claim-broadcast"
 import { track } from "@/lib/activity-tracker"
 import { targetUsdForPoints } from "@/lib/claim-payout"
 import {
@@ -949,7 +950,8 @@ async function handleClaim(request: NextRequest) {
 
       // Get nonce and gas prices via raw RPC
       const [nonceHex, gasPriceHex] = await Promise.all([
-        rpcCall("eth_getTransactionCount", [walletAddress, "latest"]),
+        // "pending" so a payout still in the mempool is never given the same nonce.
+        rpcCall("eth_getTransactionCount", [walletAddress, "pending"]),
         rpcCall("eth_gasPrice", []),
       ])
       const nonce = Number(nonceHex)
@@ -997,6 +999,8 @@ async function handleClaim(request: NextRequest) {
       })
 
       const signedTx = await wallet.signTransaction(tx)
+      // The hash is fixed by the signed bytes; it is tracked across every send attempt.
+      const expectedTxHash = ethersLib.keccak256(signedTx)
 
       // ATOMIC DEDUP: claim the fee tx hash in the DB before broadcasting. The primary
       // key on claim_fee_reservations means two concurrent requests with the same
@@ -1045,14 +1049,41 @@ async function handleClaim(request: NextRequest) {
       pointsReserved = true
 
 
-      // Broadcast via raw RPC
-      const txHash = await rpcCall("eth_sendRawTransaction", [signedTx])
+      // Idempotent broadcast (lib/claim-broadcast.ts): the SAME signed tx only, a
+      // by-hash status check before any re-send, and no re-signing / new nonce.
+      // From here on we assume the tx may land unless the outcome is a definitive
+      // rejection, so a thrown error below can never restore points.
       distributionBroadcast = true
+      const broadcast = await broadcastSignedTx({
+        signedTx,
+        txHash: expectedTxHash,
+        rpcUrls: RPCS,
+        deadline: claimStart + SAFE_BAIL_MS - 15_000,
+      })
+      if (broadcast.status === "rejected") {
+        // Every node definitively refused it and the hash is unknown everywhere:
+        // the tx can never land, so release the fee hash and restore the points.
+        console.error(`[v0] Distribution tx rejected by all RPCs for FID ${userFid}:`, broadcast.attempts.map((a) => a.detail).join(" | "))
+        distributionBroadcast = false
+        await supabase.from("claim_fee_reservations").delete().eq("fee_tx_hash", feeTxHash)
+        reservedFeeTxHash = null
+        await restorePoints()
+        return NextResponse.json(
+          { success: false, pointsPreserved: true, error: "Failed to distribute tokens. Please try again." },
+          { status: 500 },
+        )
+      }
+      const txHash = broadcast.txHash
       void supabase
         .from("claim_fee_reservations")
+        // "unknown" outcomes are stored as broadcast too (the status CHECK constraint
+        // allows pending/reserved/broadcast/completed); the hash is kept for reconciliation.
         .update({ status: "broadcast", distribution_tx_hash: txHash })
         .eq("fee_tx_hash", feeTxHash)
         .then(() => {})
+      if (broadcast.status === "unknown") {
+        console.error(`[v0] Distribution broadcast outcome UNKNOWN for FID ${userFid}; points held. tx=${txHash}`)
+      }
 
       // Wait for receipt (poll every 2s, up to ~36s). Base mines ~every 2s, so this
       // covers ~18 blocks -- plenty for a properly-priced tx to land, while leaving
