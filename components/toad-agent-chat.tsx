@@ -44,18 +44,34 @@ const ORBIT_LABEL = "Toad Agent ∅07 • "
 
 /** Grouped starter prompts shown on the empty state; a flat subset lives above the input. */
 const CAPABILITIES: { label: string; icon: typeof Wallet; prompts: string[] }[] = [
-  { label: "Markets", icon: LineChart, prompts: ["What's TOBY worth?", "Ecosystem stats", "Trending on Base", "Is gas high right now?"] },
-  { label: "My wallet", icon: Wallet, prompts: ["Show my wallet", "My portfolio breakdown", "My recent transactions"] },
-  { label: "Trade", icon: ArrowLeftRight, prompts: ["Quote: $50 ETH to TOBY", "Is BRETT safe to trade?", "Swap 0.005 ETH for TOBY"] },
-  { label: "Toadgang", icon: Gem, prompts: ["My NFT vault", "My points & rank", "Show the leaderboard", "Today's lore scroll"] },
+  {
+    label: "Markets",
+    icon: LineChart,
+    prompts: ["What's TOBY worth?", "Ecosystem stats", "What is PATIENCE?", "Is gas high?"],
+  },
+  {
+    label: "Holdings",
+    icon: Wallet,
+    prompts: ["How's my portfolio?", "How much TOBY do I have?", "My recent transactions"],
+  },
+  {
+    label: "Trade",
+    icon: ArrowLeftRight,
+    prompts: ["Quote $50 ETH → TOBY", "Quote 0.01 ETH → TABOSHI", "Set up 0.005 ETH → TOBY", "What is BUSHID0TOADZ7?"],
+  },
+  {
+    label: "Toadgang",
+    icon: Gem,
+    prompts: ["My NFT vault", "My points & rank", "Leaderboard", "Today's lore scroll"],
+  },
 ]
 
 const QUICK_ASKS = [
-  "Show my wallet",
   "What's TOBY worth?",
+  "How's my portfolio?",
+  "Set up 0.005 ETH → TOBY",
   "My NFT vault",
-  "Show the leaderboard",
-  "Is gas high right now?",
+  "Leaderboard",
   "Today's lore scroll",
 ]
 
@@ -399,7 +415,7 @@ export function ToadAgentChat() {
                       <div>
                         <p className="text-sm text-zinc-100">*ribbit* Greetings, pond dweller...</p>
                         <p className="mt-1 text-xs text-zinc-400 text-pretty">
-                          Markets, your wallet, live swaps, your NFT vault, the leaderboard and the ancient lore — ask away.
+                          Prices, holdings, a swap you confirm, the leaderboard and the lore — ask away.
                         </p>
                       </div>
                       <div className={`grid w-full gap-2 ${isExpanded ? "grid-cols-2" : "grid-cols-1"}`}>
