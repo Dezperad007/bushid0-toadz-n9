@@ -2445,7 +2445,7 @@ ${shareUrl}`
                   <div className="flex justify-between">
                     <span>Network:</span>
                     {isOnBase ? (
-                      <span className="inline-flex items-center gap-1 font-medium text-[#3B82F6]">
+                      <span className={`inline-flex items-center gap-1 font-medium ${TOKEN_TEXT_CLASS.BASE}`}>
                         Base
                         <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" aria-hidden fill="none">
                           <circle cx="8" cy="8" r="7.25" stroke="currentColor" strokeWidth="1.5" />
@@ -2461,7 +2461,7 @@ ${shareUrl}`
                       {balanceSource === "coinbase" && coinbaseBalances.ethBalance && (
                         <div className="flex justify-between">
                           <span>ETH Balance:</span>
-                          <span className="text-cyan-400">{formatBalance(coinbaseBalances.ethBalance, "ETH")}</span>
+                          <span className={TOKEN_TEXT_CLASS.ETH}>{formatBalance(coinbaseBalances.ethBalance, "ETH")}</span>
                         </div>
                       )}
                       <div className="flex justify-between">
