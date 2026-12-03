@@ -2,6 +2,7 @@ import { type NextRequest, NextResponse } from "next/server"
 import { ethers } from "ethers"
 import { isWalletBlocked } from "@/lib/wallet-blocklist"
 import { isInternalRequest } from "@/lib/internal-auth"
+import { validateDistributionRequest } from "@/lib/token-distribution-limits"
 import { appendBuilderAttribution, BUILDER_CODE } from "@/lib/builder-code"
 
 const BASE_RPCS = ["https://mainnet.base.org", "https://base.llamarpc.com", "https://1rpc.io/base"]
@@ -132,31 +133,18 @@ export async function POST(request: NextRequest): Promise<NextResponse<TokenDist
       )
     }
 
-    const { recipientAddress, tokenAmount, userFid, claimId, tokenSymbol } = body
-
-
-    if (typeof tokenAmount !== "number" || isNaN(tokenAmount) || !isFinite(tokenAmount)) {
-      console.error("[v0] Invalid token amount:", tokenAmount)
+    // Strict validation + hard per-call ceiling (lib/token-distribution-limits.ts).
+    const checked = validateDistributionRequest(body, Object.values(TOKENS).map((t) => t.symbol))
+    if (!checked.ok) {
       return NextResponse.json(
-        {
-          success: false,
-          error: `Invalid token amount: ${tokenAmount} (type: ${typeof tokenAmount})`,
-          tokenAmount: 0,
-          recipientAddress: recipientAddress || "",
-        },
-        { status: 400 },
+        { success: false, error: checked.error, tokenAmount: 0, recipientAddress: "" },
+        { status: checked.status },
       )
     }
-
-    const tokenKeys = Object.keys(TOKENS) as (keyof typeof TOKENS)[]
-    const selectedTokenKey = tokenSymbol
-      ? tokenKeys.find((k) => TOKENS[k].symbol === tokenSymbol) ||
-        tokenKeys[Math.floor(Math.random() * tokenKeys.length)]
-      : tokenKeys[Math.floor(Math.random() * tokenKeys.length)]
-
+    const recipientAddress = checked.recipient
+    const tokenAmount = checked.amount
+    const selectedTokenKey = (Object.keys(TOKENS) as (keyof typeof TOKENS)[]).find((k) => TOKENS[k].symbol === checked.symbol)!
     const selectedToken = TOKENS[selectedTokenKey]
-
-
 
     // Check wallet blocklist
     if (isWalletBlocked(recipientAddress)) {
