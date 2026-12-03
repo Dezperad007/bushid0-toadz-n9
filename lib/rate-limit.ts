@@ -40,7 +40,8 @@ export function clientIp(headers: Headers): string {
  * Shared (cross-instance) limiter backed by public.rate_limit_hit() in Supabase.
  * Uses the service-role key over PostgREST (works in the Edge runtime).
  * Fails OPEN: any DB/network error or timeout returns null so the caller can
- * fall back to the in-memory limiter rather than blocking traffic.
+ * fall back to the in-memory limiter rather than blocking traffic. Sensitive
+ * routes use sharedRateLimitDetailed (via middleware) to fail closed instead.
  */
 export async function sharedRateLimit(
   key: string,
@@ -48,9 +49,28 @@ export async function sharedRateLimit(
   windowMs: number,
   timeoutMs = 800,
 ): Promise<RateLimitResult | null> {
+  const r = await sharedRateLimitDetailed(key, limit, windowMs, timeoutMs)
+  return r.kind === "result" ? r.result : null
+}
+
+export type SharedLimitOutcome =
+  | { kind: "result"; result: RateLimitResult }
+  | { kind: "unconfigured" }
+  | { kind: "unavailable" }
+
+/**
+ * Same as sharedRateLimit, but tells "store not configured" apart from "store
+ * configured but failing", so sensitive routes can fail closed on the latter.
+ */
+export async function sharedRateLimitDetailed(
+  key: string,
+  limit: number,
+  windowMs: number,
+  timeoutMs = 800,
+): Promise<SharedLimitOutcome> {
   const url = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL
   const svc = process.env.SUPABASE_SERVICE_ROLE_KEY
-  if (!url || !svc) return null
+  if (!url || !svc) return { kind: "unconfigured" }
   const ctrl = new AbortController()
   const t = setTimeout(() => ctrl.abort(), timeoutMs)
   try {
@@ -61,18 +81,21 @@ export async function sharedRateLimit(
       signal: ctrl.signal,
       cache: "no-store",
     })
-    if (!res.ok) return null
+    if (!res.ok) return { kind: "unavailable" }
     const rows = (await res.json()) as Array<{ allowed: boolean; hits: number; reset_at: string }>
     const row = Array.isArray(rows) ? rows[0] : null
-    if (!row) return null
+    if (!row) return { kind: "unavailable" }
     return {
-      ok: !!row.allowed,
-      limit,
-      remaining: Math.max(0, limit - row.hits),
-      resetAt: new Date(row.reset_at).getTime(),
+      kind: "result",
+      result: {
+        ok: !!row.allowed,
+        limit,
+        remaining: Math.max(0, limit - row.hits),
+        resetAt: new Date(row.reset_at).getTime(),
+      },
     }
   } catch {
-    return null
+    return { kind: "unavailable" }
   } finally {
     clearTimeout(t)
   }

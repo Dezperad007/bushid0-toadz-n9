@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server"
-import { clientIp, rateLimit, sharedRateLimit } from "@/lib/rate-limit"
+import { clientIp, rateLimit, sharedRateLimitDetailed } from "@/lib/rate-limit"
+import { FAIL_CLOSED_TIMEOUT_MS, shouldFailClosed } from "@/lib/rate-limit-policy"
 
 /** Origins allowed to call the API cross-origin (same-origin calls send no/own Origin). */
 const PROD_ORIGIN = "https://bushidotoadz.world"
@@ -76,9 +77,21 @@ export async function middleware(request: NextRequest) {
   if (!EXEMPT.some((p) => pathname.startsWith(p))) {
     const [prefix, perMinute] = LIMITS.find(([p]) => pathname.startsWith(p))!
     const key = `${prefix}|${clientIp(request.headers)}`
-    // Cheap per-instance check first; then the shared Supabase-backed limit (fail-open).
+    // Cheap per-instance check first; then the shared Supabase-backed limit.
+    // Fails open, except on sensitive state-changing routes (lib/rate-limit-policy.ts),
+    // which refuse with 503 when the configured shared store is unreachable.
     let r = rateLimit(key, perMinute, 60_000)
-    if (r.ok) r = (await sharedRateLimit(key, perMinute, 60_000)) ?? r
+    if (r.ok) {
+      const strict = shouldFailClosed(pathname, request.method)
+      const shared = await sharedRateLimitDetailed(key, perMinute, 60_000, strict ? FAIL_CLOSED_TIMEOUT_MS : 800)
+      if (shared.kind === "result") r = shared.result
+      else if (shared.kind === "unavailable" && strict) {
+        return NextResponse.json(
+          { error: "Temporarily unavailable. Please try again in a moment." },
+          { status: 503, headers: { "Retry-After": "5" } },
+        )
+      }
+    }
     if (!r.ok) {
       return NextResponse.json(
         { error: "Too many requests" },
