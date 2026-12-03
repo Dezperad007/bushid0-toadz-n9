@@ -3,10 +3,11 @@ import { type NextRequest, NextResponse } from "next/server"
 import { createClient } from "@supabase/supabase-js"
 import { getVerifiedIdentity } from "@/lib/verified-identity"
 import { isAllowedNotificationUrl, KNOWN_NOTIFICATION_APP_FIDS, notificationUrlHost } from "@/lib/notification-url"
+import { serviceRoleKey } from "@/lib/supabase-service-key"
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!
+  serviceRoleKey()
 )
 
 // Backup endpoint: saves notification token from addMiniApp() SDK response

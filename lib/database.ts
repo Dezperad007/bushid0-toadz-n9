@@ -1,8 +1,9 @@
 import "server-only"
 import { createClient } from "@supabase/supabase-js"
+import { serviceRoleKey } from "./supabase-service-key"
 
 const supabaseUrl = process.env.SUPABASE_URL!
-const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY!
+const supabaseKey = serviceRoleKey()
 
 if (!supabaseUrl || !supabaseKey) {
   throw new Error("Missing Supabase environment variables")

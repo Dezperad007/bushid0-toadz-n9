@@ -6,12 +6,13 @@ import { toPublicLeaderboardRow } from "@/lib/leaderboard-privacy"
 import { getLeaderboardTotals, type LeaderboardTotals } from "@/lib/leaderboard-totals"
 import { parseLeaderboardSearch, searchOrFilter } from "@/lib/leaderboard-search"
 import { baseAppProfileService } from "@/lib/base-app-profile"
+import { serviceRoleKey } from "@/lib/supabase-service-key"
 
 // Force dynamic rendering for this route
 export const dynamic = "force-dynamic"
 
 // Initialize Supabase client for persistent storage
-const supabase = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
+const supabase = createClient(process.env.SUPABASE_URL!, serviceRoleKey())
 
 /**
  * One-time reset line (90 days before 2026-09-11). Profiles with no activity since this date are

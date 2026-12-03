@@ -5,10 +5,11 @@ import { pickWalletFidRow, walletFidCandidates } from "@/lib/wallet-fid"
 import { resolveWalletFid } from "@/lib/resolve-wallet-fid"
 import { escapeIlikeExact } from "@/lib/address-input"
 import { getVerifiedIdentity } from "@/lib/verified-identity"
+import { serviceRoleKey } from "@/lib/supabase-service-key"
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!
+  serviceRoleKey()
 )
 
 export async function POST(request: NextRequest) {

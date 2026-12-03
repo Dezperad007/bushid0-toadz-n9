@@ -32,6 +32,7 @@ import { getVaultOwnerKey } from '@/lib/vault-identity'
 import { isSealedNft, fetchTobyworldNfts } from '@/lib/tobyworld-nfts'
 import { attachRarity } from "@/lib/nft-rarity"
 import { listVaultWalletsUnion } from '@/lib/vault-wallets'
+import { serviceRoleKey } from "@/lib/supabase-service-key"
 
 /** Connected wallet + the visitor's saved vault wallets (same list the vault page uses), deduped. */
 async function resolveUserWallets(req: Request, connected: string): Promise<{ address: string; label: string }[]> {
@@ -109,7 +110,7 @@ const TOKENS: Record<string, AgentToken> = {
 }
 
 const supabaseUrl = process.env.SUPABASE_URL!
-const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY!
+const supabaseKey = serviceRoleKey()
 const supabase = createClient(supabaseUrl, supabaseKey)
 
 // ---------------------------------------------------------------------------

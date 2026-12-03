@@ -7,6 +7,7 @@ import {
   type EcosystemTokenKey,
   type TokenMarketData,
 } from "@/lib/ecosystem-market-data"
+import { serviceRoleKey } from "@/lib/supabase-service-key"
 
 /**
  * Ecosystem market data for the header stats.
@@ -19,7 +20,7 @@ import {
 
 const supabaseAdmin = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!,
+  serviceRoleKey(),
 )
 
 const MARKET_CACHE_MS = 60_000

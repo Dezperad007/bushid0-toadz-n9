@@ -128,6 +128,8 @@ test("M-4: amounts, recipients, payout wallet and eligibility code are byte-iden
       assert.ok(before.includes(needle) && after.includes(needle), needle)
     }
     const strip = (s) => s.slice(s.indexOf("export const maxDuration"), s.indexOf("// SERVER-SIDE DISTRIBUTION"))
-    assert.equal(strip(after), strip(before), "everything before the distribution block (eligibility, amounts, recipient) is unchanged")
+    // The only allowed difference in this region is the H-1 build-safe service-key accessor.
+    const normalize = (s) => s.replace("serviceRoleKey()", "process.env.SUPABASE_SERVICE_ROLE_KEY!")
+    assert.equal(normalize(strip(after)), strip(before), "everything before the distribution block (eligibility, amounts, recipient) is unchanged")
   })
 })

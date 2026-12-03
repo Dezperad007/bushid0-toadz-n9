@@ -53,3 +53,21 @@ test("M-6: middleware returns 503 only when the store is unavailable on a fail-c
   assert.match(src, /shared\.kind === "unavailable" && strict/)
   assert.match(src, /status: 503/)
 })
+
+test("H-1: module-level Supabase clients tolerate a missing service-role key (Preview builds)", async () => {
+  const { serviceRoleKey, MISSING_SERVICE_ROLE_KEY_PLACEHOLDER } = await import("../lib/supabase-service-key.ts")
+  const saved = process.env.SUPABASE_SERVICE_ROLE_KEY
+  try {
+    delete process.env.SUPABASE_SERVICE_ROLE_KEY
+    assert.equal(serviceRoleKey(), MISSING_SERVICE_ROLE_KEY_PLACEHOLDER)
+    process.env.SUPABASE_SERVICE_ROLE_KEY = "x"
+    assert.equal(serviceRoleKey(), "x")
+  } finally {
+    if (saved === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY
+    else process.env.SUPABASE_SERVICE_ROLE_KEY = saved
+  }
+  const { execSync } = await import("node:child_process")
+  const hits = execSync("grep -rn 'SUPABASE_SERVICE_ROLE_KEY!' app lib || true", { cwd: new URL("..", import.meta.url) }).toString().trim().split("\n").filter(Boolean)
+  // Only request-time (inside a handler) reads may remain.
+  for (const h of hits) assert.match(h, /^\S+:\d+:\s{2,}/, h)
+})

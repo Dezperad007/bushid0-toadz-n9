@@ -4,10 +4,11 @@ import { getVerifiedIdentity } from "@/lib/verified-identity"
 import { pickWalletFidRow, walletFidCandidates } from "@/lib/wallet-fid"
 import { escapeIlikeExact, isEthAddressInput } from "@/lib/address-input"
 import { limitRoute } from "@/lib/route-rate-limit"
+import { serviceRoleKey } from "@/lib/supabase-service-key"
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!
+  serviceRoleKey()
 )
 
 const PROFILE_COLS = "fid, display_name, pfp_url, custom_display_name, custom_pfp_url, wallet_address, username"

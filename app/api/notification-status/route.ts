@@ -2,8 +2,9 @@ import { getVerifiedFid } from "@/lib/verified-identity"
 import { isInternalRequest } from "@/lib/internal-auth"
 import { type NextRequest, NextResponse } from "next/server"
 import { createClient } from "@supabase/supabase-js"
+import { serviceRoleKey } from "@/lib/supabase-service-key"
 
-const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
+const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, serviceRoleKey())
 
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url)

@@ -13,7 +13,7 @@ import { ethers } from "ethers"
  * failed with "Not enough TABOSHI in distribution wallet".
  */
 
-const supabase = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
+const supabase = createClient(process.env.SUPABASE_URL!, serviceRoleKey())
 
 export const CLAIM_TOKENS = {
   TOBY: {
@@ -58,6 +58,7 @@ const FALLBACK_PRICES: Record<string, number> = {
 
 import { targetUsdForPoints } from "./claim-payout"
 import { checkClaimCaps, claimPriceConfig, pickMostLiquidBasePair, resolveSafeClaimPrice, type DexPair } from "./claim-price-safety"
+import { serviceRoleKey } from "./supabase-service-key"
 export { targetUsdForPoints }
 
 async function fetchDexPairs(address: string): Promise<DexPair[] | null> {

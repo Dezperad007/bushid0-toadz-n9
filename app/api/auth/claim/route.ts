@@ -17,6 +17,7 @@ import {
   getDistributionStock,
   selectClaimToken,
 } from "@/lib/claim-eligibility"
+import { serviceRoleKey } from "@/lib/supabase-service-key"
 
 // CRITICAL: This route does on-chain work in two slow phases -- (1) verifying the
 // user's fee transaction (which for Base App smart wallets requires internal-tx /
@@ -31,7 +32,7 @@ export const maxDuration = 60
 export const dynamic = "force-dynamic"
 
 // Initialize Supabase client
-const supabase = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
+const supabase = createClient(process.env.SUPABASE_URL!, serviceRoleKey())
 
 const SCAM_TOKEN_ADDRESS = "0x1e358596f48420fe4cd147dcc850661632125e21" // @TronVanity88_bot
 
