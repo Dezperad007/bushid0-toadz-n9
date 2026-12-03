@@ -34,6 +34,7 @@ import { TokenClaimReveal } from "@/components/token-claim-reveal"
 import { NotifyReminderCard } from "@/components/notify-reminder-card"
 import { BackgroundArt } from "@/components/background-art"
 import { getTokenVisual, formatTokenAmount, formatUsd } from "@/lib/token-visuals"
+import { TOKEN_TEXT_CLASS } from "@/lib/token-colors"
 import {
   ADD_SESSION_KEY,
   ADD_SNOOZE_KEY,
@@ -2312,7 +2313,7 @@ ${shareUrl}`
                   {
                     label: "TOBY",
                     // Official TOBY fill from public/tokens/toby.png (most common body pixel #4FB4FE).
-                    color: "text-[#4FB4FE]",
+                    color: TOKEN_TEXT_CLASS.TOBY,
                     mc: holderCounts.tobyMarketCap,
                     holders: holderCounts.tobyHolders,
                     holdersAccurate: holderCounts.tobyHoldersAccurate,
@@ -2330,7 +2331,7 @@ ${shareUrl}`
                   {
                     label: "TABOSHI",
                     // Official TABOSHI fill from public/tokens/taboshi-leaf.png (most common body pixel #B2E9B4).
-                    color: "text-[#B2E9B4]",
+                    color: TOKEN_TEXT_CLASS.TABOSHI,
                     mc: holderCounts.taboshiMarketCap,
                     holders: holderCounts.taboshiHolders,
                     holdersAccurate: holderCounts.taboshiHoldersAccurate,
@@ -2348,7 +2349,7 @@ ${shareUrl}`
                   {
                     label: "PATIENCE",
                     // Official PATIENCE lit-face fill from public/tokens/patience-triangle.png (most common mid-bright body pixel #FA2323).
-                    color: "text-[#FA2323]",
+                    color: TOKEN_TEXT_CLASS.PATIENCE,
                     mc: holderCounts.patienceMarketCap,
                     holders: holderCounts.patienceHolders,
                     holdersAccurate: holderCounts.patienceHoldersAccurate,
@@ -2465,7 +2466,7 @@ ${shareUrl}`
                       )}
                       <div className="flex justify-between">
                         <span>TOBY Balance:</span>
-                        <span className={currentBalances.error ? "text-red-400" : "text-blue-400"}>
+                        <span className={currentBalances.error ? "text-red-400" : TOKEN_TEXT_CLASS.TOBY}>
                           {currentBalances.error
                             ? "Error"
                             : currentBalances.isLoading
@@ -2480,7 +2481,7 @@ ${shareUrl}`
                       </div>
                       <div className="flex justify-between">
                         <span>TABOSHI Balance:</span>
-                        <span className={currentBalances.error ? "text-red-400" : "text-green-400"}>
+                        <span className={currentBalances.error ? "text-red-400" : TOKEN_TEXT_CLASS.TABOSHI}>
                           {currentBalances.error
                             ? "Error"
                             : currentBalances.isLoading
@@ -2495,7 +2496,7 @@ ${shareUrl}`
                       </div>
                       <div className="flex justify-between">
                         <span>PATIENCE Balance:</span>
-                        <span className={currentBalances.error ? "text-red-400" : "text-red-400"}>
+                        <span className={currentBalances.error ? "text-red-400" : TOKEN_TEXT_CLASS.PATIENCE}>
                           {currentBalances.error
                             ? "Error"
                             : currentBalances.isLoading
