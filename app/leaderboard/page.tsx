@@ -12,7 +12,6 @@ import { UserIdentity } from "@/components/user-identity"
 import { useFarcasterSDK } from "@/hooks/use-farcaster-sdk"
 import { useQuickAuth } from "@/hooks/use-quick-auth"
 import { useAppWallet } from "@/components/wallet/app-wallet-provider"
-import { XHandleLink } from "@/components/x-handle-link"
 import { authFetch } from "@/lib/auth-fetch"
 import { formatLastActive, formatPlayTime, liveStreakDays } from "@/lib/leaderboard-format"
 
@@ -724,7 +723,6 @@ function LeaderboardContent() {
         </div>
       </div>
       <FanNote />
-      <XHandleLink />
     </SafeAreaWrapper>
   )
 }

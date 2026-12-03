@@ -25,7 +25,6 @@ import { useServerTokenBalance } from "@/hooks/use-server-token-balance"
 import { useCoinbaseBalances } from "@/hooks/use-coinbase-balances"
 import { useCoinbaseMarketData } from "@/hooks/use-coinbase-market-data"
 import { baseAppProfileService } from "@/lib/base-app-profile"
-import { XHandleLink } from "@/components/x-handle-link"
 import { getTimeUntilSundayReset } from "@/lib/weekly-reset"
 import { ethers } from "ethers" // Import ethers
 import { NotificationShareModal } from "@/components/notification-share-modal"
@@ -2229,7 +2228,6 @@ ${shareUrl}`
               )}
             </div>
           </div>
-          <XHandleLink />
         </SafeAreaWrapper>
       </MobileOptimizedWrapper>
     )
@@ -3242,7 +3240,6 @@ ${shareUrl}`
         </div>
         <FanNote className="absolute inset-x-0 bottom-0" />
         </div>
-        <XHandleLink />
         
         {/* Notification Share Modal */}
 <NotificationShareModal
