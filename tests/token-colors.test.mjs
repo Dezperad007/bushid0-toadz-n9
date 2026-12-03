@@ -13,12 +13,12 @@ test("official source fills include ticker, ETH wordmark and Base Blue hex value
   assert.match(colorsSrc, /TABOSHI: "#B2E9B4"/)
   assert.match(colorsSrc, /PATIENCE: "#FA2323"/)
   assert.match(colorsSrc, /ETH: "#8891B1"/)
-  assert.match(colorsSrc, /BASE: "#0000FF"/)
+  assert.match(colorsSrc, /BASE: "#4684FF"/)
   assert.match(colorsSrc, /TOBY: "text-\[#4FB4FE\]"/)
   assert.match(colorsSrc, /TABOSHI: "text-\[#B2E9B4\]"/)
   assert.match(colorsSrc, /PATIENCE: "text-\[#FA2323\]"/)
   assert.match(colorsSrc, /ETH: "text-\[#8891B1\]"/)
-  assert.match(colorsSrc, /BASE: "text-\[#0000FF\]"/)
+  assert.match(colorsSrc, /BASE: "text-\[#4684FF\]"/)
 })
 
 test("ticker and wallet panel reuse TOKEN_TEXT_CLASS, including ETH and Base", () => {
