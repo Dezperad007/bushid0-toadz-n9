@@ -29,6 +29,7 @@ import { WalletPanel } from "./wallet/wallet-panel"
 import { WalletWelcome } from "./wallet/wallet-welcome"
 import { PrivyBridgeContext } from "@/lib/privy/react-context"
 import { ToadAgentArmySwap } from "./toad-agent-army-swap"
+import { AdvisoryInfoButton } from "@/components/agent/advisory-info-button"
 import { ToolResult } from "./agent/tool-result"
 import { useFarcasterSDK } from "@/hooks/use-farcaster-sdk"
 import { useAppWallet } from "@/components/wallet/app-wallet-provider"
@@ -307,6 +308,7 @@ export function ToadAgentChat() {
                   )}
                 </div>
               </div>
+              <AdvisoryInfoButton />
               {messages.length > 0 && activeTab === "chat" && (
                 <button
                   onClick={clearChat}

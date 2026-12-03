@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { useOptionalPrivyBridge } from "@/components/privy/use-privy-bridge"
 import { openPrivyWalletPicker } from "@/components/privy/privy-wallet-picker-store"
+import { AdvisoryInfoButton } from "@/components/agent/advisory-info-button"
 
 interface WalletCornerProps {
   address: string | null
@@ -58,7 +59,8 @@ export function WalletCorner({
   if (!isConnected || !address) {
     const retrySignIn = Boolean(privy.enabled && (privy.sessionError && privy.selectedAddress || privy.walletSetupStuck))
     return (
-      <div className="fixed right-3 top-3 z-[100]" style={{ top: "max(0.75rem, env(safe-area-inset-top))" }}>
+      <div className="fixed right-3 top-3 z-[100] flex items-center gap-1.5" style={{ top: "max(0.75rem, env(safe-area-inset-top))" }}>
+        <AdvisoryInfoButton />
         <button type="button" onClick={privy.walletSetupStuck ? () => privy.retryWalletSetup() : onConnect} disabled={isLoading} className={pillClass} aria-label={retrySignIn ? "Retry wallet sign-in" : "Connect wallet"}>
           <Wallet className="size-3.5" aria-hidden="true" />
           <span>{isLoading && !privy.walletSetupStuck ? "Connecting…" : retrySignIn ? (privy.walletSetupStuck ? "Retry" : "Retry sign-in") : "Connect"}</span>
@@ -73,7 +75,8 @@ export function WalletCorner({
   const afterClose = (fn: () => void) => () => setTimeout(fn, 50)
 
   return (
-    <div className="fixed right-3 top-3 z-[100]" style={{ top: "max(0.75rem, env(safe-area-inset-top))" }}>
+    <div className="fixed right-3 top-3 z-[100] flex items-center gap-1.5" style={{ top: "max(0.75rem, env(safe-area-inset-top))" }}>
+      <AdvisoryInfoButton />
       <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild>
           <button type="button" className={pillClass} aria-label="Wallet menu">

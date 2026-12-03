@@ -51,3 +51,34 @@ test("advisory is on all three swap surfaces, informational only, no link, no ba
     assert.ok(src.includes(`<TobyworldAdvisory buyAddress={${prop}}`), `${file} renders the advisory`)
   }
 })
+
+test("header advisory info button reuses the same content source in all three placements", async () => {
+  const btn = await read("components/agent/advisory-info-button.tsx")
+  const content = await read("components/agent/tobyworld-advisory.tsx")
+  assert.match(btn, /import \{ TOBYWORLD_ADVISORY \} from "@\/lib\/tobyworld-advisory"/)
+  assert.match(btn, /import \{ TobyworldAdvisoryContent \} from "@\/components\/agent\/tobyworld-advisory"/)
+  assert.match(btn, /<TobyworldAdvisoryContent /)
+  assert.match(btn, /aria-label="Advisory"/)
+  assert.match(btn, /h-8 w-8/)
+  assert.match(btn, /#e0b23a/)
+  assert.match(btn, /keydown/)
+  assert.match(btn, /Escape/)
+  assert.match(btn, /pointerdown/)
+  assert.match(btn, /zIndex: 10000/)
+  assert.doesNotMatch(btn, /purple|violet|#8A63D2|#7[Cc]3[Aa][Ee][Dd]/i)
+  assert.doesNotMatch(btn, /x\.com|IMPORTANT:|pause any buying/)
+  assert.match(content, /a\.excerpts\.map/)
+  assert.match(content, /a\.posts\.map/)
+  assert.match(content, /a\.label/)
+  assert.match(content, /Learn more/)
+  assert.doesNotMatch(content, /x\.com|href=/)
+  for (const file of [
+    "components/wallet/wallet-corner.tsx",
+    "components/toad-agent-chat.tsx",
+    "components/toad-agent-army-swap.tsx",
+  ]) {
+    const src = await read(file)
+    assert.match(src, /import \{ AdvisoryInfoButton \} from "@\/components\/agent\/advisory-info-button"/)
+    assert.ok(src.includes("<AdvisoryInfoButton"), `${file} renders AdvisoryInfoButton`)
+  }
+})

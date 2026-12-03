@@ -38,6 +38,7 @@ import {
 import { impactLevel, typedConfirmOk } from "@/lib/swap-limits"
 import { HighImpactConfirm } from "@/components/agent/swap-safety"
 import { TobyworldAdvisory } from "@/components/agent/tobyworld-advisory"
+import { AdvisoryInfoButton } from "@/components/agent/advisory-info-button"
 import type { WalletToken } from "@/app/api/wallet/tokens/route"
 import { BASE_TOKENS } from "@/lib/base-tokens"
 
@@ -447,24 +448,6 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
     setTimeout(pull, 12_000)
   }
 
-  if (!walletAddress) {
-    return (
-      <div className="flex h-full flex-col items-center justify-center py-6">
-        <Coins className="mb-3 h-10 w-10 text-zinc-600" />
-        <p className="text-xs text-zinc-400">Connect a wallet to sweep dust</p>
-      </div>
-    )
-  }
-
-  if (isLoading && !data) {
-    return (
-      <div className="flex h-full flex-col items-center justify-center py-6">
-        <Loader2 className="mb-3 h-6 w-6 animate-spin text-[#e0b23a]" />
-        <p className="text-xs text-zinc-400">Scanning every token on Base...</p>
-      </div>
-    )
-  }
-
   const quotedCount = selectedTokens.filter((t) => status[t.address.toLowerCase()]?.kind === "quoted").length
   // Rows at/above the high-impact line need a typed confirmation before the sweep can be signed.
   const severeRows = selectedTokens.filter((t) => {
@@ -492,22 +475,39 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
             <Zap className="h-3.5 w-3.5 text-yellow-400" />
             Toad Army
           </h3>
+          {data && (
           <p className="text-[10px] text-zinc-500">
             {tokens.length} tokens found · {dust.length} under ${threshold}
             {unpriced.length > 0 && ` · ${unpriced.length} no price`}
             {flagged.length > 0 && ` · ${flagged.length} flagged`}
           </p>
+          )}
         </div>
-        <button
-          onClick={rescanWallet}
-          className="rounded p-1 text-zinc-500 hover:text-[#e0b23a]"
-          aria-label="Rescan wallet"
-          disabled={step === "sweeping"}
-        >
-          <RefreshCw className="h-3.5 w-3.5" />
-        </button>
+        <div className="flex items-center gap-1.5">
+          <AdvisoryInfoButton />
+          <button
+            onClick={rescanWallet}
+            className="inline-flex h-8 w-8 items-center justify-center rounded text-zinc-500 hover:text-[#e0b23a]"
+            aria-label="Rescan wallet"
+            disabled={step === "sweeping" || !walletAddress}
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+          </button>
+        </div>
       </div>
 
+      {!walletAddress ? (
+        <div className="flex flex-1 flex-col items-center justify-center py-6">
+          <Coins className="mb-3 h-10 w-10 text-zinc-600" />
+          <p className="text-xs text-zinc-400">Connect a wallet to sweep dust</p>
+        </div>
+      ) : isLoading && !data ? (
+        <div className="flex flex-1 flex-col items-center justify-center py-6">
+          <Loader2 className="mb-3 h-6 w-6 animate-spin text-[#e0b23a]" />
+          <p className="text-xs text-zinc-400">Scanning every token on Base...</p>
+        </div>
+      ) : (
+      <>
       <p
         className="-mt-1 block flex-shrink-0 text-center font-serif text-[11px] normal-case italic leading-snug text-[#e0b23a]/90"
         title={`@toadgod1017 · ${HEADER_QUOTE.citation} · post ${HEADER_QUOTE.postId}`}
@@ -787,6 +787,8 @@ export function ToadAgentArmySwap({ walletAddress }: ToadAgentArmySwapProps) {
             </>
           )}
         </div>
+      )}
+      </>
       )}
     </div>
   )
