@@ -9,30 +9,18 @@ const POSTER_WEBP = "/images/bg-leaf-e7.webp"
 const POSTER_JPG = "/images/bg-leaf-e7.jpg"
 
 /**
- * Framing (source is 3:4 portrait, 1080×1440; sky + fog are the top ~36%, the leaf spans
- * rows 560–985 and the hand ends near row 1160):
- *  - Portrait phones: cover, anchored top/right so the sky, fog, hood, hand and the whole
- *    leaf (right edge x≈1075) stay in frame. Only the left of the cloak and the sand crop.
- *  - Landscape (≥1:1): plain cover would show only ~47% of the height, so the clip is drawn
- *    at 1240/1440 of its height (rows 0–1240: sky, fog, hood, leaf, hand; cloak hem and sand
- *    cropped), centered, with side edges feathered into a blurred, darkened poster fill.
+ * Framing matches the live still at f6332df: full-bleed object-fit: cover with
+ * object-position 92% 50%, so a 390×844 cover crop of the 3:4 source keeps the
+ * carved leaf and gloved hand in frame on 9:16 phones.
  */
+const BG_OBJECT_POSITION = "92% 50%"
+
 const CSS = `
-.bg-art-fill{display:none;position:absolute;inset:0;width:100%;height:100%;object-fit:cover;
-  transform:scale(1.15);filter:blur(46px) brightness(.6) saturate(.9)}
 .bg-art-media{position:absolute;inset:0}
 .bg-art-media img,.bg-art-media video{position:absolute;inset:0;width:100%;height:100%;
-  object-fit:cover;object-position:100% 0%}
+  object-fit:cover;object-position:${BG_OBJECT_POSITION}}
 .bg-art-media video{opacity:0;transition:opacity 900ms ease}
 .bg-art-media video[data-playing="true"]{opacity:1}
-@media (min-aspect-ratio:1/1){
-  .bg-art-fill{display:block}
-  .bg-art-media{inset:auto;top:0;left:50%;transform:translateX(-50%);
-    height:116.1vh;height:116.1dvh;aspect-ratio:3/4;
-    -webkit-mask-image:linear-gradient(to right,transparent 0,#000 9%,#000 91%,transparent 100%);
-    mask-image:linear-gradient(to right,transparent 0,#000 9%,#000 91%,transparent 100%)}
-  .bg-art-media img,.bg-art-media video{object-fit:fill}
-}
 `
 
 /**
@@ -134,7 +122,6 @@ export function BackgroundArt() {
   return (
     <div className="pointer-events-none fixed inset-0 overflow-hidden bg-[#001F3F]" aria-hidden="true">
       <style>{CSS}</style>
-      <img src={POSTER_JPG} alt="" decoding="async" className="bg-art-fill" />
       <div className="bg-art-media">
         <picture>
           <source srcSet={POSTER_WEBP} type="image/webp" />

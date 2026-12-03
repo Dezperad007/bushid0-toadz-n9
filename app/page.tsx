@@ -2292,6 +2292,7 @@ ${shareUrl}`
                   aria-hidden="true"
                   width={1100}
                   height={249}
+                  priority
                   unoptimized
                   className="h-14 w-auto max-w-full drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)] sm:h-16 lg:h-24"
                 />

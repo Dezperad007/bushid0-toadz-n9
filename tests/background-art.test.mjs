@@ -24,7 +24,11 @@ test("background art plays the E7 video over a WebP/JPEG poster with a 40% navy 
   assert.match(component, /pointer-events-none/)
   assert.match(component, /prefers-reduced-motion/)
   assert.match(component, /visibilitychange/)
-  assert.match(component, /object-position:100% 0%/)
+  assert.match(component, /const BG_OBJECT_POSITION = "92% 50%"/)
+  assert.match(component, /object-fit:cover/)
+  assert.match(component, /object-position:\$\{BG_OBJECT_POSITION\}/)
+  assert.doesNotMatch(component, /bg-art-fill/)
+  assert.doesNotMatch(component, /min-aspect-ratio/)
   // same-origin assets only: no https: image, video or script URLs
   assert.doesNotMatch(component, /https?:\/\//)
 })
