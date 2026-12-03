@@ -3,7 +3,7 @@ import { type NextRequest, NextResponse } from "next/server"
 import { verifySIWESignature, consumeSignatureNonce, isNonceUsed, type SIWEMessage } from "@/lib/siwe-utils"
 import { supabaseServiceRole } from "@/lib/supabase-server"
 import { isWalletBlocked } from "@/lib/wallet-blocklist"
-import { walletFidCandidates } from "@/lib/wallet-fid"
+import { pickWalletFidRow, walletFidCandidates, walletRowBelongsTo } from "@/lib/wallet-fid"
 import { resolveWalletFid } from "@/lib/resolve-wallet-fid"
 import { createWalletSessionToken, WALLET_SESSION_COOKIE, walletSessionCookieOptions } from "@/lib/wallet-session"
 
@@ -75,17 +75,19 @@ export async function POST(request: NextRequest) {
     ).data
 
     if (!existingUser) {
-      const [v2, v1] = walletFidCandidates(address)
+      const candidates = walletFidCandidates(address)
       const { data: byFid, error: fidErr } = await supabaseServiceRole
         .from("user_profiles")
         .select("id, fid, wallet_address, wallet_address_verified")
-        .in("fid", [v2, v1])
+        .in("fid", candidates)
       if (fidErr && fidErr.code !== "PGRST116") {
         console.error("[v0] Error fetching user:", fidErr)
         return NextResponse.json({ error: "Database error" }, { status: 500 })
       }
       const rows = byFid ?? []
-      existingUser = rows.find((r) => r.fid === v1) ?? rows.find((r) => r.fid === v2) ?? null
+      // Only a row bound to this wallet (or still unbound) is reused; a colliding
+      // legacy FID owned by another wallet is never taken over.
+      existingUser = pickWalletFidRow(address, rows)
     }
 
     let userId: string
@@ -93,10 +95,12 @@ export async function POST(request: NextRequest) {
 
     if (existingUser) {
       // User already exists - verify wallet is marked as verified
-      if (!existingUser.wallet_address_verified) {
+      if (!existingUser.wallet_address_verified || !existingUser.wallet_address) {
+        // Bind an unbound legacy row to the wallet that just proved ownership, so
+        // later lookups require this exact wallet.
         await supabaseServiceRole
           .from("user_profiles")
-          .update({ wallet_address_verified: true })
+          .update({ wallet_address_verified: true, ...(existingUser.wallet_address ? {} : { wallet_address: address }) })
           .eq("id", existingUser.id)
       }
       userId = existingUser.id
@@ -121,6 +125,15 @@ export async function POST(request: NextRequest) {
       if (createError && createError.code === "23505") {
         // A row already exists under the canonical pseudo-FID (created by the
         // points system before the wallet signed in) -- link it instead.
+        const { data: current } = await supabaseServiceRole
+          .from("user_profiles")
+          .select("id, fid, wallet_address")
+          .eq("fid", pseudoFid)
+          .maybeSingle()
+        if (current && !walletRowBelongsTo(current, address)) {
+          console.error("[SECURITY] SIWE link refused: pseudo-FID row is bound to a different wallet")
+          return NextResponse.json({ error: "Wallet account conflict. Please contact support." }, { status: 409 })
+        }
         const { data: linked, error: linkError } = await supabaseServiceRole
           .from("user_profiles")
           .update({ wallet_address: address, wallet_address_verified: true })

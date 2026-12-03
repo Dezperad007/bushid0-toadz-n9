@@ -1,7 +1,7 @@
 import { parseJsonBody, badJsonResponse } from "@/lib/json-body"
 import { type NextRequest, NextResponse } from "next/server"
 import { createClient } from "@supabase/supabase-js"
-import { walletFidCandidates } from "@/lib/wallet-fid"
+import { pickWalletFidRow, walletFidCandidates } from "@/lib/wallet-fid"
 import { resolveWalletFid } from "@/lib/resolve-wallet-fid"
 import { escapeIlikeExact } from "@/lib/address-input"
 import { getVerifiedIdentity } from "@/lib/verified-identity"
@@ -119,13 +119,13 @@ export async function POST(request: NextRequest) {
       }
 
       if (!existingUser) {
-        const [v2, v1] = walletFidCandidates(normalizedWallet)
+        const candidates = walletFidCandidates(normalizedWallet)
         const { data: byCanonical } = await supabase
           .from("user_profiles")
           .select("id, fid, wallet_address")
-          .in("fid", [v2, v1])
+          .in("fid", candidates)
         const rows = byCanonical ?? []
-        existingUser = rows.find((r) => r.fid === v1) ?? rows.find((r) => r.fid === v2) ?? null
+        existingUser = pickWalletFidRow(normalizedWallet, rows)
       }
 
       if (existingUser) {

@@ -43,7 +43,14 @@ export async function getVerifiedIdentity(request: Request): Promise<VerifiedIde
   const { getWalletSession } = await import("@/lib/wallet-session")
   const session = getWalletSession(request)
   if (!session) return null
-  const { resolveWalletFid } = await import("@/lib/resolve-wallet-fid")
-  const resolved = await resolveWalletFid(session.wallet)
+  const { resolveWalletFid, WalletFidConflictError } = await import("@/lib/resolve-wallet-fid")
+  let resolved: number
+  try {
+    resolved = await resolveWalletFid(session.wallet)
+  } catch (e) {
+    // A colliding wallet is treated as signed out rather than as another user.
+    if (e instanceof WalletFidConflictError) return null
+    throw e
+  }
   return { kind: "wallet", fid: resolved, wallet: session.wallet }
 }

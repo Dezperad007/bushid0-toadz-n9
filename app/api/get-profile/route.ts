@@ -1,7 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server"
 import { createClient } from "@supabase/supabase-js"
 import { getVerifiedIdentity } from "@/lib/verified-identity"
-import { walletFidCandidates } from "@/lib/wallet-fid"
+import { pickWalletFidRow, walletFidCandidates } from "@/lib/wallet-fid"
 import { escapeIlikeExact, isEthAddressInput } from "@/lib/address-input"
 import { limitRoute } from "@/lib/route-rate-limit"
 
@@ -77,13 +77,13 @@ export async function GET(request: NextRequest) {
       profile = byWallet
 
       if (!profile) {
-        const [v2, v1] = walletFidCandidates(wallet)
+        const candidates = walletFidCandidates(wallet)
         const { data: byCanon } = await supabase
           .from("user_profiles")
           .select(PROFILE_COLS)
-          .in("fid", [v2, v1])
+          .in("fid", candidates)
         const rows = byCanon ?? []
-        profile = rows.find((r) => r.fid === v1) ?? rows.find((r) => r.fid === v2) ?? null
+        profile = pickWalletFidRow(wallet, rows)
       }
     }
 
