@@ -1,66 +1,48 @@
 /**
- * Builder Code for Toad Agent on Base.dev
- * 
- * This code is used for ERC-8021 attribution to track all onchain
- * transactions made by the Bushido Toadz distribution system.
- * 
- * Register your agent at: https://api.base.dev/v1/agents/builder-codes
- * Docs: https://docs.base.org/ai-agents/setup/agent-builder-codes
+ * Base Builder Code for bushidotoadz.world (ERC-8021 transaction attribution).
+ *
+ * The code is public (it ends up in every attributed transaction's calldata), so it is
+ * hardcoded. NEXT_PUBLIC_BUILDER_CODE can override it; anything that is not shaped like
+ * "bc_xxxx" is ignored so a bad env value can never produce a malformed suffix.
+ * Base Dashboard: Settings > Project Settings > Builder Code.
+ * Docs: https://docs.base.org/specifications/builder-codes/for-app-developers
  */
+import { Attribution } from "ox/erc8021"
 
-// Builder Code assigned by Base.dev (will be set after registration)
-// To get your code: POST https://api.base.dev/v1/agents/builder-codes
-// with body: { "walletAddress": "<DISTRIBUTION_WALLET_ADDRESS>" }
-export const BUILDER_CODE = process.env.BUILDER_CODE || ''
+const DEFAULT_BUILDER_CODE = "bc_gnsmr70u"
+const envCode = (process.env.NEXT_PUBLIC_BUILDER_CODE || "").trim()
+export const BUILDER_CODE: string = /^bc_[a-z0-9]{4,32}$/.test(envCode) ? envCode : DEFAULT_BUILDER_CODE
 
-/**
- * Generate ERC-8021 data suffix for transaction attribution
- * 
- * Format: 0x + builder code bytes (without the 'bc_' prefix)
- * This gets appended to transaction data for onchain attribution
- * 
- * @param builderCode - The builder code (e.g., "bc_a1b2c3d4")
- * @returns Hex string to append to transaction data
- */
-export function generateERC8021Suffix(builderCode?: string): string {
-  const code = builderCode || BUILDER_CODE
-  if (!code) return ''
-  
-  // Remove 'bc_' prefix if present and convert to hex
-  const codeWithoutPrefix = code.startsWith('bc_') ? code.slice(3) : code
-  
-  // Convert the code to bytes and create hex suffix
-  // ERC-8021 expects the code as hex bytes appended to tx data
-  const encoder = new TextEncoder()
-  const bytes = encoder.encode(codeWithoutPrefix)
-  const hex = Array.from(bytes).map(b => b.toString(16).padStart(2, '0')).join('')
-  
-  return hex
+/** The full ERC-8021 suffix: codes + length byte + schema id 0 + the 16-byte 0x8021... marker. */
+export const DATA_SUFFIX = Attribution.toDataSuffix({ codes: [BUILDER_CODE] }) as `0x${string}`
+
+/** The last 16 bytes of every ERC-8021 suffix. */
+export const ERC_8021_MARKER = "80218021802180218021802180218021"
+
+/** EIP-5792 wallet_sendCalls capability. optional:true lets wallets that don't know it ignore it. */
+export const DATA_SUFFIX_CAPABILITY = { dataSuffix: { value: DATA_SUFFIX, optional: true } } as const
+
+/** True when this calldata already ends with an ERC-8021 suffix. */
+export function hasBuilderSuffix(data: string): boolean {
+  return data.toLowerCase().endsWith(ERC_8021_MARKER)
 }
 
 /**
- * Append ERC-8021 attribution to transaction data
- * 
- * @param txData - Original transaction data (hex string)
- * @param builderCode - Optional builder code override
- * @returns Transaction data with ERC-8021 suffix
+ * Append the builder-code suffix to contract-call calldata (swap, approve, ERC-20 transfer).
+ * Empty calldata ("" or "0x", i.e. a plain native ETH transfer) is returned untouched: adding data to a
+ * transfer whose recipient is a contract or an EIP-7702 account can make it revert.
+ * Safe to call twice (a suffix is never added on top of a suffix).
  */
-export function appendBuilderAttribution(txData: string, builderCode?: string): string {
-  const suffix = generateERC8021Suffix(builderCode)
-  if (!suffix) return txData
-  
-  // Ensure txData starts with 0x
-  const normalizedData = txData.startsWith('0x') ? txData : `0x${txData}`
-  
-  return `${normalizedData}${suffix}`
+export function appendBuilderAttribution(data: string): string {
+  if (!data || data === "0x" || data.length <= 2) return data
+  const d = data.startsWith("0x") ? data : `0x${data}`
+  if (hasBuilderSuffix(d)) return d
+  return d + DATA_SUFFIX.slice(2)
 }
 
 /**
- * Register agent with Base.dev and get a Builder Code
- * Call this once during setup to get your code
- * 
- * @param walletAddress - The agent's wallet address
- * @returns The builder code or null if registration failed
+ * Register an agent wallet with Base.dev and get a Builder Code (operator-only one-time setup, used by
+ * /api/agent/register-builder-code). Not needed for the app's own code above.
  */
 export async function registerForBuilderCode(walletAddress: string): Promise<string | null> {
   try {
@@ -69,12 +51,12 @@ export async function registerForBuilderCode(walletAddress: string): Promise<str
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ walletAddress }),
     })
-    
+
     if (!response.ok) {
       console.error('[v0] Failed to register for builder code:', response.status)
       return null
     }
-    
+
     const data = await response.json()
     return data.builderCode
   } catch (error) {

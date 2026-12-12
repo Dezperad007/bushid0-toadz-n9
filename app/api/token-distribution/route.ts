@@ -3,7 +3,7 @@ import { ethers } from "ethers"
 import { isWalletBlocked } from "@/lib/wallet-blocklist"
 import { isInternalRequest } from "@/lib/internal-auth"
 import { validateDistributionRequest } from "@/lib/token-distribution-limits"
-import { appendBuilderAttribution, BUILDER_CODE } from "@/lib/builder-code"
+import { appendBuilderAttribution } from "@/lib/builder-code"
 
 const BASE_RPCS = ["https://mainnet.base.org", "https://base.llamarpc.com", "https://1rpc.io/base"]
 
@@ -260,12 +260,7 @@ export async function POST(request: NextRequest): Promise<NextResponse<TokenDist
 
     // Encode transfer with ERC-8021 Builder Code attribution
     const transferData = iface.encodeFunctionData("transfer", [recipientAddress, tokenAmountWei])
-    const attributedData = BUILDER_CODE 
-      ? appendBuilderAttribution(transferData) 
-      : transferData
-    
-    if (BUILDER_CODE) {
-    }
+    const attributedData = appendBuilderAttribution(transferData)
 
     // Build and sign tx
     const tx = ethers.Transaction.from({

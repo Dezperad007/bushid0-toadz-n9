@@ -14,6 +14,7 @@
  */
 
 import { compareBuildToShown, validateSwapTxs, type ImpactLevel } from "./swap-limits"
+import { appendBuilderAttribution, DATA_SUFFIX_CAPABILITY } from "./builder-code"
 
 export const BASE_CHAIN_ID_HEX = "0x2105"
 export const BASE_CHAIN_ID = 8453
@@ -162,7 +163,8 @@ export async function sendSequential(
         {
           from: wallet,
           to: tx.to,
-          data: tx.data,
+          // Base Builder Code (ERC-8021): contract calls only; empty data stays empty.
+          data: appendBuilderAttribution(tx.data),
           value: toHexQuantity(tx.value),
           ...(tx.gas ? { gas: toHexQuantity(tx.gas) } : {}),
         },
@@ -316,6 +318,8 @@ export async function sendBatch(provider: Eip1193Provider, wallet: string, txs: 
     data: tx.data,
     value: toHexQuantity(tx.value),
   }))
+  // Base Builder Code (ERC-8021): the wallet appends the suffix; wallets that do not know the capability skip it.
+  const hasContractCall = calls.some((c) => !!c.data && c.data !== "0x")
   const res = await provider.request({
     method: "wallet_sendCalls",
     params: [
@@ -325,6 +329,7 @@ export async function sendBatch(provider: Eip1193Provider, wallet: string, txs: 
         from: wallet,
         atomicRequired: true,
         calls,
+        ...(hasContractCall ? { capabilities: DATA_SUFFIX_CAPABILITY } : {}),
       },
     ],
   })

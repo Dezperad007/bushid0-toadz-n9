@@ -4,6 +4,7 @@ import { useCallback, useContext, useEffect, useState } from "react"
 import { PrivyBridgeContext } from "@/lib/privy/react-context"
 import { useFarcasterSDK } from "@/hooks/use-farcaster-sdk"
 import { prepareSigner, toHexQuantity, waitForSwap } from "@/lib/wallet-tx"
+import { appendBuilderAttribution } from "@/lib/builder-code"
 import { WalletHome } from "./wallet-home"
 import { WalletReceive } from "./wallet-receive"
 import { WalletSend } from "./wallet-send"
@@ -59,7 +60,7 @@ export function WalletPanel({ address, onSwap, onAsk }: { address: string; onSwa
   const sign = useCallback(
     async (tx: { to: string; data: string; value: string }) => {
       const provider = await prepareSigner(sdk, address)
-      return provider.request({ method: "eth_sendTransaction", params: [{ from: address, to: tx.to, data: tx.data, value: toHexQuantity(tx.value) }] })
+      return provider.request({ method: "eth_sendTransaction", params: [{ from: address, to: tx.to, data: appendBuilderAttribution(tx.data), value: toHexQuantity(tx.value) }] })
     },
     [sdk, address],
   )

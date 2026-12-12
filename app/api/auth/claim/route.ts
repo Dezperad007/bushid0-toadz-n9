@@ -9,6 +9,7 @@ import { ethers } from "ethers"
 import { isWalletBlocked } from "@/lib/wallet-blocklist"
 import { resolveWalletFid } from "@/lib/resolve-wallet-fid"
 import { broadcastSignedTx } from "@/lib/claim-broadcast"
+import { appendBuilderAttribution } from "@/lib/builder-code"
 import { track } from "@/lib/activity-tracker"
 import { targetUsdForPoints } from "@/lib/claim-payout"
 import {
@@ -992,7 +993,7 @@ async function handleClaim(request: NextRequest) {
         chainId: 8453, // Base mainnet
         nonce,
         to: selectedToken.contractAddress,
-        data: transferData,
+        data: appendBuilderAttribution(transferData), // Base Builder Code (ERC-8021)
         value: 0n,
         gasLimit: GAS_LIMIT,
         maxFeePerGas,
