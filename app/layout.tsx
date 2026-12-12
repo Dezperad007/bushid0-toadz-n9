@@ -8,6 +8,8 @@ import { MobileErrorBoundary } from "@/components/mobile-error-boundary"
 import { Providers } from "./providers"
 import { ToadAgentChat } from "@/components/toad-agent-chat"
 import { WebPushPrompt } from "@/components/push/web-push-prompt"
+import { Analytics } from "@vercel/analytics/next"
+import { SpeedInsights } from "@vercel/speed-insights/next"
 
 const raleway = Raleway({ subsets: ["latin"], variable: "--font-raleway" })
 const cinzel = Cinzel({ subsets: ["latin"], variable: "--font-cinzel" })
@@ -184,6 +186,8 @@ export default function RootLayout({
             </Providers>
           </MobileErrorBoundary>
         </ErrorBoundary>
+        <Analytics />
+        <SpeedInsights />
       </body>
     </html>
   )
