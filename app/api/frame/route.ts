@@ -49,7 +49,7 @@ export async function GET(request: NextRequest) {
         <meta name="twitter:image" content="${sharedImageUrl}" />
       </head>
       <body style="font-family: Arial, sans-serif; padding: 20px; background: #001F3F; color: white; text-align: center;">
-        <h1>🐸 Bushido Toadz</h1>
+        <h1>🌀 Bushido Toadz</h1>
         <p>Ancient Toad Wisdom Awaits</p>
         <p>Track your TOBY & TABOSHI token holdings</p>
         <a href="${baseUrl}" style="color: #e0b23a; text-decoration: none;">
@@ -146,7 +146,7 @@ export async function POST(request: NextRequest) {
             <meta name="fc:frame" content='${JSON.stringify(defaultEmbed)}' />
           </head>
           <body style="font-family: Arial, sans-serif; padding: 20px; background: #001F3F; color: white; text-align: center;">
-            <h1>🐸 Bushido Toadz</h1>
+            <h1>🌀 Bushido Toadz</h1>
             <p>Ancient Toad Wisdom</p>
             <p>Track your TOBY & TABOSHI token holdings</p>
           </body>

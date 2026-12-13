@@ -50,12 +50,12 @@ export function UserIdentity({ address, fid, username, displayName, pfpUrl, size
               const target = e.target as HTMLImageElement
               target.style.display = "none"
               if (target.parentElement) {
-                target.parentElement.innerHTML = `<div class="w-full h-full flex items-center justify-center bg-[#0b2d57] text-[#e0b23a]/80" aria-hidden="true">🐸</div>`
+                target.parentElement.innerHTML = `<div class="w-full h-full flex items-center justify-center bg-[#0b2d57] text-[#e0b23a]/80" aria-hidden="true">🌀</div>`
               }
             }}
           />
         ) : (
-          <div className="w-full h-full flex items-center justify-center bg-[#0b2d57] text-[#e0b23a]/80" aria-hidden="true">🐸</div>
+          <div className="w-full h-full flex items-center justify-center bg-[#0b2d57] text-[#e0b23a]/80" aria-hidden="true">🌀</div>
         )}
       </div>
       <div className="flex-1 min-w-0">

@@ -41,7 +41,7 @@ export function NotificationsClient() {
         },
         body: JSON.stringify({
           notificationId: `broadcast-${Date.now()}`,
-          title: "🐸 Toad Update!",
+          title: "🌀 Toad Update!",
           body: "New holder data available!",
           targetUrl: window.location.origin,
         }),
