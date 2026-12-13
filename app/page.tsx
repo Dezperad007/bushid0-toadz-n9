@@ -1175,7 +1175,7 @@ export default function BushidoToadzHome() {
       const shareUrl = `${baseUrl}/?lore=keeper2`
 
       // Mystical Toad Lore Share Text
-      const shareText = `🌀 three elements. one pond. 🐸
+      const shareText = `🌀 three elements. one pond. 🍃
 
 🟦 toby · the blue current · ${holderCounts.tobyMarketCap} mc
 🍃 taboshi · the leaf of growth · ${holderCounts.taboshiMarketCap} mc
@@ -1305,7 +1305,7 @@ ${shareUrl}`
       const usd = Number(claimedLoot.estimatedValueUSD) || 0
       const shareUrl = `${baseUrl}/share/claim?symbol=${encodeURIComponent(visual.symbol)}&amount=${amount}&usd=${usd}`
 
-      const shareText = `ᛟ the elemental runes have spoken.\n\n${visual.symbol === "TOBY" ? "🟦" : visual.symbol === "PATIENCE" ? "🔺" : visual.symbol === "BUSHID0TOADZ7" ? "🌀" : "🍃"} ${formatTokenAmount(amount)} ${visual.displayName} (${formatUsd(usd)}) gathered from the sacred pond 🐸\n\neasy to claim. difficult to own. ⛩️ cast yours, toadgang.`
+      const shareText = `ᛟ the elemental runes have spoken.\n\n${visual.symbol === "TOBY" ? "🟦" : visual.symbol === "PATIENCE" ? "🔺" : visual.symbol === "BUSHID0TOADZ7" ? "🌀" : "🍃"} ${formatTokenAmount(amount)} ${visual.displayName} (${formatUsd(usd)}) gathered from the sacred pond 🍃\n\neasy to claim. difficult to own. ⛩️ cast yours, toadgang.`
 
       // Share chain: in-app cast composer (Warpcast + Base App) -> native share
       // sheet -> clipboard -> open a web composer. Coinbase Wallet / Base webviews

@@ -685,7 +685,7 @@ function LeaderboardContent() {
             </ol>
           ) : (
             <div className="rounded-xl border border-dashed border-[#e0b23a]/40 py-12 text-center">
-              <div className="text-5xl mb-3" aria-hidden="true">{"🐸"}</div>
+              <div className="text-5xl mb-3" aria-hidden="true">{"🌀"}</div>
               <div className="text-xl font-semibold mb-2">{searchTerm ? "no toad by that name" : "the pond is quiet"}</div>
               <div className="text-sky-100/60">
                 {searchTerm ? "Try a different username or FID." : "Be the first toad on the leaderboard. 🔺"}

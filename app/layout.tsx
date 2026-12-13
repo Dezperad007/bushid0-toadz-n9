@@ -60,7 +60,7 @@ export const metadata: Metadata = {
   openGraph: {
     title: "BushidØ Toadz - be bushido • study toad lore",
     description:
-      "🐸 be bushido. study the lore. 🟦 toby · 🍃 taboshi · 🔺 patience — live markets, daily riddles, elemental runes and points for the toadgang. ⛩️",
+      "🌀 be bushido. study the lore. 🟦 toby · 🍃 taboshi · 🔺 patience — live markets, daily riddles, elemental runes and points for the toadgang. ⛩️",
     url: baseUrl,
     siteName: "BushidØ Toadz",
     images: [
@@ -78,7 +78,7 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     title: "BushidØ Toadz - be bushido • study toad lore",
     description:
-      "🐸 be bushido. study the lore. 🟦 toby · 🍃 taboshi · 🔺 patience — live markets, daily riddles, elemental runes and points for the toadgang. ⛩️",
+      "🌀 be bushido. study the lore. 🟦 toby · 🍃 taboshi · 🔺 patience — live markets, daily riddles, elemental runes and points for the toadgang. ⛩️",
     images: [`${baseUrl}/bushido-toadz-og.jpg`],
     creator: "@Bushid0toadz7",
     site: "@Bushid0toadz7",

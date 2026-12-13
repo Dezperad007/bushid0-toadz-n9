@@ -291,7 +291,7 @@ export default function GamePage() {
           </Link>
 
           <h1 className="text-4xl font-bold bg-gradient-to-b from-[#f0c75a] to-[#e0b23a] bg-clip-text text-transparent">
-            🐸 SuperToby Adventure
+            🌀 SuperToby Adventure
           </h1>
           <p className="text-gray-300">Jump, collect treasures, and climb the leaderboard!</p>
           <p className="text-sm text-[#e0b23a]">💫 All scores sync to the main Bushid0 Toadz leaderboard</p>
@@ -454,7 +454,7 @@ export default function GamePage() {
               <li>💎 Collect treasures for bonus points</li>
               <li>🏆 Play daily to build your streak</li>
               <li>⚡ Master the timing for perfect jumps</li>
-              <li>🐸 Every game counts toward your Bushid0 rank!</li>
+              <li>🌀 Every game counts toward your Bushid0 rank!</li>
             </ul>
           </CardContent>
         </Card>
