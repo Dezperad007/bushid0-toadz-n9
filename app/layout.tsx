@@ -20,8 +20,8 @@ const logoUrl = `${baseUrl}/bushido-toadz-logo.png`
 export const metadata: Metadata = {
   title: "BushidØ Toadz - be bushido • study toad lore",
   description:
-    "be bushido • study toad lore - live TOBY, TABOSHI and PATIENCE market data, daily riddles, points and rewards. Discover ancient toad lore!",
-  keywords: ["TOBY", "TABOSHI", "PATIENCE", "Base", "Farcaster", "Toad", "Bushido Toadz", "Bushido"],
+    "A community-made bushido toadz7 app on Base, inspired by Toadgod and Tobyworld lore, with daily riddles, lore, a leaderboard, a game and a vault.",
+  keywords: ["bushido toadz7", "Base", "Farcaster", "Toad", "Bushido Toadz", "Bushido", "Tobyworld", "lore"],
   authors: [{ name: "Toad Gang" }],
   creator: "Toad Gang",
   publisher: "Toad Gang",
@@ -60,7 +60,7 @@ export const metadata: Metadata = {
   openGraph: {
     title: "BushidØ Toadz - be bushido • study toad lore",
     description:
-      "🌀 be bushido. study the lore. 🟦 toby · 🍃 taboshi · 🔺 patience — live markets, daily riddles, elemental runes and points for the toadgang. ⛩️",
+      "🌀 be bushido. study the lore. daily riddles, lore, a leaderboard, a game and a vault for the toadgang. ⛩️",
     url: baseUrl,
     siteName: "BushidØ Toadz",
     images: [
@@ -78,7 +78,7 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     title: "BushidØ Toadz - be bushido • study toad lore",
     description:
-      "🌀 be bushido. study the lore. 🟦 toby · 🍃 taboshi · 🔺 patience — live markets, daily riddles, elemental runes and points for the toadgang. ⛩️",
+      "🌀 be bushido. study the lore. daily riddles, lore, a leaderboard, a game and a vault for the toadgang. ⛩️",
     images: [`${baseUrl}/bushido-toadz-og.jpg`],
     creator: "@Bushid0toadz7",
     site: "@Bushid0toadz7",
