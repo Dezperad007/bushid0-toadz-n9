@@ -290,8 +290,12 @@ export default function GamePage() {
             </Button>
           </Link>
 
-          <h1 className="text-4xl font-bold bg-gradient-to-b from-[#f0c75a] to-[#e0b23a] bg-clip-text text-transparent">
-            🟦 SuperToby Adventure
+          <h1 className="text-4xl font-bold">
+            {/* Emoji sits outside the gold gradient: bg-clip-text + transparent fill would recolour it. */}
+            <span aria-hidden="true">🟦</span>{" "}
+            <span className="bg-gradient-to-b from-[#f0c75a] to-[#e0b23a] bg-clip-text text-transparent">
+              SuperToby Adventure
+            </span>
           </h1>
           <p className="text-gray-300">Jump, collect treasures, and climb the leaderboard!</p>
           <p className="text-sm text-[#e0b23a]">💫 All scores sync to the main Bushid0 Toadz leaderboard</p>
