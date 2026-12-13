@@ -51,7 +51,7 @@ export async function GET(request: NextRequest) {
       <body style="font-family: Arial, sans-serif; padding: 20px; background: #001F3F; color: white; text-align: center;">
         <h1>🌀 Bushido Toadz</h1>
         <p>Ancient Toad Wisdom Awaits</p>
-        <p>Track your TOBY & TABOSHI token holdings</p>
+        <p>Daily riddles, lore, a leaderboard, a game and a vault</p>
         <a href="${baseUrl}" style="color: #e0b23a; text-decoration: none;">
           → Open Mini App
         </a>
@@ -148,7 +148,7 @@ export async function POST(request: NextRequest) {
           <body style="font-family: Arial, sans-serif; padding: 20px; background: #001F3F; color: white; text-align: center;">
             <h1>🌀 Bushido Toadz</h1>
             <p>Ancient Toad Wisdom</p>
-            <p>Track your TOBY & TABOSHI token holdings</p>
+            <p>Daily riddles, lore, a leaderboard, a game and a vault</p>
           </body>
         </html>
       `

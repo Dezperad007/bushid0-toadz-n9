@@ -1,7 +1,7 @@
 {
   "name": "BushidØ Toadz",
   "short_name": "BushidØ Toadz",
-  "description": "Live TOBY, TABOSHI, PATIENCE and BUSHID0TOADZ7 market data, daily riddles, points and rewards on Base",
+  "description": "A community-made bushido toadz7 app on Base, inspired by Toadgod and Tobyworld lore, with daily riddles, lore, a leaderboard, a game and a vault.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#001F3F",

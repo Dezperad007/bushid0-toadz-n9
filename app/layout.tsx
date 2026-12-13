@@ -20,8 +20,8 @@ const logoUrl = `${baseUrl}/bushido-toadz-logo.png`
 export const metadata: Metadata = {
   title: "BushidØ Toadz - be bushido • study toad lore",
   description:
-    "be bushido • study toad lore - live TOBY, TABOSHI and PATIENCE market data, daily riddles, points and rewards. Discover ancient toad lore!",
-  keywords: ["TOBY", "TABOSHI", "PATIENCE", "Base", "Farcaster", "Toad", "Bushido Toadz", "Bushido"],
+    "A community-made bushido toadz7 app on Base, inspired by Toadgod and Tobyworld lore, with daily riddles, lore, a leaderboard, a game and a vault.",
+  keywords: ["bushido toadz7", "Base", "Farcaster", "Toad", "Bushido Toadz", "Bushido", "Tobyworld", "lore"],
   authors: [{ name: "Toad Gang" }],
   creator: "Toad Gang",
   publisher: "Toad Gang",
