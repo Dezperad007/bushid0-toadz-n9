@@ -29,8 +29,8 @@ export async function generateMetadata({ searchParams }: { searchParams: SearchP
     ? `${formatTokenAmount(amount)} ${visual.displayName} claimed (${formatUsd(usd)})`
     : "Elemental claim · BushidØ Toadz"
   const description = hasClaim
-    ? `${visual.tagline}. A community-made bushido toadz7 app on Base. Daily riddles, lore, a leaderboard, a game and a vault.`
-    : "A community-made bushido toadz7 app on Base. Daily riddles, lore, a leaderboard, a game and a vault."
+    ? `${visual.tagline}. Claim your own elemental tokens on BushidØ Toadz.`
+    : "Earn points with your toads, then cast the elemental runes to claim TOBY, TABOSHI or PATIENCE on BushidØ Toadz."
 
   return {
     title,

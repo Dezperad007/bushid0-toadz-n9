@@ -37,7 +37,7 @@ export async function GET(request: NextRequest) {
         
         <!-- Open Graph Meta Tags with Mystical Scroll -->
         <meta property="og:title" content="BushidØ Toadz · be bushido, study the lore" />
-        <meta property="og:description" content="🌀 be bushido. study the lore. daily riddles, lore, a leaderboard, a game and a vault for the toadgang." />
+        <meta property="og:description" content="🟦 toby · 🍃 taboshi · 🔺 patience — live markets, daily riddles and elemental rewards for the toadgang." />
         <meta property="og:image" content="${sharedImageUrl}" />
         <meta property="og:url" content="${baseUrl}" />
         <meta property="og:type" content="website" />
@@ -45,7 +45,7 @@ export async function GET(request: NextRequest) {
         <!-- Twitter Card Meta Tags with Mystical Scroll -->
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:title" content="BushidØ Toadz · be bushido, study the lore" />
-        <meta name="twitter:description" content="🌀 be bushido. study the lore. daily riddles, lore, a leaderboard, a game and a vault." />
+        <meta name="twitter:description" content="🟦 toby · 🍃 taboshi · 🔺 patience — daily riddles and elemental rewards." />
         <meta name="twitter:image" content="${sharedImageUrl}" />
       </head>
       <body style="font-family: Arial, sans-serif; padding: 20px; background: #001F3F; color: white; text-align: center;">
