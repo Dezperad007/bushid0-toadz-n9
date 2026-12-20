@@ -50,6 +50,8 @@ export function WebPushPrompt() {
   // share modal is open. Don't cover it (not a dismissal; may show on a later visit).
   if (!note && (shareOpen || gamePlaying || peekNotifShareIntent())) return null
   if (!note && typeof window !== "undefined" && window.location.pathname.startsWith("/share/")) return null
+  // The game page keeps its own preview and play controls clear; the prompt still appears on the rest of the site.
+  if (!note && typeof window !== "undefined" && window.location.pathname.startsWith("/game")) return null
   if (!note && !shouldShowPushPrompt({ ...status, dismissed: promptDismissed() })) return null
 
   const close = () => {

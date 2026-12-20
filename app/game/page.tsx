@@ -476,7 +476,7 @@ export default function GamePage() {
                         </video>
                       )}
                       <div className="absolute inset-0 bg-gradient-to-t from-[#000d1a] via-[#001126]/25 to-transparent" />
-                      <div className="absolute inset-x-0 bottom-0 flex flex-col items-center gap-3 px-4 pb-6 pt-16">
+                      <div className="absolute inset-x-0 bottom-0 flex flex-col items-center gap-2 px-4 pb-5 pt-10">
                         <span className="flex h-16 w-16 items-center justify-center rounded-full bg-gradient-to-b from-[#f0c75a] via-[#e0b23a] to-[#b8891f] text-[#001F3F] shadow-[0_0_28px_rgba(224,178,58,0.45)] transition-transform group-hover:scale-105">
                           <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
                             <path d="M8 5.5v13l11-6.5-11-6.5Z" fill="currentColor" />
@@ -488,7 +488,7 @@ export default function GamePage() {
                     </div>
                   </button>
                 ) : (
-                  <div className="relative aspect-[2/3] w-full max-h-[min(78vh,720px)] bg-[#87c4ef]">
+                  <div className="relative h-[min(78vh,calc(100dvh-12.5rem))] w-full bg-[#0b1a2e]">
                     <iframe
                       src="https://remix.gg/g/3BHad0pbcIn1?embed=1"
                       className="absolute inset-0 h-full w-full border-0"
