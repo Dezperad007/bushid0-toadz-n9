@@ -407,6 +407,20 @@ export default function GamePage() {
 
           <div className="grid gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(280px,0.85fr)] lg:items-start">
             <section className="space-y-3">
+              {showGame && (
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <Button
+                    onClick={endSession}
+                    className="metal-blue min-h-11 flex-1 font-semibold"
+                  >
+                    End run
+                  </Button>
+                  <div className="flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg border border-[#e0b23a]/40 bg-[#e0b23a]/10 px-3 text-sm font-semibold text-[#e0b23a]">
+                    <span className="h-2 w-2 animate-pulse rounded-full bg-[#e0b23a]" />
+                    Game active
+                  </div>
+                </div>
+              )}
               <div className="overflow-hidden rounded-2xl border border-[#e0b23a]/35 bg-[#001F3F] shadow-[0_0_32px_rgba(224,178,58,0.12)]">
                 {!showGame ? (
                   <button
@@ -415,7 +429,7 @@ export default function GamePage() {
                     aria-label="Play SuperToby"
                     className="group relative block w-full cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#e0b23a]/60"
                   >
-                    <div className="relative aspect-[3/4] w-full sm:aspect-[4/5] lg:aspect-[3/4]">
+                    <div className="relative mx-auto aspect-[3/4] w-full max-h-[min(72vh,640px)] max-w-[480px]">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
                         src="/supertoby-gameplay-preview-animation-with-jumping-.jpg"
@@ -430,12 +444,12 @@ export default function GamePage() {
                           </svg>
                         </span>
                         <span className="font-serif text-lg tracking-wide text-[#fff1b8]">Play SuperToby</span>
-                        <span className="text-[11px] uppercase tracking-[0.28em] text-[#e0b23a]/85">preview · tap to start</span>
+                        <span className="text-xs uppercase tracking-[0.22em] text-[#e0b23a]">preview · tap to start</span>
                       </div>
                     </div>
                   </button>
                 ) : (
-                  <div className="relative w-full" style={{ paddingBottom: "177.78%", height: 0 }}>
+                  <div className="relative mx-auto h-[min(78vh,720px)] w-full max-w-[480px] bg-[#7eb6e8]">
                     <iframe
                       src="https://remix.gg/g/3BHad0pbcIn1?embed=1"
                       className="absolute inset-0 h-full w-full border-0"
@@ -447,26 +461,13 @@ export default function GamePage() {
                 )}
               </div>
 
-              {!showGame ? (
+              {!showGame && (
                 <Button
                   onClick={() => void beginPlay()}
                   className="metal-gold min-h-12 w-full py-6 font-serif text-lg font-semibold tracking-wide"
                 >
                   Play SuperToby Now
                 </Button>
-              ) : (
-                <div className="flex flex-col gap-2 sm:flex-row">
-                  <div className="flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg border border-[#e0b23a]/40 bg-[#e0b23a]/10 px-3 text-sm font-semibold text-[#e0b23a]">
-                    <span className="h-2 w-2 animate-pulse rounded-full bg-[#e0b23a]" />
-                    Game active
-                  </div>
-                  <Button
-                    onClick={endSession}
-                    className="metal-blue min-h-11 flex-1 font-semibold"
-                  >
-                    End run
-                  </Button>
-                </div>
               )}
 
               {lastReceivedScore !== null && (
