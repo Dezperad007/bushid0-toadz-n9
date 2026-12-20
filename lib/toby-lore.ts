@@ -505,14 +505,24 @@ export const RIDDLE_IMAGE_FILES: Record<string, string> = {
   "roots-split-stone": "roots-split-stone.jpg",
   "wall-of-worry": "wall-of-worry.jpg",
   "three-sisters": "three-sisters.jpg",
-  // Newer riddles reuse the existing art where the scene fits; the rest use the app OG card.
-  "sacred-pond": "the-disciplined-toad.jpg",
-  "hush-before-dawn": "the-mist.jpg",
-  "toad-lore": "the-scroll.jpg",
-  "the-prophecy": "the-scroll.jpg",
-  "tobyworld-wakes": "torii-gate.jpg",
-  "the-stone": "seven-sevens.jpg",
-  "toadgod": "satoby.jpg",
+  // Dedicated art for the remaining riddles. Older files stay mapped to the riddles they were made for.
+  "blue-toad": "blue-toad.jpg",
+  "taboshi-leaf": "taboshi-leaf.jpg",
+  "patience": "patience.jpg",
+  "lily-pad": "lily-pad.jpg",
+  "bushido-code": "bushido-code.jpg",
+  "small-gift": "small-gift.jpg",
+  "leaf-and-key": "leaf-and-key.jpg",
+  "the-kiribako": "the-kiribako.jpg",
+  "fallen-frogs": "fallen-frogs.jpg",
+  "lore-land": "lore-land.jpg",
+  "the-prophecy": "the-prophecy.jpg",
+  "toad-lore": "toad-lore.jpg",
+  "the-stone": "the-stone.jpg",
+  "tobyworld-wakes": "tobyworld-wakes.jpg",
+  "toadgod": "toadgod.jpg",
+  "sacred-pond": "sacred-pond.jpg",
+  "hush-before-dawn": "hush-before-dawn.jpg",
 }
 
 export const RIDDLE_FALLBACK_IMAGE = "/bushido-toadz-og.jpg"
