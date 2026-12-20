@@ -1,9 +1,18 @@
 import { parseJsonBody, badJsonResponse } from "@/lib/json-body"
 import { type NextRequest, NextResponse } from "next/server"
 import { pointsDatabase, supabase } from "@/lib/database"
-import { resolveWalletFid } from "@/lib/resolve-wallet-fid"
 import { escapeIlikeExact } from "@/lib/address-input"
 import { getVerifiedIdentity } from "@/lib/verified-identity"
+import { limitRoute } from "@/lib/route-rate-limit"
+import {
+  GAME_PLAY_RULES,
+  clampPlayDelta,
+  isCompletedRun,
+  parseGameScore,
+  pointsAfterDailyCap,
+  pointsForRun,
+  sessionAgeSeconds,
+} from "@/lib/game-play-policy"
 
 // Force dynamic rendering
 export const dynamic = "force-dynamic"
@@ -46,13 +55,185 @@ interface UserGameStats {
   lastPlayed: string
 }
 
+type SessionMeta = {
+  sessionId?: string
+  status?: string
+  startedAt?: string
+  closedAt?: string
+}
+
+async function primaryFidFor(fid: number): Promise<number> {
+  try {
+    const { data: row } = await supabase
+      .from("user_profiles")
+      .select("fid, is_primary, linked_fid")
+      .eq("fid", fid)
+      .maybeSingle()
+    if (row && row.is_primary === false && row.linked_fid) {
+      const { data: primary } = await supabase
+        .from("user_profiles")
+        .select("fid")
+        .eq("fid", row.linked_fid)
+        .maybeSingle()
+      if (primary?.fid) return primary.fid
+    }
+  } catch (e) {
+    console.warn("[game-stats] primary-row lookup failed; using session fid", e)
+  }
+  return fid
+}
+
+function utcDayStartIso(now = Date.now()): string {
+  const d = new Date(now)
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate())).toISOString()
+}
+
+async function loadCaller(identity: { kind: "farcaster" | "wallet"; fid: number; wallet?: string }) {
+  const fid = identity.kind === "wallet" ? await primaryFidFor(identity.fid) : identity.fid
+  let user = await pointsDatabase.getUser(fid)
+  if (!user && identity.kind === "farcaster") {
+    user = await pointsDatabase.getOrCreateUser(fid)
+  }
+  if (!user && identity.kind === "wallet" && identity.wallet) {
+    user = await pointsDatabase.getOrCreateUser(fid, {
+      username: `@${identity.wallet.slice(0, 8)}`,
+      display_name: "Base User",
+      wallet_address: identity.wallet,
+    })
+    if (user && !user.wallet_address) {
+      await pointsDatabase.updateUserWallet(fid, identity.wallet)
+      user.wallet_address = identity.wallet
+    }
+  }
+  if (!user && identity.kind === "wallet") {
+    const { data } = await supabase
+      .from("user_profiles")
+      .select("*")
+      .ilike("wallet_address", escapeIlikeExact(identity.wallet || ""))
+      .maybeSingle()
+    user = data
+  }
+  return { fid, user }
+}
+
+async function rewardSnapshot(fid: number) {
+  const dayStart = utcDayStartIso()
+  const hourAgo = new Date(Date.now() - 60 * 60 * 1000).toISOString()
+  const { data } = await supabase
+    .from("user_activities")
+    .select("activity_type, points_earned, created_at")
+    .eq("fid", fid)
+    .in("activity_type", ["game_score"])
+    .gte("created_at", dayStart)
+  const today = data || []
+  const pointsEarnedToday = today.reduce((sum, row) => sum + (Number(row.points_earned) || 0), 0)
+  const gamesToday = today.length
+  const gamesThisHour = today.filter((row) => row.created_at >= hourAgo).length
+  return {
+    pointsEarnedToday,
+    pointsRemainingToday: Math.max(0, GAME_PLAY_RULES.dailyPointsCap - pointsEarnedToday),
+    gamesToday,
+    gamesRemainingToday: Math.max(0, GAME_PLAY_RULES.maxScoredGamesPerDay - gamesToday),
+    gamesThisHour,
+    dailyPointsCap: GAME_PLAY_RULES.dailyPointsCap,
+    maxScoredGamesPerDay: GAME_PLAY_RULES.maxScoredGamesPerDay,
+    maxScoredGamesPerHour: GAME_PLAY_RULES.maxScoredGamesPerHour,
+  }
+}
+
+async function findOpenSession(fid: number) {
+  const { data, error } = await supabase
+    .from("user_activities")
+    .select("id, metadata, created_at")
+    .eq("fid", fid)
+    .eq("activity_type", "game_session")
+    .order("created_at", { ascending: false })
+    .limit(8)
+  if (error) throw error
+  return (data || []).find((row) => (row.metadata as SessionMeta | null)?.status === "open") || null
+}
+
+async function closeSession(id: string, fid: number, metadata: SessionMeta, extra: SessionMeta = {}) {
+  const closed = {
+    ...metadata,
+    ...extra,
+    status: "closed",
+    closedAt: new Date().toISOString(),
+  }
+  const { data, error } = await supabase
+    .from("user_activities")
+    .update({ metadata: closed })
+    .eq("id", id)
+    .eq("fid", fid)
+    .filter("metadata->>status", "eq", "open")
+    .select("id")
+  if (error) throw error
+  return !!(data && data.length > 0)
+}
+
+async function syncLeaderboard(user: {
+  fid: number
+  wallet_address?: string | null
+  username?: string | null
+  display_name?: string | null
+  pfp_url?: string | null
+  games_played?: number | null
+  total_score?: number | null
+  high_score?: number | null
+  time_played_minutes?: number | null
+  treasures_found?: number | null
+  total_points?: number | null
+  available_points?: number | null
+  claimed_tokens?: number | null
+  streak_days?: number | null
+}) {
+  await supabase.from("user_leaderboard").upsert(
+    {
+      fid: user.fid,
+      wallet_address: user.wallet_address,
+      username: user.username,
+      display_name: user.display_name,
+      pfp_url: user.pfp_url,
+      games_played: user.games_played,
+      total_score: user.total_score,
+      high_score: user.high_score,
+      time_played_minutes: user.time_played_minutes,
+      treasures_found: user.treasures_found,
+      total_points: user.total_points,
+      available_points: user.available_points,
+      claimed_tokens: user.claimed_tokens,
+      streak_days: user.streak_days,
+      last_active: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: "fid" },
+  )
+}
+
+function statsPayload(user: {
+  total_score?: number | null
+  high_score?: number | null
+  games_played?: number | null
+  time_played_minutes?: number | null
+  time_played_seconds?: number | null
+  treasures_found?: number | null
+}) {
+  return {
+    score: user.total_score || 0,
+    highScore: user.high_score || 0,
+    gamesPlayed: user.games_played || 0,
+    totalPlayTime: user.time_played_minutes || 0,
+    totalPlaySeconds: user.time_played_seconds || 0,
+    treasuresCollected: user.treasures_found || 0,
+    averageScore: (user.games_played || 0) > 0 ? Math.round((user.total_score || 0) / user.games_played!) : 0,
+  }
+}
+
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url)
     const fid = searchParams.get("fid")
 
-
-    // Get leaderboard from database (sorted by total_points, but we'll re-sort by high_score)
     const allUsers = await pointsDatabase.getLeaderboard(1000)
 
     if (allUsers.length === 0) {
@@ -63,10 +244,8 @@ export async function GET(request: NextRequest) {
       })
     }
 
-    // Filter users who have played games
     const gameUsers = allUsers.filter((user) => (user.games_played || 0) > 0)
 
-    // Calculate global game statistics
     const globalStats: GameStats = {
       totalPlayers: gameUsers.length,
       totalGames: gameUsers.reduce((sum, user) => sum + (user.games_played || 0), 0),
@@ -78,7 +257,6 @@ export async function GET(request: NextRequest) {
       topPlayers: [],
     }
 
-    // Calculate averages safely
     if (globalStats.totalGames > 0) {
       globalStats.averageScore = Math.round(globalStats.totalScore / globalStats.totalGames)
     }
@@ -87,7 +265,6 @@ export async function GET(request: NextRequest) {
       globalStats.averagePlayTime = Math.round(globalStats.totalPlayTime / globalStats.totalPlayers)
     }
 
-    // Get top 10 players sorted by high score
     const sortedPlayers = gameUsers.sort((a, b) => (b.high_score || 0) - (a.high_score || 0)).slice(0, 10)
 
     globalStats.topPlayers = sortedPlayers.map((user) => ({
@@ -101,38 +278,35 @@ export async function GET(request: NextRequest) {
       playTime: user.time_played_minutes || 0,
     }))
 
-    // If specific user requested, get their stats
     let userStats: UserGameStats | null = null
     if (fid) {
       const userFid = Number.parseInt(fid)
       const user = await pointsDatabase.getUser(userFid)
 
       if (user) {
-        // Calculate user's rank based on high score
         const userRank =
           gameUsers.sort((a, b) => (b.high_score || 0) - (a.high_score || 0)).findIndex((u) => u.fid === userFid) + 1
 
-        // Calculate level based on total score
         const level = Math.floor((user.total_score || 0) / 1000) + 1
 
-        // Generate achievements based on stats
         const achievements: string[] = []
-        if ((user.games_played || 0) >= 1) achievements.push("🎮 First Game")
-        if ((user.games_played || 0) >= 10) achievements.push("🏆 Veteran Player")
-        if ((user.games_played || 0) >= 50) achievements.push("👑 Game Master")
-        if ((user.high_score || 0) >= 1000) achievements.push("⭐ High Scorer")
-        if ((user.high_score || 0) >= 5000) achievements.push("🚀 Score Crusher")
-        if ((user.high_score || 0) >= 10000) achievements.push("💎 Legend")
-        if ((user.time_played_minutes || 0) >= 60) achievements.push("⏰ Time Keeper")
-        if ((user.time_played_minutes || 0) >= 300) achievements.push("🎯 Dedicated")
-        if ((user.treasures_found || 0) >= 5) achievements.push("💰 Treasure Hunter")
-        if ((user.treasures_found || 0) >= 20) achievements.push("🏴‍☠️ Treasure Master")
+        if ((user.games_played || 0) >= 1) achievements.push("First Game")
+        if ((user.games_played || 0) >= 10) achievements.push("Veteran Player")
+        if ((user.games_played || 0) >= 50) achievements.push("Game Master")
+        if ((user.high_score || 0) >= 1000) achievements.push("High Scorer")
+        if ((user.high_score || 0) >= 5000) achievements.push("Score Crusher")
+        if ((user.high_score || 0) >= 10000) achievements.push("Legend")
+        if ((user.time_played_minutes || 0) >= 60) achievements.push("Time Keeper")
+        if ((user.time_played_minutes || 0) >= 300) achievements.push("Dedicated")
+        if ((user.treasures_found || 0) >= 5) achievements.push("Treasure Hunter")
+        if ((user.treasures_found || 0) >= 20) achievements.push("Treasure Master")
 
-        // Calculate weekly games (last 7 days)
         const activities = await pointsDatabase.getActivities(userFid, 100)
         const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000
         const weeklyGames = activities.filter(
-          (activity) => activity.activity_type === "game_sync" && new Date(activity.created_at).getTime() > weekAgo,
+          (activity) =>
+            (activity.activity_type === "game_score" || activity.activity_type === "game_sync") &&
+            new Date(activity.created_at).getTime() > weekAgo,
         ).length
 
         userStats = {
@@ -157,7 +331,6 @@ export async function GET(request: NextRequest) {
       }
     }
 
-
     return NextResponse.json({
       success: true,
       stats: {
@@ -179,53 +352,27 @@ export async function GET(request: NextRequest) {
   }
 }
 
-// Update user game stats
 export async function POST(request: NextRequest) {
   try {
-    const __jb183 = await parseJsonBody(request)
-    if (!__jb183.ok) return badJsonResponse()
-    const body = __jb183.data
+    const limited = await limitRoute(request, "game-stats")
+    if (limited) return limited
+
+    const parsedBody = await parseJsonBody(request)
+    if (!parsedBody.ok) return badJsonResponse()
+    const body = parsedBody.data
     const { action, gameData } = body
     const identity = await getVerifiedIdentity(request)
     if (!identity) {
       return NextResponse.json({ error: "Authentication required" }, { status: 401 })
     }
-    // Never trust body.fid / body.walletAddress: act only on the verified caller.
-    const fid: number | undefined = identity.kind === "farcaster" ? identity.fid : undefined
-    const walletAddress: string | undefined = identity.kind === "wallet" ? identity.wallet : undefined
 
-    // Accept either FID or wallet address
-    if (!fid && !walletAddress) {
-      return NextResponse.json({ error: "FID or wallet address required" }, { status: 400 })
+    const { fid, user } = await loadCaller(identity)
+    if (!fid) {
+      return NextResponse.json({ error: "Authentication required" }, { status: 401 })
     }
 
-    const userFid = fid ? fid : null
-    const wallet = walletAddress?.toLowerCase()
-
-    // Handle "get" action for fetching stats
     if (action === "get") {
-
-      let user = null
-      
-      if (userFid) {
-        user = await pointsDatabase.getUser(userFid)
-      } else if (wallet) {
-        // Resolve the CANONICAL fid for this wallet so game stats read from the
-        // exact same row that the points system uses.
-        const canonicalFid = await resolveWalletFid(wallet)
-        user = await pointsDatabase.getUser(canonicalFid)
-
-        // Fallback: legacy rows may have been stored by wallet_address only
-        if (!user) {
-          const { data } = await supabase
-            .from("user_profiles")
-            .select("*")
-            .ilike("wallet_address", escapeIlikeExact(wallet))
-            .maybeSingle()
-          user = data
-        }
-      }
-
+      const rewards = user ? await rewardSnapshot(fid) : null
       if (!user) {
         return NextResponse.json({
           success: true,
@@ -234,108 +381,177 @@ export async function POST(request: NextRequest) {
             highScore: 0,
             gamesPlayed: 0,
             totalPlayTime: 0,
+            totalPlaySeconds: 0,
             treasuresCollected: 0,
             averageScore: 0,
           },
+          rewards,
         })
       }
 
       return NextResponse.json({
         success: true,
-        stats: {
-          score: user.total_score || 0,
-          highScore: user.high_score || 0,
-          gamesPlayed: user.games_played || 0,
-          totalPlayTime: user.time_played_minutes || 0,
-          totalPlaySeconds: user.time_played_seconds || 0,
-          treasuresCollected: user.treasures_found || 0,
-          averageScore: (user.games_played || 0) > 0 ? Math.round((user.total_score || 0) / user.games_played) : 0,
+        stats: statsPayload(user),
+        rewards,
+        points: {
+          totalPoints: user.total_points || 0,
+          availablePoints: user.available_points || 0,
         },
       })
-    }
-
-    // Handle game data updates
-    if (!gameData) {
-      return NextResponse.json({ error: "Game data required for updates" }, { status: 400 })
-    }
-
-
-    let user = null
-    
-    if (userFid) {
-      // Get or create user by FID
-      user = await pointsDatabase.getUser(userFid)
-      if (!user) {
-        user = await pointsDatabase.getOrCreateUser(userFid)
-      }
-    } else if (wallet) {
-      // Resolve the CANONICAL fid for this wallet and get/create that SAME row
-      // the points system uses. This unifies game stats with points + profile,
-      // so everything shows up together on the leaderboard.
-      const canonicalFid = await resolveWalletFid(wallet)
-      user = await pointsDatabase.getOrCreateUser(canonicalFid, {
-        username: `@${wallet.slice(0, 8)}`,
-        display_name: `Base User`,
-        wallet_address: wallet,
-      })
-
-      // Backfill wallet_address if the row predates wallet unification
-      if (user && !user.wallet_address) {
-        await pointsDatabase.updateUserWallet(canonicalFid, wallet)
-        user.wallet_address = wallet
-      }
     }
 
     if (!user) {
       return NextResponse.json({ error: "Failed to get or create user" }, { status: 500 })
     }
 
-    // Prepare updates object
-    const updates: any = {
+    if (action === "start") {
+      const open = await findOpenSession(fid)
+      if (open) {
+        await closeSession(open.id, fid, (open.metadata || {}) as SessionMeta, { closedAt: new Date().toISOString() })
+      }
+      const sessionId = crypto.randomUUID()
+      const startedAt = new Date().toISOString()
+      const { error } = await supabase.from("user_activities").insert([
+        {
+          fid,
+          activity_type: "game_session",
+          points_earned: 0,
+          metadata: { sessionId, status: "open", startedAt },
+        },
+      ])
+      if (error) {
+        console.error("Failed to start game session:", error)
+        return NextResponse.json({ error: "Failed to start game session" }, { status: 500 })
+      }
+      return NextResponse.json({
+        success: true,
+        sessionId,
+        startedAt,
+        minSessionSeconds: GAME_PLAY_RULES.minSessionSeconds,
+      })
+    }
+
+    if (!gameData) {
+      return NextResponse.json({ error: "Game data required for updates" }, { status: 400 })
+    }
+
+    const open = await findOpenSession(fid)
+    if (!open) {
+      return NextResponse.json({ error: "No open game session. Tap Play to start a run." }, { status: 409 })
+    }
+    const meta = (open.metadata || {}) as SessionMeta
+    const startedAt = meta.startedAt || open.created_at
+    const durationSeconds = sessionAgeSeconds(startedAt)
+
+    if (Number.isFinite(gameData.playSeconds) || Number.isFinite(gameData.playTime)) {
+      const requested = Number.isFinite(gameData.playSeconds)
+        ? gameData.playSeconds
+        : Number(gameData.playTime) * 60
+      const delta = clampPlayDelta(requested)
+      if (delta > 0) {
+        const totalSeconds = (user.time_played_seconds || 0) + delta
+        const { data: updatedUser, error: updateError } = await supabase
+          .from("user_profiles")
+          .update({
+            time_played_seconds: totalSeconds,
+            time_played_minutes: Math.floor(totalSeconds / 60),
+            last_activity: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", user.id)
+          .select()
+          .single()
+        if (updateError) {
+          console.error("Failed to update play time:", updateError)
+          return NextResponse.json({ error: "Failed to update game stats" }, { status: 500 })
+        }
+        await syncLeaderboard(updatedUser)
+        if (!Number.isFinite(gameData.score)) {
+          return NextResponse.json({
+            success: true,
+            message: "Play time updated",
+            updatedStats: statsPayload(updatedUser),
+          })
+        }
+      } else if (!Number.isFinite(gameData.score)) {
+        return NextResponse.json({ success: true, message: "No play time to save" })
+      }
+    }
+
+    if (!Number.isFinite(gameData.score)) {
+      return NextResponse.json({ error: "Score required to finish a run" }, { status: 400 })
+    }
+
+    const parsed = parseGameScore({ score: gameData.score, treasures: gameData.treasures ?? 0 })
+    if ("error" in parsed) {
+      return NextResponse.json({ error: parsed.error }, { status: 400 })
+    }
+
+    if (durationSeconds < GAME_PLAY_RULES.minSessionSeconds) {
+      return NextResponse.json(
+        { error: `Keep playing for at least ${GAME_PLAY_RULES.minSessionSeconds} seconds before a score can save.` },
+        { status: 400 },
+      )
+    }
+    if (durationSeconds > GAME_PLAY_RULES.maxSessionSeconds) {
+      await closeSession(open.id, fid, meta)
+      return NextResponse.json({ error: "This play session expired. Start a new run." }, { status: 409 })
+    }
+
+    const closed = await closeSession(open.id, fid, meta, {
+      sessionId: meta.sessionId,
+    })
+    if (!closed) {
+      return NextResponse.json({ error: "This run was already saved." }, { status: 409 })
+    }
+
+    if (!isCompletedRun(parsed, durationSeconds)) {
+      return NextResponse.json({
+        success: true,
+        recorded: false,
+        message: "Run ended too quickly to count.",
+        pointsEarned: 0,
+      })
+    }
+
+    const rewards = await rewardSnapshot(fid)
+    if (rewards.gamesToday >= GAME_PLAY_RULES.maxScoredGamesPerDay) {
+      return NextResponse.json({
+        success: true,
+        recorded: false,
+        message: "Daily scored-game limit reached. Play again tomorrow.",
+        pointsEarned: 0,
+        rewards,
+      })
+    }
+    if (rewards.gamesThisHour >= GAME_PLAY_RULES.maxScoredGamesPerHour) {
+      return NextResponse.json({
+        success: true,
+        recorded: false,
+        message: "Hourly scored-game limit reached. Try again later.",
+        pointsEarned: 0,
+        rewards,
+      })
+    }
+
+    const requestedPoints = pointsForRun(parsed)
+    await pointsDatabase.checkWeeklyReset(fid)
+    const fresh = (await pointsDatabase.getUser(fid)) || user
+    const pointsEarned = pointsAfterDailyCap(rewards.pointsEarnedToday, requestedPoints)
+
+    const updates = {
+      total_score: (fresh.total_score || 0) + parsed.score,
+      high_score: Math.max(fresh.high_score || 0, parsed.score),
+      games_played: (fresh.games_played || 0) + 1,
+      treasures_found: (fresh.treasures_found || 0) + parsed.treasures,
       last_activity: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     }
 
-    // NOTE: games_played is intentionally NOT incremented on newSession anymore.
-    // It now increments together with a recorded score (below) so that
-    // games_played always equals the number of games that contributed to
-    // total_score -- making Avg Score = total_score / games_played consistent.
-
-    // Use Number.isFinite checks so a legitimate score/treasure value of 0 is still
-    // recorded (a plain truthy check would silently drop 0). A score message marks a
-    // COMPLETED game, so this is also where we count the game.
-    if (Number.isFinite(gameData.score)) {
-      updates.total_score = (user.total_score || 0) + gameData.score
-      updates.high_score = Math.max(user.high_score || 0, gameData.score)
-      updates.games_played = (user.games_played || 0) + 1
-    }
-
-    // Playtime is now tracked in SECONDS for accuracy; minutes is derived from the
-    // running total so existing minute-based displays keep working.
-    if (Number.isFinite(gameData.playSeconds) && gameData.playSeconds > 0) {
-      const totalSeconds = (user.time_played_seconds || 0) + Math.round(gameData.playSeconds)
-      updates.time_played_seconds = totalSeconds
-      updates.time_played_minutes = Math.floor(totalSeconds / 60)
-    } else if (Number.isFinite(gameData.playTime) && gameData.playTime > 0) {
-      // Backward compat: older clients still send whole minutes.
-      const totalSeconds = (user.time_played_seconds || 0) + gameData.playTime * 60
-      updates.time_played_seconds = totalSeconds
-      updates.time_played_minutes = Math.floor(totalSeconds / 60)
-    }
-
-    if (Number.isFinite(gameData.treasures) && gameData.treasures > 0) {
-      updates.treasures_found = (user.treasures_found || 0) + gameData.treasures
-    }
-
-    if (gameData.items) {
-      updates.items_collected = (user.items_collected || 0) + gameData.items
-    }
-
-    // Update user_profiles
     const { data: updatedUser, error: updateError } = await supabase
       .from("user_profiles")
       .update(updates)
-      .eq("id", user.id)
+      .eq("id", fresh.id)
       .select()
       .single()
 
@@ -344,42 +560,44 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Failed to update game stats" }, { status: 500 })
     }
 
-    // Also update user_leaderboard if it exists (sync both tables)
-    await supabase
-      .from("user_leaderboard")
-      .upsert({
-        fid: user.fid,
-        wallet_address: user.wallet_address,
-        username: user.username,
-        display_name: user.display_name,
-        pfp_url: user.pfp_url,
-        games_played: updatedUser.games_played,
-        total_score: updatedUser.total_score,
-        high_score: updatedUser.high_score,
-        time_played_minutes: updatedUser.time_played_minutes,
-        treasures_found: updatedUser.treasures_found,
-        total_points: updatedUser.total_points,
-        available_points: updatedUser.available_points,
-        claimed_tokens: updatedUser.claimed_tokens,
-        streak_days: updatedUser.streak_days,
-        last_active: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      }, {
-        onConflict: 'fid',
-      })
+    if (pointsEarned > 0) {
+      await pointsDatabase.addPoints(fid, pointsEarned)
+    }
 
+    await supabase.from("user_activities").insert([
+      {
+        fid,
+        activity_type: "game_score",
+        points_earned: pointsEarned,
+        metadata: {
+          sessionId: meta.sessionId || null,
+          score: parsed.score,
+          treasures: parsed.treasures,
+          durationSeconds,
+          requestedPoints,
+          pointsEarned,
+        },
+      },
+    ])
+
+    const credited = (await pointsDatabase.getUser(fid)) || updatedUser
+    await syncLeaderboard(credited)
+    const nextRewards = await rewardSnapshot(fid)
 
     return NextResponse.json({
       success: true,
+      recorded: true,
       message: "Game stats updated",
+      pointsEarned,
+      points: {
+        totalPoints: credited.total_points || 0,
+        availablePoints: credited.available_points || 0,
+      },
+      rewards: nextRewards,
       updatedStats: {
-        gamesPlayed: updatedUser.games_played,
-        totalScore: updatedUser.total_score,
-        highScore: updatedUser.high_score,
-        totalPlayTime: updatedUser.time_played_minutes,
-        totalPlaySeconds: updatedUser.time_played_seconds,
-        treasuresFound: updatedUser.treasures_found,
-        itemsCollected: updatedUser.items_collected,
+        ...statsPayload(credited),
+        treasuresFound: credited.treasures_found,
+        itemsCollected: credited.items_collected,
       },
     })
   } catch (error) {
