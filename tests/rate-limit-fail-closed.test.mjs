@@ -7,14 +7,14 @@ import { sharedRateLimitDetailed, sharedRateLimit } from "../lib/rate-limit.ts"
 const read = (p) => readFile(new URL(`../${p}`, import.meta.url), "utf8")
 
 test("M-6: only state-changing calls on sensitive routes fail closed", () => {
-  for (const p of ["/api/auth/claim", "/api/auth/siwe/verify", "/api/auth/points", "/api/share-claim", "/api/save-notification-token", "/api/toad-agent"]) {
+  for (const p of ["/api/auth/claim", "/api/auth/siwe/verify", "/api/auth/points", "/api/share-claim", "/api/save-notification-token", "/api/toad-agent", "/api/game-stats"]) {
     assert.equal(shouldFailClosed(p, "POST"), true, p)
     assert.equal(shouldFailClosed(p, "GET"), false, p)
   }
   for (const p of ["/api/leaderboard", "/api/swap/route-quote", "/api/auth/claimx", "/api/coinbase-rpc", "/api/daily-notifications"]) {
     assert.equal(shouldFailClosed(p, "POST"), false, p)
   }
-  assert.equal(FAIL_CLOSED_PREFIXES.length, 6)
+  assert.equal(FAIL_CLOSED_PREFIXES.length, 7)
 })
 
 test("M-6: shared limiter distinguishes unconfigured from unavailable", async () => {

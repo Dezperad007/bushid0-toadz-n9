@@ -1,15 +1,16 @@
 "use client"
 
-import { useEffect, useState, useCallback, useRef } from "react"
+import { useEffect, useState, useCallback, useRef, type SVGProps } from "react"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent } from "@/components/ui/card"
-import { useFarcasterSdk } from "@/hooks/use-farcaster-sdk"
+import { useFarcasterSDK } from "@/hooks/use-farcaster-sdk"
 import { useQuickAuth } from "@/hooks/use-quick-auth"
 import { useAppWallet } from "@/components/wallet/app-wallet-provider"
 import { authFetch } from "@/lib/auth-fetch"
-import { Coins, Trophy, Clock, Star, Target, Zap, ArrowLeft } from 'lucide-react'
-import Link from "next/link"
 import { FanNote } from "@/components/fan-note"
+import { SafeAreaWrapper } from "@/components/safe-area-wrapper"
+import { ControllerIcon, DropletIcon } from "@/components/leaderboard-icons"
+import { GAME_PLAY_RULE_LINES } from "@/lib/game-play-policy"
+import Link from "next/link"
 
 interface GameStats {
   score: number
@@ -21,7 +22,24 @@ interface GameStats {
   averageScore: number
 }
 
-// Format total seconds into a compact, accurate label: 45s, 3m 12s, 1h 5m.
+interface RewardState {
+  pointsEarnedToday: number
+  pointsRemainingToday: number
+  gamesToday: number
+  gamesRemainingToday: number
+  dailyPointsCap: number
+}
+
+const EMPTY_STATS: GameStats = {
+  score: 0,
+  highScore: 0,
+  gamesPlayed: 0,
+  totalPlayTime: 0,
+  totalPlaySeconds: 0,
+  treasuresCollected: 0,
+  averageScore: 0,
+}
+
 function formatPlayTime(totalSeconds: number): string {
   const s = Math.max(0, Math.floor(totalSeconds || 0))
   if (s < 60) return `${s}s`
@@ -32,58 +50,125 @@ function formatPlayTime(totalSeconds: number): string {
   return `${m}m ${secs}s`
 }
 
+function GoldIcon({ children, ...props }: SVGProps<SVGSVGElement>) {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      width={18}
+      height={18}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.75}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+      {...props}
+    >
+      {children}
+    </svg>
+  )
+}
+
+function TrophyIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <GoldIcon {...props}>
+      <path d="M8 4h8v5a4 4 0 0 1-8 0V4Z" />
+      <path d="M8 6H5.5A2.5 2.5 0 0 0 8 9.5" />
+      <path d="M16 6h2.5A2.5 2.5 0 0 1 16 9.5" />
+      <path d="M12 13v3" />
+      <path d="M9 20h6" />
+      <path d="M10 16h4v4h-4z" />
+    </GoldIcon>
+  )
+}
+
+function GemIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <GoldIcon {...props}>
+      <path d="M7 4h10l4 6-9 10L3 10l4-6Z" />
+      <path d="M3 10h18" />
+      <path d="M12 20 8.5 10 12 4l3.5 6L12 20Z" />
+    </GoldIcon>
+  )
+}
+
+function ClockIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <GoldIcon {...props}>
+      <circle cx="12" cy="12" r="8" />
+      <path d="M12 8v4.5l3 1.5" />
+    </GoldIcon>
+  )
+}
+
+function StarIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <GoldIcon {...props}>
+      <path d="m12 3.5 2.4 4.9 5.4.8-3.9 3.8.9 5.4L12 15.8 7.2 18.4l.9-5.4L4.2 9.2l5.4-.8L12 3.5Z" />
+    </GoldIcon>
+  )
+}
+
+function BoltIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <GoldIcon {...props}>
+      <path d="M13 3 5.5 13.5H12L11 21l7.5-10.5H12L13 3Z" />
+    </GoldIcon>
+  )
+}
+
+function BackIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <GoldIcon {...props}>
+      <path d="M15 6 9 12l6 6" />
+    </GoldIcon>
+  )
+}
+
 export default function GamePage() {
-  const { sdk, isReady, isFarcasterEnvironment } = useFarcasterSdk()
+  const { sdk, isReady } = useFarcasterSDK()
   const { user } = useQuickAuth(sdk)
   const wallet = useAppWallet()
-  
-  // Use the REAL Farcaster FID only. For wallet-only users we pass the wallet
-  // address and let the server derive the canonical pseudo-FID (lib/wallet-fid),
-  // so game stats land on the same row as points/profile and sync to the leaderboard.
+
   const userFid = user?.fid || null
-  
-  const [gameStats, setGameStats] = useState<GameStats>({
-    score: 0,
-    highScore: 0,
-    gamesPlayed: 0,
-    totalPlayTime: 0,
-    totalPlaySeconds: 0,
-    treasuresCollected: 0,
-    averageScore: 0,
-  })
+  const signedIn = !!(userFid || wallet.address)
+
+  const [gameStats, setGameStats] = useState<GameStats>(EMPTY_STATS)
+  const [rewards, setRewards] = useState<RewardState | null>(null)
+  const [availablePoints, setAvailablePoints] = useState<number | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [isPlaying, setIsPlaying] = useState(false)
   const [sessionStartTime, setSessionStartTime] = useState<number | null>(null)
   const [showGame, setShowGame] = useState(false)
   const [sessionSaved, setSessionSaved] = useState(false)
-  const [lastSaveTime, setLastSaveTime] = useState<number>(0)
   const [lastReceivedScore, setLastReceivedScore] = useState<number | null>(null)
-  // Buffers a score that arrives BEFORE the user's identity (fid/wallet) is resolved,
-  // so it isn't silently dropped. Flushed by an effect once identity is available.
+  const [lastPointsEarned, setLastPointsEarned] = useState<number | null>(null)
+  const [statusNote, setStatusNote] = useState<string | null>(null)
   const pendingScoreRef = useRef<{ score: number; treasures: number } | null>(null)
-  // Tracks how many whole SECONDS of the CURRENT session we've already persisted.
-  // Playtime saves are additive in the DB, so we only ever send the *delta* since the
-  // last save -- this prevents double-counting and keeps playtime accurate.
   const savedPlaySecondsRef = useRef(0)
+  const sessionIdRef = useRef<string | null>(null)
 
   const fetchGameStats = useCallback(async () => {
-    if (!userFid && !wallet.address) return
+    if (!userFid && !wallet.address) {
+      setIsLoading(false)
+      return
+    }
 
     try {
       const response = await authFetch(sdk, "/api/game-stats", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          fid: userFid || undefined,
-          walletAddress: wallet.address || undefined,
-          action: "get",
-        }),
+        body: JSON.stringify({ action: "get" }),
       })
 
       if (response.ok) {
         const data = await response.json()
         if (data.success) {
           setGameStats(data.stats)
+          if (data.rewards) setRewards(data.rewards)
+          if (data.points) setAvailablePoints(data.points.availablePoints ?? 0)
         }
       }
     } catch (error) {
@@ -93,47 +178,79 @@ export default function GamePage() {
     }
   }, [userFid, wallet.address, sdk])
 
+  const startPlaySession = useCallback(async () => {
+    if (!userFid && !wallet.address) {
+      sessionIdRef.current = null
+      setStatusNote("Sign in to save scores, earn points, and count games on the leaderboard.")
+      return
+    }
+    try {
+      const response = await authFetch(sdk, "/api/game-stats", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "start" }),
+      })
+      const data = await response.json().catch(() => null)
+      if (response.ok && data?.sessionId) {
+        sessionIdRef.current = data.sessionId
+        setStatusNote(null)
+      } else {
+        sessionIdRef.current = null
+        setStatusNote(data?.error || "Could not start a scored session. You can still play.")
+      }
+    } catch {
+      sessionIdRef.current = null
+      setStatusNote("Could not start a scored session. You can still play.")
+    }
+  }, [userFid, wallet.address, sdk])
+
   const updateGameStats = useCallback(
-    async (gameData: { score?: number; playTime?: number; playSeconds?: number; treasures?: number; newSession?: boolean }) => {
-      if (!userFid && !wallet.address) return
+    async (gameData: { score?: number; playTime?: number; playSeconds?: number; treasures?: number }) => {
+      if (!userFid && !wallet.address) return null
 
       try {
         const response = await authFetch(sdk, "/api/game-stats", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            fid: userFid || undefined,
-            walletAddress: wallet.address || undefined,
             action: "update",
-            gameData,
+            gameData: { ...gameData, sessionId: sessionIdRef.current },
           }),
         })
-
+        const data = await response.json().catch(() => null)
         if (response.ok) {
+          if (typeof data?.pointsEarned === "number") setLastPointsEarned(data.pointsEarned)
+          if (data?.rewards) setRewards(data.rewards)
+          if (data?.message && data.recorded === false) setStatusNote(data.message)
           fetchGameStats()
+          return data
         }
+        if (data?.error) setStatusNote(data.error)
+        return data
       } catch (error) {
         console.error("Failed to update game stats:", error)
+        return null
       }
     },
     [userFid, wallet.address, fetchGameStats, sdk],
   )
 
-  // Auto-start session when game iframe loads. NOTE: we no longer count a game here
-  // (games_played now increments on the server when a SCORE is recorded), so the
-  // game count stays consistent with total score / avg.
+  const beginPlay = useCallback(async () => {
+    setShowGame(true)
+    setLastReceivedScore(null)
+    setLastPointsEarned(null)
+    await startPlaySession()
+  }, [startPlaySession])
+
   useEffect(() => {
     if (showGame && !sessionStartTime) {
       setSessionStartTime(Date.now())
       setIsPlaying(true)
       setSessionSaved(false)
-      savedPlaySecondsRef.current = 0 // fresh session, nothing saved yet
+      savedPlaySecondsRef.current = 0
     }
   }, [showGame, sessionStartTime])
 
-  // Periodically persist playtime while playing, sending only the NEW whole seconds
-  // since the last save (additive in the DB). Every 15s keeps long sessions safe;
-  // sub-interval remainders are captured by endSession.
   useEffect(() => {
     if (!showGame || !sessionStartTime) return
 
@@ -143,19 +260,20 @@ export default function GamePage() {
       if (delta > 0) {
         savedPlaySecondsRef.current = elapsedSeconds
         updateGameStats({ playSeconds: delta })
-        setLastSaveTime(Date.now())
       }
     }, 15000)
 
     return () => clearInterval(interval)
   }, [showGame, sessionStartTime, updateGameStats])
 
-  // Save session when user leaves the game or page
   const endSession = useCallback(() => {
-    if (!sessionStartTime || sessionSaved) return
+    if (!sessionStartTime || sessionSaved) {
+      setShowGame(false)
+      setIsPlaying(false)
+      setSessionStartTime(null)
+      return
+    }
 
-    // Total elapsed seconds minus whatever the periodic saver already persisted ->
-    // only the remaining delta is sent (so playtime is accurate to the second).
     const elapsedSeconds = Math.floor((Date.now() - sessionStartTime) / 1000)
     const delta = Math.max(0, elapsedSeconds - savedPlaySecondsRef.current)
     if (delta > 0) {
@@ -166,10 +284,9 @@ export default function GamePage() {
     setIsPlaying(false)
     setShowGame(false)
     setSessionStartTime(null)
-    fetchGameStats() // Refresh stats display
+    fetchGameStats()
   }, [sessionStartTime, sessionSaved, updateGameStats, fetchGameStats])
 
-  // Save on page unload / visibility change
   useEffect(() => {
     const handleVisibility = () => {
       if (document.visibilityState === "hidden" && sessionStartTime && !sessionSaved) {
@@ -177,8 +294,6 @@ export default function GamePage() {
         const delta = Math.max(0, elapsedSeconds - savedPlaySecondsRef.current)
         if (delta <= 0) return
         savedPlaySecondsRef.current = elapsedSeconds
-        // Use sendBeacon for reliability during page unload
-        // sendBeacon can't carry auth headers; keepalive fetch can.
         void authFetch(sdk, "/api/game-stats", {
           method: "POST",
           keepalive: true,
@@ -192,35 +307,20 @@ export default function GamePage() {
     return () => document.removeEventListener("visibilitychange", handleVisibility)
   }, [sessionStartTime, sessionSaved, sdk])
 
-  // Listen for postMessage from the SuperToby game (inside the Remix.gg iframe) for
-  // automatic score syncing. The game itself must post a message when a run ends —
-  // see the snippet to paste into the SuperToby game code. We accept several common
-  // shapes/field names so it works regardless of exactly how the game emits it.
   useEffect(() => {
     const handleGameMessage = (event: MessageEvent) => {
       const payload = event.data
       if (!payload || typeof payload !== "object") return
 
-      // The game runs in the remix.gg iframe. NOTE: do not JSON.stringify/log every
-      // message here -- the game can post messages very frequently during play, and
-      // doing work on each one stalls the main thread and makes gameplay feel laggy.
       const fromGame = event.origin.includes("remix.gg")
-
-      // Support both flat ({type, score}) and nested ({type, data:{score}}) shapes,
-      // and a range of type names / field names the game might use.
       const type = String(payload.type || payload.event || payload.name || "").toLowerCase()
       const body = payload.data && typeof payload.data === "object" ? payload.data : payload
 
-      // Parse score/treasures defensively. Use Number() (handles 0 correctly) and
-      // accept a range of likely field names.
       const rawScore = body.score ?? body.points ?? body.finalScore ?? body.final_score ?? body.scoreValue
       const rawTreasures = body.treasures ?? body.coins ?? body.collected ?? body.gems ?? 0
       const score = Number(rawScore)
       const treasures = Number(rawTreasures) || 0
 
-      // A message counts as a score if EITHER it has a known score-type name, OR it
-      // comes from the game iframe and carries an explicit numeric score field. The
-      // origin gate keeps us from capturing unrelated window messages (wallet, SDK).
       const hasKnownType =
         type === "supertoby_score" ||
         type === "game_end" ||
@@ -232,6 +332,7 @@ export default function GamePage() {
       const hasExplicitScore = rawScore !== undefined && rawScore !== null
       const isScoreMessage = hasKnownType || (fromGame && hasExplicitScore)
       if (!isScoreMessage) return
+      if (!fromGame && !hasKnownType) return
 
       if (!Number.isFinite(score) || score < 0) {
         return
@@ -239,25 +340,31 @@ export default function GamePage() {
 
       setLastReceivedScore(score)
 
-      // If identity isn't resolved yet, buffer the score so it isn't lost; the flush
-      // effect below saves it the moment fid/wallet becomes available.
       if (!userFid && !wallet.address) {
         pendingScoreRef.current = { score, treasures }
+        setStatusNote("Sign in to save this score and earn points.")
         return
       }
-      updateGameStats({ score, treasures })
+      void updateGameStats({ score, treasures }).then((data) => {
+        if (data?.recorded) {
+          setStatusNote(
+            data.pointsEarned > 0
+              ? `Run saved. +${data.pointsEarned} points toward the leaderboard and claims.`
+              : "Run saved. Daily game-point cap reached, so this score still counts on Games Played.",
+          )
+        }
+      })
     }
 
     window.addEventListener("message", handleGameMessage)
     return () => window.removeEventListener("message", handleGameMessage)
   }, [updateGameStats, userFid, wallet.address])
 
-  // Flush any score that arrived before the user's identity was known.
   useEffect(() => {
     if ((userFid || wallet.address) && pendingScoreRef.current) {
       const pending = pendingScoreRef.current
       pendingScoreRef.current = null
-      updateGameStats(pending)
+      void updateGameStats(pending)
     }
   }, [userFid, wallet.address, updateGameStats])
 
@@ -267,203 +374,185 @@ export default function GamePage() {
     }
   }, [isReady, fetchGameStats])
 
+  const statTiles = [
+    { label: "High Score", value: gameStats.highScore.toLocaleString(), icon: TrophyIcon },
+    { label: "Games Played", value: gameStats.gamesPlayed.toLocaleString(), icon: ControllerIcon },
+    { label: "Treasures", value: gameStats.treasuresCollected.toLocaleString(), icon: GemIcon },
+    { label: "Avg Score", value: Math.round(gameStats.averageScore).toLocaleString(), icon: StarIcon },
+    { label: "Play Time", value: formatPlayTime(gameStats.totalPlaySeconds), icon: ClockIcon },
+    { label: "Total Score", value: gameStats.score.toLocaleString(), icon: BoltIcon },
+  ]
+
   return (
-    <main className="agent-clearance min-h-screen bg-gradient-to-br from-[#001126] via-[#06224a] to-[#000d1a] text-white p-4">
-      <div className="max-w-4xl mx-auto space-y-6">
-        {/* Construction Banner */}
-        <div className="bg-[#e0b23a]/15 border border-[#e0b23a]/50 rounded-lg p-4 text-center">
-          <p className="text-[#e0b23a] font-semibold text-sm md:text-base">
-            Coming soon — more game plays and activities. Stay bushidØ
-          </p>
-        </div>
-
-        {/* Header */}
-        <div className="relative text-center space-y-2">
-          <Link href="/" aria-label="Back to the main app" className="absolute right-0 top-0 md:top-0">
-            <Button
-              variant="outline"
-              size="sm"
-              className="bg-gradient-to-b from-[#f0c75a] via-[#e0b23a] to-[#b8891f] hover:brightness-110 text-[#001F3F] border-[#e0b23a] font-semibold shadow-lg transition-all duration-200 min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 px-2 md:px-4"
-            >
-              <ArrowLeft className="w-4 h-4 md:mr-2" />
-              <span className="hidden md:inline">Back</span>
-            </Button>
-          </Link>
-
-          <h1 className="text-4xl font-bold">
-            {/* Emoji sits outside the gold gradient: bg-clip-text + transparent fill would recolour it. */}
-            <span aria-hidden="true">🟦</span>{" "}
-            <span className="bg-gradient-to-b from-[#f0c75a] to-[#e0b23a] bg-clip-text text-transparent">
-              SuperToby Adventure
-            </span>
-          </h1>
-          <p className="text-gray-300">Jump, collect treasures, and climb the leaderboard!</p>
-          <p className="text-sm text-[#e0b23a]">💫 All scores sync to the main Bushid0 Toadz leaderboard</p>
-          {isPlaying && (
-            <div className="inline-flex items-center gap-2 px-4 py-2 bg-[#e0b23a]/15 border border-[#e0b23a] rounded-lg">
-              <div className="w-2 h-2 bg-[#e0b23a] rounded-full animate-pulse" />
-              <span className="text-[#e0b23a] text-sm font-semibold">Game Active</span>
+    <SafeAreaWrapper>
+      <main className="agent-clearance min-h-screen bg-[radial-gradient(ellipse_at_top,#0a2a52_0%,#001126_45%,#000d1a_100%)] px-3 pb-8 pt-4 text-white sm:px-5">
+        <div className="mx-auto max-w-5xl space-y-5">
+          <header className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-[10px] uppercase tracking-[0.3em] text-[#e0b23a]">super toby</p>
+              <h1 className="font-serif text-3xl font-bold tracking-wide text-balance sm:text-4xl">
+                SuperToby Adventure
+              </h1>
+              <p className="mt-1 text-sm text-sky-100/70 text-pretty">
+                Jump, collect treasures, and turn finished runs into leaderboard points and claimable drips.
+              </p>
             </div>
-          )}
-          {lastReceivedScore !== null && (
-            <div className="inline-flex items-center gap-2 px-4 py-2 bg-[#e0b23a]/15 border border-[#e0b23a] rounded-lg">
-              <Trophy className="w-4 h-4 text-[#e0b23a]" />
-              <span className="text-[#e0b23a] text-sm font-semibold">
-                Score saved: {lastReceivedScore.toLocaleString()}
-              </span>
-            </div>
-          )}
-        </div>
+            <Link href="/" aria-label="Back to the main app">
+              <Button className="metal-gold min-h-11 min-w-11 px-3 font-semibold">
+                <BackIcon className="text-[#2b1a00]" />
+                <span className="hidden sm:inline">Back</span>
+              </Button>
+            </Link>
+          </header>
 
-        {/* Game Stats Grid */}
-        <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
-          <Card className="bg-white/10 backdrop-blur-lg border-white/20">
-            <CardContent className="p-2 text-center">
-              <Trophy className="w-5 h-5 mx-auto mb-1 text-[#e0b23a]" />
-              <p className="text-lg font-bold">{gameStats.highScore.toLocaleString()}</p>
-              <p className="text-[10px] text-gray-300">High Score</p>
-            </CardContent>
-          </Card>
-
-          <Card className="bg-white/10 backdrop-blur-lg border-white/20">
-            <CardContent className="p-2 text-center">
-              <Target className="w-5 h-5 mx-auto mb-1 text-blue-400" />
-              <p className="text-lg font-bold">{gameStats.gamesPlayed.toLocaleString()}</p>
-              <p className="text-[10px] text-gray-300">Games Played</p>
-            </CardContent>
-          </Card>
-
-          <Card className="bg-white/10 backdrop-blur-lg border-white/20">
-            <CardContent className="p-2 text-center">
-              <Coins className="w-5 h-5 mx-auto mb-1 text-[#e0b23a]" />
-              <p className="text-lg font-bold">{gameStats.treasuresCollected.toLocaleString()}</p>
-              <p className="text-[10px] text-gray-300">Treasures</p>
-            </CardContent>
-          </Card>
-
-          <Card className="bg-white/10 backdrop-blur-lg border-white/20">
-            <CardContent className="p-2 text-center">
-              <Star className="w-5 h-5 mx-auto mb-1 text-[#e0b23a]" />
-              <p className="text-lg font-bold">{Math.round(gameStats.averageScore).toLocaleString()}</p>
-              <p className="text-[10px] text-gray-300">Avg Score</p>
-            </CardContent>
-          </Card>
-
-          <Card className="bg-white/10 backdrop-blur-lg border-white/20">
-            <CardContent className="p-2 text-center">
-              <Clock className="w-5 h-5 mx-auto mb-1 text-[#e0b23a]" />
-              <p className="text-lg font-bold">{formatPlayTime(gameStats.totalPlaySeconds)}</p>
-              <p className="text-[10px] text-gray-300">Play Time</p>
-            </CardContent>
-          </Card>
-
-          <Card className="bg-white/10 backdrop-blur-lg border-white/20">
-            <CardContent className="p-2 text-center">
-              <Zap className="w-5 h-5 mx-auto mb-1 text-[#e0b23a]" />
-              <p className="text-lg font-bold">{gameStats.score.toLocaleString()}</p>
-              <p className="text-[10px] text-gray-300">Current Score</p>
-            </CardContent>
-          </Card>
-        </div>
-
-        {/* Game Embed or Placeholder Video */}
-          <Card className="bg-slate-900/80 border-white/20 overflow-hidden">
-          <CardContent className="p-0">
-            {!showGame ? (
-              <button
-                type="button"
-                onClick={() => setShowGame(true)}
-                aria-label="Play SuperToby"
-                className="group relative block w-full cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#e0b23a]/60"
-              >
-                <div
-                  className="relative flex flex-col items-center justify-center gap-6 bg-[radial-gradient(ellipse_at_50%_30%,#0a2a52_0%,#001F3F_55%,#000d1a_100%)] px-6"
-                  style={{ paddingBottom: "0", aspectRatio: "9 / 12" }}
-                >
-                  <div aria-hidden="true" className="absolute inset-3 rounded-lg border border-[#e0b23a]/40" />
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src="/icons/app-icon-round.jpg"
-                    alt=""
-                    width={144}
-                    height={144}
-                    className="h-28 w-28 rounded-full object-cover ring-2 ring-[#e0b23a]/70 shadow-[0_0_40px_rgba(224,178,58,0.35)] sm:h-36 sm:w-36"
-                  />
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src="/images/bushido-toadz-wordmark.png"
-                    alt=""
-                    width={1100}
-                    height={249}
-                    className="h-10 w-auto max-w-[80%] opacity-90 sm:h-12"
-                  />
-                  <span className="flex h-16 w-16 items-center justify-center rounded-full bg-gradient-to-b from-[#f0c75a] via-[#e0b23a] to-[#b8891f] text-2xl text-[#001F3F] shadow-lg transition-transform group-hover:scale-110">
-                    ▶
-                  </span>
-                  <span className="text-xs uppercase tracking-[0.3em] text-[#e0b23a]/80">tap to play</span>
-                </div>
-              </button>
-            ) : (
-              <div style={{ position: "relative", paddingBottom: "177.78%", height: 0 }}>
-                <iframe
-                  src="https://remix.gg/g/3BHad0pbcIn1?embed=1"
-                  style={{
-                    position: "absolute",
-                    top: 0,
-                    left: 0,
-                    width: "100%",
-                    height: "100%",
-                    border: "none",
-                  }}
-                  allow="gamepad; autoplay"
-                  loading="eager"
-                  title="SuperToby Game"
-                />
+          <div className="grid gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(280px,0.85fr)] lg:items-start">
+            <section className="space-y-3">
+              <div className="overflow-hidden rounded-2xl border border-[#e0b23a]/35 bg-[#001F3F] shadow-[0_0_32px_rgba(224,178,58,0.12)]">
+                {!showGame ? (
+                  <button
+                    type="button"
+                    onClick={() => void beginPlay()}
+                    aria-label="Play SuperToby"
+                    className="group relative block w-full cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#e0b23a]/60"
+                  >
+                    <div className="relative aspect-[3/4] w-full sm:aspect-[4/5] lg:aspect-[3/4]">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src="/supertoby-gameplay-preview-animation-with-jumping-.jpg"
+                        alt="Super Toby jumping through a coin-filled cavern"
+                        className="absolute inset-0 h-full w-full object-cover object-center"
+                      />
+                      <div className="absolute inset-0 bg-gradient-to-t from-[#000d1a] via-[#001126]/35 to-[#001126]/20" />
+                      <div className="absolute inset-x-0 bottom-0 flex flex-col items-center gap-3 px-4 pb-6 pt-16">
+                        <span className="flex h-16 w-16 items-center justify-center rounded-full bg-gradient-to-b from-[#f0c75a] via-[#e0b23a] to-[#b8891f] text-[#001F3F] shadow-[0_0_28px_rgba(224,178,58,0.45)] transition-transform group-hover:scale-105">
+                          <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+                            <path d="M8 5.5v13l11-6.5-11-6.5Z" fill="currentColor" />
+                          </svg>
+                        </span>
+                        <span className="font-serif text-lg tracking-wide text-[#fff1b8]">Play SuperToby</span>
+                        <span className="text-[11px] uppercase tracking-[0.28em] text-[#e0b23a]/85">preview · tap to start</span>
+                      </div>
+                    </div>
+                  </button>
+                ) : (
+                  <div className="relative w-full" style={{ paddingBottom: "177.78%", height: 0 }}>
+                    <iframe
+                      src="https://remix.gg/g/3BHad0pbcIn1?embed=1"
+                      className="absolute inset-0 h-full w-full border-0"
+                      allow="gamepad; autoplay; fullscreen"
+                      loading="eager"
+                      title="SuperToby Game"
+                    />
+                  </div>
+                )}
               </div>
-            )}
-          </CardContent>
-        </Card>
 
-        {/* Play Button */}
-        <div className="flex flex-col gap-4">
-          {!showGame && (
-            <Button
-              onClick={() => setShowGame(true)}
-              className="w-full bg-gradient-to-b from-[#f0c75a] via-[#e0b23a] to-[#b8891f] hover:brightness-110 text-[#001F3F] border-[#e0b23a] transition-all duration-200 py-6 text-lg font-bold shadow-lg"
-            >
-              Play SuperToby Now
-            </Button>
-          )}
+              {!showGame ? (
+                <Button
+                  onClick={() => void beginPlay()}
+                  className="metal-gold min-h-12 w-full py-6 font-serif text-lg font-semibold tracking-wide"
+                >
+                  Play SuperToby Now
+                </Button>
+              ) : (
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <div className="flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg border border-[#e0b23a]/40 bg-[#e0b23a]/10 px-3 text-sm font-semibold text-[#e0b23a]">
+                    <span className="h-2 w-2 animate-pulse rounded-full bg-[#e0b23a]" />
+                    Game active
+                  </div>
+                  <Button
+                    onClick={endSession}
+                    className="metal-blue min-h-11 flex-1 font-semibold"
+                  >
+                    End run
+                  </Button>
+                </div>
+              )}
 
-          <Link href="/" className="w-full">
-            <Button
-              variant="outline"
-              className="w-full bg-gradient-to-b from-[#f0c75a] via-[#e0b23a] to-[#b8891f] hover:brightness-110 text-[#001F3F] border-[#e0b23a] font-semibold shadow-lg transition-all duration-200 py-4"
-            >
-              <ArrowLeft className="w-4 h-4 mr-2" />
-              Back to Main App
-            </Button>
-          </Link>
+              {lastReceivedScore !== null && (
+                <div className="rounded-xl border border-[#e0b23a]/40 bg-[#001F3F]/90 px-4 py-3 text-sm text-[#fff1b8]">
+                  Last score: {lastReceivedScore.toLocaleString()}
+                  {lastPointsEarned !== null ? ` · +${lastPointsEarned} points` : ""}
+                </div>
+              )}
+              {statusNote && (
+                <p className="text-sm text-sky-100/75" role="status">
+                  {statusNote}
+                </p>
+              )}
+            </section>
+
+            <aside className="space-y-4">
+              <section className="rounded-2xl border border-[#e0b23a]/30 bg-[#001F3F]/85 p-4">
+                <div className="mb-3 flex items-center justify-between gap-2">
+                  <h2 className="font-serif text-lg tracking-wide">Your run</h2>
+                  {isLoading && <span className="text-xs text-sky-100/50">Loading stats…</span>}
+                </div>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-2">
+                  {statTiles.map((tile) => {
+                    const Icon = tile.icon
+                    return (
+                      <div key={tile.label} className="rounded-xl border border-[#e0b23a]/20 bg-[#001126]/70 px-3 py-3 text-center">
+                        <Icon className="mx-auto mb-1 text-[#e0b23a]" />
+                        <p className="text-lg font-bold tabular-nums">{tile.value}</p>
+                        <p className="text-[10px] uppercase tracking-wide text-sky-100/60">{tile.label}</p>
+                      </div>
+                    )
+                  })}
+                </div>
+              </section>
+
+              <section className="rounded-2xl border border-[#e0b23a]/30 bg-[#001F3F]/85 p-4">
+                <h2 className="mb-3 font-serif text-lg tracking-wide">Points and claims</h2>
+                <div className="mb-3 grid grid-cols-2 gap-2">
+                  <div className="rounded-xl border border-[#e0b23a]/20 bg-[#001126]/70 px-3 py-3">
+                    <p className="text-[10px] uppercase tracking-wide text-[#e0b23a]/80">Claimable now</p>
+                    <p className="text-xl font-bold tabular-nums text-[#e0b23a]">
+                      {availablePoints === null ? "—" : availablePoints.toLocaleString()}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-[#e0b23a]/20 bg-[#001126]/70 px-3 py-3">
+                    <p className="flex items-center gap-1 text-[10px] uppercase tracking-wide text-[#e0b23a]/80">
+                      <DropletIcon size={13} className="text-[#e0b23a]" />
+                      Game points today
+                    </p>
+                    <p className="text-xl font-bold tabular-nums">
+                      {rewards ? `${rewards.pointsEarnedToday}/${rewards.dailyPointsCap}` : signedIn ? "…" : "—"}
+                    </p>
+                  </div>
+                </div>
+                <ul className="space-y-2 text-sm text-sky-100/75">
+                  {GAME_PLAY_RULE_LINES.map((line) => (
+                    <li key={line} className="flex gap-2">
+                      <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#e0b23a]" />
+                      <span>{line}</span>
+                    </li>
+                  ))}
+                </ul>
+                {!signedIn && (
+                  <p className="mt-3 text-sm text-[#e0b23a]">
+                    Open this page from Farcaster or connect a wallet on the main app to save runs.
+                  </p>
+                )}
+                <Link href="/" className="mt-4 block">
+                  <Button className="metal-blue min-h-11 w-full font-semibold">Claim from the main app</Button>
+                </Link>
+              </section>
+
+              <section className="rounded-2xl border border-[#e0b23a]/30 bg-[#001F3F]/85 p-4">
+                <h2 className="mb-3 font-serif text-lg tracking-wide">How to play</h2>
+                <ul className="space-y-2 text-sm text-sky-100/75">
+                  <li className="flex gap-2"><TrophyIcon className="mt-0.5 shrink-0 text-[#e0b23a]" /><span>Higher scores raise the point bonus for that run.</span></li>
+                  <li className="flex gap-2"><GemIcon className="mt-0.5 shrink-0 text-[#e0b23a]" /><span>Treasures add a small extra bonus, capped per run.</span></li>
+                  <li className="flex gap-2"><ControllerIcon size={18} className="mt-0.5 shrink-0 text-[#e0b23a]" /><span>Each finished run counts toward Games Played on the leaderboard.</span></li>
+                  <li className="flex gap-2"><ClockIcon className="mt-0.5 shrink-0 text-[#e0b23a]" /><span>Stay in a run for at least 15 seconds so the server can save it.</span></li>
+                </ul>
+              </section>
+            </aside>
+          </div>
         </div>
-
-        {/* Game Tips */}
-        <Card className="bg-white/10 backdrop-blur-lg border-white/20">
-          <CardContent className="p-6">
-            <h2 className="text-xl font-bold mb-4 flex items-center gap-2">
-              <Star className="w-6 h-6 text-[#e0b23a]" />
-              Pro Tips
-            </h2>
-            <ul className="space-y-2 text-gray-300">
-              <li>🎯 Higher scores earn more points on the main leaderboard</li>
-              <li>💎 Collect treasures for bonus points</li>
-              <li>🏆 Play daily to build your streak</li>
-              <li>⚡ Master the timing for perfect jumps</li>
-              <li>🌀 Every game counts toward your Bushid0 rank!</li>
-            </ul>
-          </CardContent>
-        </Card>
-      </div>
         <FanNote />
-    </main>
+      </main>
+    </SafeAreaWrapper>
   )
 }

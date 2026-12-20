@@ -13,6 +13,7 @@ export const FAIL_CLOSED_PREFIXES = [
   "/api/share-claim",
   "/api/save-notification-token",
   "/api/toad-agent",
+  "/api/game-stats",
 ] as const
 
 const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"])
