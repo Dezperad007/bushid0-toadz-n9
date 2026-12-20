@@ -9,6 +9,8 @@ type Props = {
   usdValue: number
   /** Compact variant for tighter spaces. */
   size?: "md" | "lg"
+  /** Optional source label under the USD figure, e.g. "claim mark". */
+  usdCaption?: string
 }
 
 // Fixed burst vectors so particles fan out evenly around the artwork.
@@ -25,7 +27,7 @@ const BURST = [
  * Animated claim reveal. Each token gets its own motion signature
  * (hop / sway / rotate / ascend) plus matching rings and particles.
  */
-export function TokenClaimReveal({ symbol, amount, usdValue, size = "lg" }: Props) {
+export function TokenClaimReveal({ symbol, amount, usdValue, size = "lg", usdCaption }: Props) {
   const visual = getTokenVisual(symbol)
   const box = size === "lg" ? 168 : 128
   const art = size === "lg" ? 120 : 92
@@ -131,6 +133,7 @@ export function TokenClaimReveal({ symbol, amount, usdValue, size = "lg" }: Prop
         <p className="font-mono text-sm" style={{ color: "#ffe9a8" }}>
           {formatUsd(usdValue)}
         </p>
+        {usdCaption ? <p className="mt-0.5 text-[10px] uppercase tracking-[0.14em] text-gray-400">{usdCaption}</p> : null}
       </div>
     </div>
   )
