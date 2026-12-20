@@ -431,7 +431,7 @@ export default function GamePage() {
                     aria-label="Play SuperToby"
                     className="group relative block w-full cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#e0b23a]/60"
                   >
-                    <div className="relative h-[min(68vh,560px)] w-full sm:h-[min(72vh,640px)]">
+                    <div className="relative aspect-square w-full sm:aspect-auto sm:h-[min(72vh,640px)]">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
                         src="/supertoby-gameplay-preview-animation-with-jumping-.jpg"
