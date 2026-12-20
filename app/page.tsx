@@ -526,8 +526,11 @@ export default function BushidoToadzHome() {
   const walletSessionDeclinedRef = useRef(false)
   const walletSessionInFlightRef = useRef<Promise<boolean> | null>(null)
   const ensureWalletSessionForPoints = useCallback(
-    async (addr: string): Promise<boolean> => {
+    async (addr: string, retryDeclined = false): Promise<boolean> => {
       if (await hasWalletSession(addr)) return true
+      // An automatic prompt may be declined once. An explicit Reveal tap is a
+      // new request, so it may ask again instead of leaving points hidden.
+      if (retryDeclined) walletSessionDeclinedRef.current = false
       if (walletSessionDeclinedRef.current) return false
       if (walletSessionInFlightRef.current) return walletSessionInFlightRef.current
       const p = (async () => {
@@ -1123,12 +1126,30 @@ export default function BushidoToadzHome() {
             pointsEarned = activityResult.pointsEarned || 0
           }
 
+          // Reveal is an explicit tap, so a wallet user who dismissed the earlier
+          // automatic sign-in can be asked again. Without a session the points
+          // request returns 401 and the display stays on "?".
+          if (!isAuthenticated && currentAddress) {
+            await ensureWalletSessionForPoints(currentAddress, true)
+          }
+
           // ALWAYS fetch points after reveal - pass address directly to avoid stale closure
           const pointsData = await fetchUserPoints(currentAddress || undefined)
           if (pointsData) {
             setUserPoints(pointsData.points)
             setTokenValue(pointsData.tokenValue)
             setPointsRevealed(true)
+          } else if (activityResult && typeof activityResult.availablePoints === "number") {
+            // The award response already has the balance. Use it if the follow-up
+            // read fails, so a successful reveal still shows the points.
+            setUserPoints((prev: any) => ({
+              ...(prev || {}),
+              availablePoints: activityResult.availablePoints,
+              totalPoints: activityResult.totalPoints ?? prev?.totalPoints,
+            }))
+            setPointsRevealed(true)
+          } else if (currentAddress || isAuthenticated) {
+            setPointsToast("Points couldn't be revealed. Sign in with your wallet and tap Reveal again.")
           }
         }
 
@@ -1168,6 +1189,7 @@ export default function BushidoToadzHome() {
       isAuthenticated,
       addActivity,
       fetchUserPoints,
+      ensureWalletSessionForPoints,
       marketData,
     ],
   )
