@@ -33,6 +33,7 @@ import { LoreShareModal } from "@/components/lore-share-modal"
 import { setShareModalOpen } from "@/lib/share-modal-presence"
 import { captureNotifShareIntent, clearNotifShareIntent, peekNotifShareIntent } from "@/lib/notif-share-intent"
 import { TokenClaimReveal } from "@/components/token-claim-reveal"
+import { ClaimTradeSuggestion } from "@/components/claim-trade-suggestion"
 import { NotifyReminderCard } from "@/components/notify-reminder-card"
 import { BackgroundArt } from "@/components/background-art"
 import { formatUsd } from "@/lib/token-visuals"
@@ -1248,7 +1249,7 @@ ${loreShareUrl}`
     }
   }, [claimedLoot, sharingClaim, sdk, user, fetchUserPoints])
 
-  // Dev-only: ?previewClaim=confirm|success renders the claim modals with sample data for design review.
+  // Dev-only: ?previewClaim=confirm|success|bushid7 renders the claim modals with sample data for design review.
   // Stripped from production builds (NODE_ENV is inlined).
   useEffect(() => {
     if (process.env.NODE_ENV !== "development") return
@@ -1276,6 +1277,19 @@ ${loreShareUrl}`
       })
       setShowLootModal(true)
       setShowClaimShare(true)
+    } else if (mode === "bushid7") {
+      // Sample 500-pt BUSHID0TOADZ7 drip for the optional trade-suggestion review.
+      setClaimedLoot({
+        tokens: 11333.333,
+        tokenInfo: { symbol: "BUSHID0TOADZ7", name: "BUSHID0TOADZ7", emoji: "🌀" },
+        recipientAddress: "0xe5A175fE4127e4B2772046c9928813110701e1Ad",
+        transactionHash: "0x9f2c4be1a0d3c7e8b5a6f1e2d3c4b5a69788a1b2c3d4e5f60718293a4b5c6d7e",
+        baseScanUrl: "https://basescan.org/tx/0x9f2c4be1a0d3c7e8b5a6f1e2d3c4b5a69788a1b2c3d4e5f60718293a4b5c6d7e",
+        live: true,
+        pointsUsed: 500,
+        estimatedValueUSD: 0.17,
+      })
+      setShowLootModal(true)
     } else {
       setClaimedLoot({
         tokens: 0.00708,
@@ -3045,8 +3059,8 @@ ${loreShareUrl}`
 
   {/* Enhanced Claim Success Modal - Multi-token with Live indicator, NO COUNTDOWN */}
   {showLootModal && claimedLoot && (
-              <div className="fixed inset-0 z-[9990] flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
-                <div className="divine-panel w-full max-w-sm rounded-xl p-6 text-center">
+              <div className="fixed inset-0 z-[9990] flex items-center justify-center overflow-y-auto bg-black/80 p-4 backdrop-blur-sm">
+                <div className="divine-panel my-auto max-h-[min(92dvh,760px)] w-full max-w-sm overflow-y-auto rounded-xl p-6 text-center">
                   <p className="text-[10px] uppercase tracking-[0.35em] text-[#e0b23a]/70">ᛟ claim complete</p>
                   <h3 className="mt-1 font-serif text-xl font-bold tracking-wide text-[#e0b23a]">The Runes Have Spoken</h3>
 
@@ -3081,6 +3095,15 @@ ${loreShareUrl}`
                     )}
                     {!claimedLoot.live && <p className="pt-1 text-[11px] text-amber-300">Simulation only — no tokens were sent.</p>}
                   </dl>
+
+                  <ClaimTradeSuggestion
+                    symbol={claimedLoot.tokenInfo.symbol}
+                    amount={Number(claimedLoot.tokens) || 0}
+                    usdValue={Number(claimedLoot.estimatedValueUSD) || 0}
+                    live={claimedLoot.live !== false}
+                    wallet={wallet.address}
+                    recipientAddress={claimedLoot.recipientAddress}
+                  />
 
                   <div className="mt-4 space-y-2">
                     {claimedLoot.baseScanUrl && (
