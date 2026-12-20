@@ -546,13 +546,13 @@ export default function GamePage() {
                 <h2 className="mb-3 font-serif text-lg tracking-wide">Points and claims</h2>
                 <div className="mb-3 grid grid-cols-2 gap-2">
                   <div className="rounded-xl border border-[#e0b23a]/20 bg-[#001126]/70 px-3 py-3">
-                    <p className="text-[10px] uppercase tracking-wide text-[#e0b23a]/80">All unclaimed points</p>
+                    <p className="text-[9px] uppercase tracking-wide text-[#e0b23a]/80 min-[390px]:text-[10px]">All unclaimed points</p>
                     <p className="text-xl font-bold tabular-nums text-[#e0b23a]">
                       {availablePoints === null ? "—" : availablePoints.toLocaleString()}
                     </p>
                   </div>
                   <div className="rounded-xl border border-[#e0b23a]/20 bg-[#001126]/70 px-3 py-3">
-                    <p className="flex items-center gap-1 text-[10px] uppercase tracking-wide text-[#e0b23a]/80">
+                    <p className="flex items-center gap-1 text-[9px] uppercase tracking-wide text-[#e0b23a]/80 min-[390px]:text-[10px]">
                       <DropletIcon size={13} className="text-[#e0b23a]" />
                       Today&apos;s game points
                     </p>
