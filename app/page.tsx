@@ -3059,7 +3059,7 @@ ${loreShareUrl}`
 
   {/* Enhanced Claim Success Modal - Multi-token with Live indicator, NO COUNTDOWN */}
   {showLootModal && claimedLoot && (
-              <div className="fixed inset-0 z-[9990] flex items-center justify-center overflow-y-auto bg-black/80 p-4 backdrop-blur-sm">
+              <div className="fixed inset-0 z-[10050] flex items-center justify-center overflow-y-auto bg-black/80 p-4 backdrop-blur-sm">
                 <div className="divine-panel my-auto max-h-[min(92dvh,760px)] w-full max-w-sm overflow-y-auto rounded-xl p-6 text-center">
                   <p className="text-[10px] uppercase tracking-[0.35em] text-[#e0b23a]/70">ᛟ claim complete</p>
                   <h3 className="mt-1 font-serif text-xl font-bold tracking-wide text-[#e0b23a]">The Runes Have Spoken</h3>

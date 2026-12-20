@@ -57,7 +57,8 @@ export type ClaimTradeQuoteView = {
 
 export type ClaimTradeAdvice = {
   keepSuggested: boolean
-  reasons: string[]
+  /** One calm sentence for the quote card. Empty when the trade looks fair. */
+  summary: string
 }
 
 function impactBand(priceImpactPct: number | null): "ok" | "warn" | "severe" | "unknown" {
@@ -73,41 +74,36 @@ function impactBand(priceImpactPct: number | null): "ok" | "warn" | "severe" | "
  * quieter path. The trade stays available; this only changes the copy.
  */
 export function assessClaimTradeQuote(quote: ClaimTradeQuoteView): ClaimTradeAdvice {
-  const reasons: string[] = []
   const sellUsd = Number.isFinite(quote.sellUsd) ? quote.sellUsd : 0
   const buyUsd = Number.isFinite(quote.buyUsd) ? quote.buyUsd : 0
   const gasUsd = Number.isFinite(quote.gasUsd) ? quote.gasUsd : 0
   const claimUsd = typeof quote.claimUsd === "number" && Number.isFinite(quote.claimUsd) ? quote.claimUsd : null
-
   const level = impactBand(quote.priceImpactPct)
-  if (level === "severe" && quote.priceImpactPct !== null) {
-    reasons.push(`This trade would lose about ${Math.abs(quote.priceImpactPct).toFixed(1)}% of value to thin liquidity.`)
-  } else if (level === "warn" && quote.priceImpactPct !== null) {
-    reasons.push(`Price impact is about ${Math.abs(quote.priceImpactPct).toFixed(1)}%, above the ${IMPACT_WARN_PCT}% warning line.`)
-  } else if (level === "unknown") {
-    reasons.push("Price impact could not be measured for this thin pair.")
-  }
+  const lostMostClaim = claimUsd !== null && claimUsd > 0 && buyUsd > 0 && buyUsd < claimUsd * 0.5
+  const feeEatsOutput = buyUsd > 0 && gasUsd >= buyUsd
+  const thinValue = sellUsd > 0 && buyUsd > 0 && buyUsd < sellUsd * CLAIM_TRADE_KEEP_VALUE_RATIO
+  const costlyImpact = level === "warn" || level === "severe" || level === "unknown"
+  const unpriced = sellUsd <= 0 && buyUsd <= 0
 
-  if (sellUsd > 0 && buyUsd > 0 && buyUsd < sellUsd * CLAIM_TRADE_KEEP_VALUE_RATIO) {
-    const lostPct = ((sellUsd - buyUsd) / sellUsd) * 100
-    reasons.push(`You would receive about $${buyUsd.toFixed(3)} for tokens marked around $${sellUsd.toFixed(3)} (${lostPct.toFixed(0)}% less).`)
-  }
+  const keepSuggested = lostMostClaim || feeEatsOutput || thinValue || costlyImpact || unpriced
+  if (!keepSuggested) return { keepSuggested: false, summary: "" }
 
-  if (buyUsd > 0 && gasUsd >= buyUsd) {
-    reasons.push(`The network fee (~$${gasUsd.toFixed(3)}) is as large as or larger than what you would receive (~$${buyUsd.toFixed(3)}).`)
+  if (lostMostClaim && claimUsd !== null) {
+    return {
+      keepSuggested: true,
+      summary: `The live market would return about $${buyUsd.toFixed(3)} for a drip marked around $${claimUsd.toFixed(3)}. Keeping BUSHID0TOADZ7 is the quieter choice.`,
+    }
   }
-
-  if (claimUsd !== null && claimUsd > 0 && buyUsd > 0 && buyUsd < claimUsd * 0.5) {
-    reasons.push(
-      `The claim was marked around $${claimUsd.toFixed(3)}, but this trade would return about $${buyUsd.toFixed(3)} at the live market.`,
-    )
+  if (feeEatsOutput) {
+    return {
+      keepSuggested: true,
+      summary: `The network fee (~$${gasUsd.toFixed(3)}) is about as large as what you would receive (~$${buyUsd.toFixed(3)}). Keeping BUSHID0TOADZ7 is the quieter choice.`,
+    }
   }
-
-  if (reasons.length === 0 && sellUsd <= 0 && buyUsd <= 0) {
-    reasons.push("This pair has very thin liquidity, so the live amounts can move sharply.")
+  return {
+    keepSuggested: true,
+    summary: "This pair is thin, so the live amounts can move sharply. Keeping BUSHID0TOADZ7 is the quieter choice.",
   }
-
-  return { keepSuggested: reasons.length > 0, reasons }
 }
 
 export function claimTradeTargetLabel(symbol: ClaimTradeTarget): string {

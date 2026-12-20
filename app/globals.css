@@ -524,3 +524,8 @@ html,
 body {
   background-color: #001126;
 }
+
+/* Next.js dev overlay (the "N" badge) sits on the same corner as the claim modal. */
+body[data-share-modal="1"] nextjs-portal {
+  display: none !important;
+}

@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react"
 import Image from "next/image"
-import { Loader2, TriangleAlert } from "lucide-react"
+import { Loader2 } from "lucide-react"
 import { SwapConfirmCard, type SwapConfirmData } from "@/components/agent/swap-confirm-card"
 import { TokenLogo } from "@/components/token-logo"
 import { BASE_TOKENS } from "@/lib/base-tokens"
@@ -144,6 +144,8 @@ export function ClaimTradeSuggestion({ symbol, amount, usdValue, live = true, wa
         }
       : null
 
+  const keepPrimary = Boolean(advice?.keepSuggested)
+
   return (
     <div
       data-testid="claim-trade-suggestion"
@@ -161,30 +163,32 @@ export function ClaimTradeSuggestion({ symbol, amount, usdValue, live = true, wa
             </p>
           ) : (
             <p className="mt-1 text-xs leading-relaxed text-blue-50">
-              The runes paid {formatTokenAmount(amount)} {CLAIM_TRADE_SOURCE} ({formatUsd(usdValue)}). This community coin
-              has thin liquidity. Transform this drip into a Tobyworld element, or keep it.
+              The runes paid {formatTokenAmount(amount)} {CLAIM_TRADE_SOURCE} ({formatUsd(usdValue)}). You can keep this
+              community coin, or transform it into a Tobyworld element.
             </p>
           )}
         </div>
       </div>
 
       {step === "offer" && (
-        <div className="mt-3 grid grid-cols-2 gap-2" data-testid="claim-trade-choices">
-          {CLAIM_TRADE_TARGETS.map((sym) => (
-            <button
-              key={sym}
-              type="button"
-              onClick={() => void pick(sym)}
-              className="flex min-h-11 items-center justify-center gap-1.5 rounded-md border border-[#e0b23a]/35 bg-[#06224a] px-2 py-2 text-xs font-semibold text-[#ffe9a8] hover:bg-[#0a2d5e]"
-            >
-              <TokenLogo address={TARGET_META[sym].address} symbol={sym} size={18} />
-              {claimTradeTargetLabel(sym)}
-            </button>
-          ))}
+        <div className="mt-3 space-y-2" data-testid="claim-trade-choices">
+          <div className="grid grid-cols-3 gap-2">
+            {CLAIM_TRADE_TARGETS.map((sym) => (
+              <button
+                key={sym}
+                type="button"
+                onClick={() => void pick(sym)}
+                className="flex min-h-11 flex-col items-center justify-center gap-1 rounded-md border border-[#e0b23a]/35 bg-[#06224a] px-1.5 py-2 text-[11px] font-semibold text-[#ffe9a8] hover:bg-[#0a2d5e]"
+              >
+                <TokenLogo address={TARGET_META[sym].address} symbol={sym} size={18} />
+                <span className="leading-tight">{claimTradeTargetLabel(sym)}</span>
+              </button>
+            ))}
+          </div>
           <button
             type="button"
             onClick={() => setStep("kept")}
-            className="col-span-2 flex min-h-11 items-center justify-center rounded-md border border-white/10 bg-transparent px-2 py-2 text-xs font-medium text-blue-200 hover:bg-white/5"
+            className="flex min-h-11 w-full items-center justify-center rounded-md bg-[#e0b23a] px-2 py-2 text-xs font-semibold text-[#001F3F] hover:bg-[#f0c75a]"
           >
             Keep it
           </button>
@@ -199,13 +203,10 @@ export function ClaimTradeSuggestion({ symbol, amount, usdValue, live = true, wa
       )}
 
       {step === "quote" && (
-        <div className="mt-3 space-y-2" data-testid="claim-trade-quote">
+        <div className="mt-3 space-y-2.5" data-testid="claim-trade-quote">
           {error || !quote ? (
-            <p className="flex gap-1.5 text-[11px] leading-relaxed text-amber-300">
-              <TriangleAlert className="mt-0.5 h-3 w-3 shrink-0" />
-              <span>
-                {error ?? "No live quote is available."} Keeping {CLAIM_TRADE_SOURCE} is the quieter path.
-              </span>
+            <p className="text-[11px] leading-relaxed text-amber-200">
+              {error ?? "No live quote is available."} Keeping {CLAIM_TRADE_SOURCE} is the quieter path.
             </p>
           ) : (
             <>
@@ -236,70 +237,90 @@ export function ClaimTradeSuggestion({ symbol, amount, usdValue, live = true, wa
                 </dl>
               </div>
 
-              {advice?.keepSuggested && (
-                <div className="rounded-md border border-amber-500/30 bg-amber-950/25 px-2.5 py-2" data-testid="claim-trade-keep-advice">
-                  <p className="text-[11px] font-semibold text-amber-200">This trade would lose too much. Keeping it is wiser.</p>
-                  <ul className="mt-1 space-y-1">
-                    {advice.reasons.map((reason) => (
-                      <li key={reason} className="text-[11px] leading-relaxed text-amber-200/90">
-                        {reason}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-
-              {quote.warnings.length > 0 && (
-                <ul className="space-y-1">
-                  {quote.warnings.slice(0, 3).map((w) => (
-                    <li key={w} className="text-[11px] leading-relaxed text-amber-300/90">
-                      {w}
-                    </li>
-                  ))}
-                </ul>
+              {advice?.keepSuggested && advice.summary && (
+                <p
+                  className="rounded-md border border-[#e0b23a]/25 bg-[#001126]/70 px-2.5 py-2 text-[11px] leading-relaxed text-[#ffe9a8]"
+                  data-testid="claim-trade-keep-advice"
+                >
+                  {advice.summary}
+                </p>
               )}
 
               {walletMismatch && (
-                <p className="text-[11px] text-amber-300">
+                <p className="text-[11px] text-amber-200">
                   This drip went to a different wallet than the one connected. Switch to that Toad Agent wallet to trade it.
                 </p>
               )}
               {!signer && !walletMismatch && (
-                <p className="text-[11px] text-amber-300">Connect the Toad Agent wallet to review and sign this trade.</p>
+                <p className="text-[11px] text-amber-200">Connect the Toad Agent wallet to review and sign this trade.</p>
               )}
             </>
           )}
 
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                setStep("offer")
-                setQuote(null)
-                setError(null)
-                setTarget(null)
-              }}
-              className="min-h-11 rounded-md border border-white/10 px-2 py-2 text-xs text-blue-200 hover:bg-white/5"
-            >
-              Back
-            </button>
-            <button
-              type="button"
-              onClick={() => setStep("kept")}
-              className="min-h-11 rounded-md border border-[#e0b23a]/30 px-2 py-2 text-xs text-[#ffe9a8] hover:bg-[#e0b23a]/10"
-            >
-              Keep it
-            </button>
-          </div>
-
-          {quote && signer && (
-            <button
-              type="button"
-              onClick={() => setStep("confirm")}
-              className="flex min-h-11 w-full items-center justify-center rounded-md bg-[#e0b23a] px-2 py-2 text-xs font-semibold text-[#001F3F] hover:bg-[#f0c75a]"
-            >
-              {advice?.keepSuggested ? "Review trade anyway" : "Review trade"}
-            </button>
+          {keepPrimary ? (
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={() => setStep("kept")}
+                className="flex min-h-11 w-full items-center justify-center rounded-md bg-[#e0b23a] px-2 py-2 text-xs font-semibold text-[#001F3F] hover:bg-[#f0c75a]"
+              >
+                Keep it
+              </button>
+              {quote && signer && (
+                <button
+                  type="button"
+                  onClick={() => setStep("confirm")}
+                  className="flex min-h-11 w-full items-center justify-center rounded-md border border-[#e0b23a]/35 bg-[#06224a] px-2 py-2 text-xs font-semibold text-[#ffe9a8] hover:bg-[#0a2d5e]"
+                >
+                  Review trade anyway
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setStep("offer")
+                  setQuote(null)
+                  setError(null)
+                  setTarget(null)
+                }}
+                className="min-h-11 w-full rounded-md border border-white/10 px-2 py-2 text-xs text-blue-200 hover:bg-white/5"
+              >
+                Back
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {quote && signer && (
+                <button
+                  type="button"
+                  onClick={() => setStep("confirm")}
+                  className="flex min-h-11 w-full items-center justify-center rounded-md bg-[#e0b23a] px-2 py-2 text-xs font-semibold text-[#001F3F] hover:bg-[#f0c75a]"
+                >
+                  Review trade
+                </button>
+              )}
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStep("offer")
+                    setQuote(null)
+                    setError(null)
+                    setTarget(null)
+                  }}
+                  className="min-h-11 rounded-md border border-white/10 px-2 py-2 text-xs text-blue-200 hover:bg-white/5"
+                >
+                  Back
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStep("kept")}
+                  className="min-h-11 rounded-md border border-[#e0b23a]/30 px-2 py-2 text-xs text-[#ffe9a8] hover:bg-[#e0b23a]/10"
+                >
+                  Keep it
+                </button>
+              </div>
+            </div>
           )}
         </div>
       )}
@@ -307,9 +328,12 @@ export function ClaimTradeSuggestion({ symbol, amount, usdValue, live = true, wa
       {step === "confirm" && confirmData && (
         <div className="mt-3" data-testid="claim-trade-confirm">
           <p className="mb-2 text-[11px] leading-relaxed text-zinc-400">
-            Nothing moves until you confirm and sign in your own wallet. This is not financial advice.
+            Nothing moves until you confirm and sign in your own wallet.
           </p>
-          <SwapConfirmCard data={confirmData} />
+          {advice?.keepSuggested && advice.summary && (
+            <p className="mb-2 text-[11px] leading-relaxed text-[#ffe9a8]">{advice.summary}</p>
+          )}
+          <SwapConfirmCard data={confirmData} presentation="claim" />
           <button
             type="button"
             onClick={() => setStep("quote")}
@@ -320,8 +344,8 @@ export function ClaimTradeSuggestion({ symbol, amount, usdValue, live = true, wa
         </div>
       )}
 
-      {step !== "kept" && step !== "offer" && (
-        <p className="mt-2 text-center text-[10px] text-zinc-500">Optional. The toad never trades this drip on its own.</p>
+      {step !== "kept" && (
+        <p className="mt-2.5 text-center text-[10px] text-zinc-500">Optional. The toad never trades this drip on its own.</p>
       )}
     </div>
   )

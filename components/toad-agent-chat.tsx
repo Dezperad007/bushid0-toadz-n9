@@ -37,6 +37,7 @@ import { useAppWallet } from "@/components/wallet/app-wallet-provider"
 import { useDraggableBubble } from "@/hooks/use-draggable-bubble"
 import { PrivyRoutingModeContext } from "@/lib/privy/routing-mode"
 import { isGamePlaying, subscribeGamePlaying } from "@/lib/game-play-presence"
+import { isShareModalOpen, subscribeShareModal } from "@/lib/share-modal-presence"
 
 type TabType = "wallet" | "chat" | "trade" | "army"
 
@@ -98,12 +99,18 @@ export function ToadAgentChat() {
   // Fade the floating bubble while the page scrolls so it never sits on top of card text.
   const [scrolling, setScrolling] = useState(false)
   const [gamePlaying, setGamePlayingState] = useState(false)
+  const [shareModalOpen, setShareModalOpen] = useState(false)
   const pathname = usePathname()
   const onGamePage = pathname === "/game" || pathname?.startsWith("/game/")
   useEffect(() => {
     const sync = () => setGamePlayingState(isGamePlaying())
     sync()
     return subscribeGamePlaying(sync)
+  }, [])
+  useEffect(() => {
+    const sync = () => setShareModalOpen(isShareModalOpen())
+    sync()
+    return subscribeShareModal(sync)
   }, [])
   useEffect(() => {
     let t: ReturnType<typeof setTimeout> | undefined
@@ -224,8 +231,8 @@ export function ToadAgentChat() {
 
   const shortAddress = userAddress ? `${userAddress.slice(0, 6)}…${userAddress.slice(-4)}` : null
 
-  // Keep the floating badge off /game controls, including the idle Play button.
-  if (gamePlaying || onGamePage) return null
+  // Keep the floating badge off /game controls and claim/share modals.
+  if (gamePlaying || onGamePage || shareModalOpen) return null
 
   return (
     <>

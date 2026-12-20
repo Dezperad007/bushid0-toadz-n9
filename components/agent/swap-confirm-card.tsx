@@ -55,7 +55,14 @@ type Requote = { build: BuildResponse; worseBps: number }
  * calldata is checked (pinned router, exact approval) and compared with the
  * numbers on this card; a worse fresh route is re-shown instead of signed.
  */
-export function SwapConfirmCard({ data }: { data: SwapConfirmData }) {
+export function SwapConfirmCard({
+  data,
+  presentation = "default",
+}: {
+  data: SwapConfirmData
+  /** Claim-trade confirmation: same signing rails, quieter layout for the user's own community coin. */
+  presentation?: "default" | "claim"
+}) {
   const { sdk } = useFarcasterSDK()
   const [phase, setPhase] = useState<Phase>("idle")
   const [error, setError] = useState<string | null>(null)
@@ -70,8 +77,10 @@ export function SwapConfirmCard({ data }: { data: SwapConfirmData }) {
     min: null,
   })
 
+  const claimFlow = presentation === "claim"
   const trusts = [data.sellTrust, data.buyTrust].filter(Boolean) as TokenTrust[]
-  const mustAck = needsAcknowledge(...trusts)
+  // Claim flow already showed the live amounts. Listing badges stay on Trade/chat swaps.
+  const mustAck = !claimFlow && needsAcknowledge(...trusts)
   const [ack, setAck] = useState(false)
   const impact = shown.impact
   const level = impactLevel(impact)
@@ -79,6 +88,13 @@ export function SwapConfirmCard({ data }: { data: SwapConfirmData }) {
   const needTyped = severe && !typedConfirmOk(typed)
   const scanSide = data.buySecurity !== undefined ? data.buySecurity : undefined
   const scan = securitySummary(scanSide)
+  const unsafeScan = Boolean(
+    data.sellSecurity?.honeypot ||
+      data.buySecurity?.honeypot ||
+      (data.sellSecurity?.sellTaxPct ?? 0) >= 10 ||
+      (data.buySecurity?.buyTaxPct ?? 0) >= 10,
+  )
+  const usdDp = claimFlow ? 3 : 2
 
   async function sign(txs: UnsignedTx[]) {
     const provider = await prepareSigner(sdk, data.wallet)
@@ -169,9 +185,9 @@ export function SwapConfirmCard({ data }: { data: SwapConfirmData }) {
         <div className="font-mono text-base text-zinc-100">{data.sell.amount}</div>
         <div className="mt-0.5 flex items-center gap-2">
           <span className="text-sm font-semibold text-zinc-400">{data.sell.symbol}</span>
-          <TokenTrustBadge trust={data.sellTrust} compact />
+          {!claimFlow && <TokenTrustBadge trust={data.sellTrust} compact />}
         </div>
-        {data.sell.usd > 0 && <div className="mt-0.5 text-[11px] text-zinc-500">${data.sell.usd.toFixed(2)}</div>}
+        {data.sell.usd > 0 && <div className="mt-0.5 text-[11px] text-zinc-500">${data.sell.usd.toFixed(usdDp)}</div>}
 
         <div className="my-2 flex items-center gap-2">
           <div className="h-px flex-1 bg-[#e0b23a]/15" />
@@ -182,9 +198,9 @@ export function SwapConfirmCard({ data }: { data: SwapConfirmData }) {
         <div className="font-mono text-lg font-semibold text-[#e0b23a]">{shown.amount}</div>
         <div className="mt-0.5 flex items-center gap-2">
           <span className="text-sm font-semibold text-zinc-300">{data.buy.symbol}</span>
-          <TokenTrustBadge trust={data.buyTrust} compact />
+          {!claimFlow && <TokenTrustBadge trust={data.buyTrust} compact />}
         </div>
-        {data.buy.usd > 0 && <div className="mt-0.5 text-[11px] text-zinc-500">${data.buy.usd.toFixed(2)}</div>}
+        {data.buy.usd > 0 && <div className="mt-0.5 text-[11px] text-zinc-500">${data.buy.usd.toFixed(usdDp)}</div>}
       </div>
 
       {/* Details */}
@@ -202,7 +218,7 @@ export function SwapConfirmCard({ data }: { data: SwapConfirmData }) {
           value={`${(data.slippageBps / 100).toFixed(2)}%${data.slippageBps > WARN_SLIPPAGE_BPS ? " (high)" : ""}`}
           tone={data.slippageBps > WARN_SLIPPAGE_BPS ? "warn" : "ok"}
         />
-        {scanSide !== undefined && (
+        {scanSide !== undefined && (!claimFlow || unsafeScan || scan.tone === "bad") && (
           <div className="flex items-center justify-between gap-2">
             <dt className="flex items-center gap-1 text-zinc-500">
               <ScanIcon tone={scan.tone} /> Contract scan
@@ -218,7 +234,7 @@ export function SwapConfirmCard({ data }: { data: SwapConfirmData }) {
       </dl>
 
       {/* Warnings */}
-      {data.warnings.length > 0 && (
+      {!claimFlow && data.warnings.length > 0 && (
         <ul className="space-y-1.5 border-t border-amber-500/20 bg-amber-950/20 px-3 py-2.5">
           {data.warnings.map((w) => (
             <li key={w} className="flex gap-1.5 text-[11px] leading-relaxed text-amber-300/90">
@@ -227,6 +243,11 @@ export function SwapConfirmCard({ data }: { data: SwapConfirmData }) {
             </li>
           ))}
         </ul>
+      )}
+      {claimFlow && unsafeScan && (
+        <p className="border-t border-amber-500/20 bg-amber-950/20 px-3 py-2.5 text-[11px] leading-relaxed text-amber-200">
+          A contract scan flagged this route. Keep the token unless you have checked it yourself.
+        </p>
       )}
 
       {/* Action / status */}
@@ -282,10 +303,10 @@ export function SwapConfirmCard({ data }: { data: SwapConfirmData }) {
                 <HighImpactConfirm impactPct={impact} value={typed} onChange={setTyped} />
               </div>
             )}
-            <TobyworldAdvisory buyAddress={data.buy.address} className="mb-2" />
+            {!claimFlow && <TobyworldAdvisory buyAddress={data.buy.address} className="mb-2" />}
             <button
               onClick={handleConfirm}
-              disabled={busy || (mustAck && !ack) || needTyped}
+              disabled={busy || (mustAck && !ack) || needTyped || (claimFlow && unsafeScan)}
               className={`flex w-full items-center justify-center gap-2 rounded-lg px-3 py-2.5 text-sm font-semibold transition-colors disabled:cursor-not-allowed ${
                 severe
                   ? "bg-red-600 text-white hover:bg-red-500 disabled:bg-red-900/60 disabled:text-red-200/60"
@@ -293,7 +314,7 @@ export function SwapConfirmCard({ data }: { data: SwapConfirmData }) {
               }`}
             >
               {busy && <Loader2 className="h-4 w-4 animate-spin" />}
-              {phase === "idle" && (severe ? "Swap anyway" : "Confirm swap")}
+              {phase === "idle" && (severe ? "Swap anyway" : claimFlow ? "Confirm trade" : "Confirm swap")}
               {phase === "building" && "Checking route..."}
               {phase === "approving" && "Approve in wallet..."}
               {phase === "signing" && "Confirm in wallet..."}
