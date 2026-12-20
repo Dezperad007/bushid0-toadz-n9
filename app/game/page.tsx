@@ -436,7 +436,7 @@ export default function GamePage() {
                       <img
                         src="/supertoby-gameplay-preview-animation-with-jumping-.jpg"
                         alt="Super Toby jumping through a coin-filled cavern"
-                        className="absolute inset-0 h-full w-full object-cover object-center"
+                        className="absolute inset-0 h-full w-full object-contain object-center"
                       />
                       <div className="absolute inset-0 bg-gradient-to-t from-[#000d1a] via-[#001126]/35 to-[#001126]/20" />
                       <div className="absolute inset-x-0 bottom-0 flex flex-col items-center gap-3 px-4 pb-6 pt-16">
