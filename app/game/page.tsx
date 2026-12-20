@@ -6,6 +6,8 @@ import { useFarcasterSDK } from "@/hooks/use-farcaster-sdk"
 import { useQuickAuth } from "@/hooks/use-quick-auth"
 import { useAppWallet } from "@/components/wallet/app-wallet-provider"
 import { authFetch } from "@/lib/auth-fetch"
+import { ensureWalletSession, hasWalletSession } from "@/lib/siwe-message"
+import { getSigningProvider } from "@/lib/wallet-tx"
 import { FanNote } from "@/components/fan-note"
 import { SafeAreaWrapper } from "@/components/safe-area-wrapper"
 import { ControllerIcon, DropletIcon } from "@/components/leaderboard-icons"
@@ -156,6 +158,21 @@ export default function GamePage() {
   const previewVideoRef = useRef<HTMLVideoElement | null>(null)
   const [previewVideoFailed, setPreviewVideoFailed] = useState(false)
 
+  const ensureGameSession = useCallback(async () => {
+    if (userFid || !wallet.address) return true
+    if (await hasWalletSession(wallet.address)) return true
+    const provider = await getSigningProvider(sdk)
+    if (!provider) return false
+    try {
+      await ensureWalletSession(provider as any, wallet.address)
+      return true
+    } catch (error) {
+      console.warn("[game] wallet sign-in failed:", error)
+      setStatusNote("Sign in with your wallet to save this run and earn points.")
+      return false
+    }
+  }, [userFid, wallet.address, sdk])
+
   const fetchGameStats = useCallback(async () => {
     if (!userFid && !wallet.address) {
       setIsLoading(false)
@@ -163,6 +180,10 @@ export default function GamePage() {
     }
 
     try {
+      if (!userFid && wallet.address && !(await hasWalletSession(wallet.address))) {
+        setIsLoading(false)
+        return
+      }
       const response = await authFetch(sdk, "/api/game-stats", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -191,6 +212,10 @@ export default function GamePage() {
       return
     }
     try {
+      if (!(await ensureGameSession())) {
+        sessionIdRef.current = null
+        return
+      }
       const response = await authFetch(sdk, "/api/game-stats", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -208,13 +233,14 @@ export default function GamePage() {
       sessionIdRef.current = null
       setStatusNote("Could not start a scored session. You can still play.")
     }
-  }, [userFid, wallet.address, sdk])
+  }, [userFid, wallet.address, sdk, ensureGameSession])
 
   const updateGameStats = useCallback(
     async (gameData: { score?: number; playTime?: number; playSeconds?: number; treasures?: number }) => {
       if (!userFid && !wallet.address) return null
 
       try {
+        if (!(await ensureGameSession())) return null
         const response = await authFetch(sdk, "/api/game-stats", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -238,7 +264,7 @@ export default function GamePage() {
         return null
       }
     },
-    [userFid, wallet.address, fetchGameStats, sdk],
+    [userFid, wallet.address, fetchGameStats, sdk, ensureGameSession],
   )
 
   const beginPlay = useCallback(async () => {

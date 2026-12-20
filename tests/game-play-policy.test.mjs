@@ -55,7 +55,7 @@ test("daily cap and play-time delta cannot be bypassed with a large client numbe
 
 test("game-stats awards points only after a server session and never trusts body identity", async () => {
   const src = await read("app/api/game-stats/route.ts")
-  assert.match(src, /getVerifiedIdentity/)
+  assert.match(src, /resolvePointsFid/)
   assert.match(src, /action === "start"/)
   assert.match(src, /game_session/)
   assert.match(src, /pointsForRun/)

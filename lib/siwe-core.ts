@@ -46,6 +46,40 @@ export function formatSIWEMessage(message: SIWEMessage): string {
   return lines.join("\n")
 }
 
+function isUserRejection(err: unknown): boolean {
+  const e = err as { code?: number; message?: string } | undefined
+  if (e?.code === 4001) return true
+  return /reject|denied|cancell?ed|user refused|user closed/i.test(e?.message ?? "")
+}
+
+function normalizeSignature(value: unknown): string {
+  if (typeof value !== "string" || !value) throw new Error("Wallet sign-in failed")
+  return value.startsWith("0x") ? value : `0x${value}`
+}
+
+/**
+ * personal_sign with the standard [message, address] order. A few mobile
+ * wallets, including some Coinbase Wallet builds, reject that order and only
+ * accept [address, message]. Retry that order only when the wallet itself
+ * refused the request shape, never after the user cancels.
+ */
+export async function personalSignMessage(
+  provider: { request: (args: { method: string; params?: unknown[] }) => Promise<unknown> },
+  message: string,
+  address: string,
+): Promise<string> {
+  const { toHex } = await import("viem")
+  const hex = toHex(message)
+  try {
+    return normalizeSignature(await provider.request({ method: "personal_sign", params: [hex, address] }))
+  } catch (err) {
+    if (isUserRejection(err)) throw err
+    const detail = err instanceof Error ? err.message : String(err ?? "")
+    if (!/invalid|parameter|argument|expected|order/i.test(detail)) throw err
+    return normalizeSignature(await provider.request({ method: "personal_sign", params: [address, hex] }))
+  }
+}
+
 export function generateNonce(): string {
   return Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15)
 }
@@ -60,7 +94,7 @@ export async function legacyEnsureWalletSession(
   if (await hasWalletSession(address)) return
   // Whatever token is active belongs to another wallet or is no longer valid.
   legacyClearWalletSessionToken()
-  const { getAddress, toHex } = await import("viem")
+  const { getAddress } = await import("viem")
   let signer = address
   try {
     const accounts = await provider.request({ method: "eth_accounts" }) as string[] | undefined
@@ -74,7 +108,7 @@ export async function legacyEnsureWalletSession(
   const { nonce } = await nonceRes.json()
   const message = createSIWEMessage(signer, 8453, nonce)
   // Hex is necessary for Coinbase Wallet in-app and some mobile providers.
-  const signature = await provider.request({ method: "personal_sign", params: [toHex(formatSIWEMessage(message)), signer] }) as string
+  const signature = await personalSignMessage(provider, formatSIWEMessage(message), signer)
   const verify = await fetch("/api/auth/siwe/verify", {
     method: "POST", credentials: "include", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ message, signature }),

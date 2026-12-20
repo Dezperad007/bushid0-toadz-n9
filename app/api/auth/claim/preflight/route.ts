@@ -1,5 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server"
-import { getVerifiedIdentity } from "@/lib/verified-identity"
+import { resolvePointsFid } from "@/lib/canonical-points-fid"
 import { pointsDatabase } from "@/lib/database"
 import { isWalletBlocked } from "@/lib/wallet-blocklist"
 import { checkClaimEligibility, getDistributionStock } from "@/lib/claim-eligibility"
@@ -26,8 +26,9 @@ export async function POST(request: NextRequest) {
     let recipientAddress: string | null = null
 
     // Verified identity only: Quick Auth JWT or SIWE wallet session cookie.
-    const identity = await getVerifiedIdentity(request)
-    userFid = identity?.fid ?? null
+    const resolved = await resolvePointsFid(request)
+    const identity = resolved?.identity ?? null
+    userFid = resolved?.fid ?? null
     if (identity?.kind === "wallet") recipientAddress = identity.wallet
     // Wallet-only users must hold a SIWE session BEFORE paying the fee, so the
     // claim that follows is guaranteed to be authenticated.

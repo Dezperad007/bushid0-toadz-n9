@@ -2,7 +2,7 @@ import { parseJsonBody, badJsonResponse } from "@/lib/json-body"
 import { type NextRequest, NextResponse } from "next/server"
 import { pointsDatabase, supabase } from "@/lib/database"
 import { escapeIlikeExact } from "@/lib/address-input"
-import { getVerifiedIdentity } from "@/lib/verified-identity"
+import { resolvePointsFid } from "@/lib/canonical-points-fid"
 import { limitRoute } from "@/lib/route-rate-limit"
 import {
   GAME_PLAY_RULES,
@@ -62,34 +62,12 @@ type SessionMeta = {
   closedAt?: string
 }
 
-async function primaryFidFor(fid: number): Promise<number> {
-  try {
-    const { data: row } = await supabase
-      .from("user_profiles")
-      .select("fid, is_primary, linked_fid")
-      .eq("fid", fid)
-      .maybeSingle()
-    if (row && row.is_primary === false && row.linked_fid) {
-      const { data: primary } = await supabase
-        .from("user_profiles")
-        .select("fid")
-        .eq("fid", row.linked_fid)
-        .maybeSingle()
-      if (primary?.fid) return primary.fid
-    }
-  } catch (e) {
-    console.warn("[game-stats] primary-row lookup failed; using session fid", e)
-  }
-  return fid
-}
-
 function utcDayStartIso(now = Date.now()): string {
   const d = new Date(now)
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate())).toISOString()
 }
 
-async function loadCaller(identity: { kind: "farcaster" | "wallet"; fid: number; wallet?: string }) {
-  const fid = identity.kind === "wallet" ? await primaryFidFor(identity.fid) : identity.fid
+async function loadCaller(identity: { kind: "farcaster" | "wallet"; fid: number; wallet?: string }, fid: number) {
   let user = await pointsDatabase.getUser(fid)
   if (!user && identity.kind === "farcaster") {
     user = await pointsDatabase.getOrCreateUser(fid)
@@ -110,6 +88,7 @@ async function loadCaller(identity: { kind: "farcaster" | "wallet"; fid: number;
       .from("user_profiles")
       .select("*")
       .ilike("wallet_address", escapeIlikeExact(identity.wallet || ""))
+      .eq("fid", fid)
       .maybeSingle()
     user = data
   }
@@ -361,12 +340,13 @@ export async function POST(request: NextRequest) {
     if (!parsedBody.ok) return badJsonResponse()
     const body = parsedBody.data
     const { action, gameData } = body
-    const identity = await getVerifiedIdentity(request)
-    if (!identity) {
+    const resolved = await resolvePointsFid(request)
+    if (!resolved) {
       return NextResponse.json({ error: "Authentication required" }, { status: 401 })
     }
+    const identity = resolved.identity
 
-    const { fid, user } = await loadCaller(identity)
+    const { fid, user } = await loadCaller(identity, resolved.fid)
     if (!fid) {
       return NextResponse.json({ error: "Authentication required" }, { status: 401 })
     }

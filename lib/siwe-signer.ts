@@ -6,7 +6,7 @@ export async function signSIWE(
   address: string,
   chainId: number = 8453,
 ): Promise<{ siweMessage: SIWEMessage; siweSignature: string }> {
-  const { getAddress, toHex } = await import("viem")
+  const { getAddress } = await import("viem")
   // Sign as the account the wallet actually exposes (Coinbase Wallet rejects or
   // mis-routes personal_sign for an address it does not control).
   let signer = address
@@ -29,9 +29,7 @@ export async function signSIWE(
   const siweMessage = createSIWEMessage(signer, chainId, nonce)
   // Hex-encode: Coinbase Wallet's in-app browser and some mobile wallets mis-handle raw
   // UTF-8 strings containing newlines in personal_sign; hex is the spec form.
-  const siweSignature = (await provider.request({
-    method: "personal_sign",
-    params: [toHex(formatSIWEMessage(siweMessage)), signer],
-  })) as string
+  const { personalSignMessage } = await import("./siwe-core")
+  const siweSignature = await personalSignMessage(provider, formatSIWEMessage(siweMessage), signer)
   return { siweMessage, siweSignature }
 }

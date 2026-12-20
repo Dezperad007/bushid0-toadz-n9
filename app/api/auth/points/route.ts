@@ -1,7 +1,7 @@
 import { parseJsonBody, badJsonResponse } from "@/lib/json-body"
 import { isClientAwardableActivity } from "@/lib/points-activity-policy"
 import { type NextRequest, NextResponse } from "next/server"
-import { getVerifiedIdentity } from "@/lib/verified-identity"
+import { resolvePointsFid } from "@/lib/canonical-points-fid"
 import { internalOrigin } from "@/lib/internal-url"
 import { callPointsSystem, clientStatusForUpstream, upstreamErrorCode } from "@/lib/points-system-call"
 import { limitRoute } from "@/lib/route-rate-limit"
@@ -9,33 +9,6 @@ import { limitRoute } from "@/lib/route-rate-limit"
 // Loaded lazily (like lib/database below) so this module never initializes the
 // Supabase client at import/build time.
 const loadPointsSystem = () => import("@/app/api/points-system/route")
-
-/**
- * Wallet rows linked into another account (shared wallet) are not primary;
- * points live on the primary user_profiles row. Used for both reads and writes
- * so the balance shown is the balance credited.
- */
-async function primaryFidFor(fid: number): Promise<number> {
-  try {
-    const { supabase } = await import("@/lib/database")
-    const { data: row } = await supabase
-      .from("user_profiles")
-      .select("fid, is_primary, linked_fid")
-      .eq("fid", fid)
-      .maybeSingle()
-    if (row && row.is_primary === false && row.linked_fid) {
-      const { data: primary } = await supabase
-        .from("user_profiles")
-        .select("fid")
-        .eq("fid", row.linked_fid)
-        .maybeSingle()
-      if (primary?.fid) return primary.fid
-    }
-  } catch (e) {
-    console.warn("[auth/points] primary-row lookup failed; using session fid", e)
-  }
-  return fid
-}
 
 export async function GET(request: NextRequest) {
   try {
@@ -47,13 +20,11 @@ export async function GET(request: NextRequest) {
 
     // Private points, activity, cooldowns, and referral codes are only for the
     // authenticated self. Public names / points / ranks stay on /api/leaderboard.
-    const identity = await getVerifiedIdentity(request)
-    let userFid: number | null = identity?.fid ?? null
+    const resolved = await resolvePointsFid(request)
+    let userFid: number | null = resolved?.fid ?? null
     if (!userFid) {
       return NextResponse.json({ error: "Authentication required" }, { status: 401 })
     }
-    // Show the same row POST credits (linked wallets credit their primary row).
-    if (identity?.kind === "wallet") userFid = await primaryFidFor(userFid)
 
 
     // Call the points-system handler in-process (see lib/points-system-call.ts:
@@ -105,8 +76,9 @@ export async function POST(request: NextRequest) {
     // unsigned walletAddress are no longer trusted.
     // Farcaster Quick Auth JWT, or a SIWE wallet session cookie (wallet-only users,
     // keyed by their canonical pseudo-FID).
-    const identity = await getVerifiedIdentity(request)
-    userFid = identity?.fid ?? null
+    const resolved = await resolvePointsFid(request)
+    const identity = resolved?.identity ?? null
+    userFid = resolved?.fid ?? null
     if (!userFid) {
       const hasBearer = (request.headers.get("authorization") || "").startsWith("Bearer ")
       const hasWalletHeader = !!request.headers.get("x-wallet-session")
@@ -134,10 +106,6 @@ export async function POST(request: NextRequest) {
         { status: 401 },
       )
     }
-
-    // Wallet rows that were linked into another account (shared wallet) are not
-    // primary: credit the primary user_profiles row instead.
-    if (identity?.kind === "wallet") userFid = await primaryFidFor(userFid)
 
     const { activityType, metadata = {} } = body
 
@@ -206,8 +174,8 @@ export async function PATCH(request: NextRequest) {
     // unsigned walletAddress are no longer trusted.
     // Farcaster Quick Auth JWT, or a SIWE wallet session cookie (wallet-only users,
     // keyed by their canonical pseudo-FID).
-    const identity = await getVerifiedIdentity(request)
-    userFid = identity?.fid ?? null
+    const resolved = await resolvePointsFid(request)
+    userFid = resolved?.fid ?? null
     if (!userFid) {
       const hasBearer = (request.headers.get("authorization") || "").startsWith("Bearer ")
       const hasWalletHeader = !!request.headers.get("x-wallet-session")
@@ -235,10 +203,6 @@ export async function PATCH(request: NextRequest) {
         { status: 401 },
       )
     }
-
-    // Wallet rows that were linked into another account (shared wallet) are not
-    // primary: credit the primary user_profiles row instead.
-    if (identity?.kind === "wallet") userFid = await primaryFidFor(userFid)
 
     // Handle claim completion update
     if (body.claimCompleted && body.pointsUsed) {
