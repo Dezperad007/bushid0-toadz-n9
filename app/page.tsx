@@ -2175,6 +2175,15 @@ ${loreShareUrl}`
   return (
     <MobileOptimizedWrapper>
       <SafeAreaWrapper>
+        {pointsToast && (
+          <div
+            role="status"
+            className="fixed left-1/2 top-4 z-[110] w-[min(92vw,420px)] -translate-x-1/2 rounded-xl border border-yellow-400/70 bg-gradient-to-r from-blue-900 to-blue-700 px-4 py-3 text-sm font-medium text-yellow-100 shadow-lg"
+            onClick={() => setPointsToast(null)}
+          >
+            {pointsToast}
+          </div>
+        )}
         <div role="main" className="agent-clearance min-h-screen relative flex justify-center items-center p-3 sm:p-5" suppressHydrationWarning>
           <BackgroundArt />
           {/* Community home (always) plus the optional Open-in-app chip for standalone mobile browsers */}

@@ -20,4 +20,6 @@ test("points stay hidden behind Reveal until a balance is loaded", async () => {
   const page = await read("app/page.tsx")
   assert.match(page, /Tap Reveal to see your points!/)
   assert.match(page, /!pointsRevealed && \(wallet\.isConnected \|\| isAuthenticated\)/)
+  const main = page.slice(page.indexOf("MAIN UI"))
+  assert.match(main, /pointsToast/)
 })
