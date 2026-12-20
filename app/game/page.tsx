@@ -158,9 +158,12 @@ export default function GamePage() {
   const previewVideoRef = useRef<HTMLVideoElement | null>(null)
   const [previewVideoFailed, setPreviewVideoFailed] = useState(false)
 
-  const ensureGameSession = useCallback(async () => {
+  const ensureGameSession = useCallback(async (prompt: boolean) => {
     if (userFid || !wallet.address) return true
     if (await hasWalletSession(wallet.address)) return true
+    // A signature sheet in the middle of a run would cover the game. Ask only
+    // before play starts, or after the run has ended.
+    if (!prompt) return false
     const provider = await getSigningProvider(sdk)
     if (!provider) return false
     try {
@@ -208,11 +211,11 @@ export default function GamePage() {
   const startPlaySession = useCallback(async () => {
     if (!userFid && !wallet.address) {
       sessionIdRef.current = null
-      setStatusNote("Sign in to save scores, earn points, and count games on the leaderboard.")
+      setStatusNote("Connect a wallet to save scores, earn points, and count games on the leaderboard.")
       return
     }
     try {
-      if (!(await ensureGameSession())) {
+      if (!(await ensureGameSession(true))) {
         sessionIdRef.current = null
         return
       }
@@ -240,7 +243,10 @@ export default function GamePage() {
       if (!userFid && !wallet.address) return null
 
       try {
-        if (!(await ensureGameSession())) return null
+        if (!(await ensureGameSession(!showGame))) {
+          if (Number.isFinite(gameData.score)) pendingScoreRef.current = { score: Number(gameData.score), treasures: Number(gameData.treasures) || 0 }
+          return null
+        }
         const response = await authFetch(sdk, "/api/game-stats", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -264,15 +270,18 @@ export default function GamePage() {
         return null
       }
     },
-    [userFid, wallet.address, fetchGameStats, sdk, ensureGameSession],
+    [userFid, wallet.address, fetchGameStats, sdk, ensureGameSession, showGame],
   )
 
   const beginPlay = useCallback(async () => {
+    // Ask for the wallet signature before the game frame opens, so the prompt
+    // cannot cover a run that is already in progress.
+    if (!userFid && wallet.address && !(await ensureGameSession(true))) return
     setShowGame(true)
     setLastReceivedScore(null)
     setLastPointsEarned(null)
     await startPlaySession()
-  }, [startPlaySession])
+  }, [startPlaySession, ensureGameSession, userFid, wallet.address])
 
   useEffect(() => {
     if (showGame && !sessionStartTime) {
@@ -374,7 +383,7 @@ export default function GamePage() {
 
       if (!userFid && !wallet.address) {
         pendingScoreRef.current = { score, treasures }
-        setStatusNote("Sign in to save this score and earn points.")
+        setStatusNote("Connect a wallet to save this score and earn points.")
         return
       }
       void updateGameStats({ score, treasures }).then((data) => {
@@ -393,12 +402,17 @@ export default function GamePage() {
   }, [updateGameStats, userFid, wallet.address])
 
   useEffect(() => {
-    if ((userFid || wallet.address) && pendingScoreRef.current) {
-      const pending = pendingScoreRef.current
-      pendingScoreRef.current = null
-      void updateGameStats(pending)
-    }
-  }, [userFid, wallet.address, updateGameStats])
+    if (showGame || !(userFid || wallet.address) || !pendingScoreRef.current) return
+    const pending = pendingScoreRef.current
+    pendingScoreRef.current = null
+    void (async () => {
+      if (!userFid && wallet.address && !(await ensureGameSession(true))) {
+        pendingScoreRef.current = pending
+        return
+      }
+      await updateGameStats(pending)
+    })()
+  }, [showGame, userFid, wallet.address, updateGameStats, ensureGameSession])
 
   useEffect(() => {
     if (isReady) {
@@ -597,7 +611,12 @@ export default function GamePage() {
                 </ul>
                 {!signedIn && (
                   <p className="mt-3 text-sm text-[#e0b23a]">
-                    Open this page from Farcaster or connect a wallet on the main app to save runs.
+                    Connect a wallet here or on the main app to save runs and earn points.
+                  </p>
+                )}
+                {signedIn && !userFid && (
+                  <p className="mt-3 text-sm text-[#e0b23a]">
+                    You will be asked to sign in with your wallet before a scored run starts.
                   </p>
                 )}
                 <Link href="/" className="mt-4 block">

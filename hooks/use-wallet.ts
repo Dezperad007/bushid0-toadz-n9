@@ -65,7 +65,7 @@ export function useWallet(sdk: unknown, isFarcasterEnv = false): WalletApi {
   return {
     address: privy.address,
     isConnected: privy.isConnected,
-    isLoading: !privy.ready || privy.isLoading,
+    isLoading: privy.isLoading,
     chainId: privy.chainId,
     walletType: privy.isConnected ? "privy" : null,
     walletName: privy.name,

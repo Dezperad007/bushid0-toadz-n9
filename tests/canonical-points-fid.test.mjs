@@ -48,6 +48,20 @@ test("Super Toby asks a wallet user to sign in before saving a scored run", asyn
   assert.match(game, /ensureGameSession/)
   assert.match(game, /ensureWalletSession/)
   assert.match(game, /hasWalletSession/)
+  assert.match(game, /ensureGameSession\(!showGame\)/)
+  assert.match(game, /before the game frame opens/)
+  assert.doesNotMatch(game, /connect a wallet on the main app to save runs/)
+})
+
+test("a blocked Privy load stops leaving the wallet button on Connecting", async () => {
+  const walletHook = await read("hooks/use-wallet.ts")
+  assert.match(walletHook, /isLoading: privy\.isLoading/)
+  assert.doesNotMatch(walletHook, /isLoading: !privy\.ready \|\| privy\.isLoading/)
+  const corner = await read("components/wallet/wallet-corner.tsx")
+  assert.match(corner, /privyBlocked/)
+  assert.match(corner, /window\.location\.reload/)
+  const bridge = await read("components/privy/privy-bridge.tsx")
+  assert.match(bridge, /initTimedOut/)
 })
 
 test("claim-share no longer requires a Farcaster fid on the client", async () => {

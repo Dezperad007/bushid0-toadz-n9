@@ -23,6 +23,7 @@ import {
 } from "@/lib/privy/session"
 import { chooseAdoptionTarget, choosePrivyWallet, OAUTH_RETURN_WINDOW_MS, privyUserWalletAddress, resumedOnboardingSince, isPrivyOAuthReturn, hasPrivyOAuthReturnFlag, clearPrivyOAuthReturnFlag, rememberPrivyOAuthReturn } from "@/lib/privy/selection"
 import { PrivyBridgeContext, type PrivyBridgeValue, type PrivyWalletView } from "@/lib/privy/react-context"
+import { PRIVY_INIT_TIMEOUT_MS } from "./privy-entry"
 
 function walletName(wallet: Pick<ConnectedWallet, "meta" | "walletClientType">): string {
   if (isEmbeddedWallet(wallet.walletClientType)) return "Bushido wallet"
@@ -87,6 +88,7 @@ export function PrivyBridge({ children }: { children: ReactNode }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [sessionError, setSessionError] = useState(false)
+  const [initTimedOut, setInitTimedOut] = useState(false)
   const [userDisconnected, setUserDisconnected] = useState(wasPrivyDisconnected)
   const selectedRef = useRef<string | null>(null)
   const generationRef = useRef(0)
@@ -479,6 +481,17 @@ export function PrivyBridge({ children }: { children: ReactNode }) {
     return () => clearTimeout(timer)
   }, [waitingForWallet, walletSetupStuck, walletsKey, pendingAdopt, busy, authenticated, userDisconnected, establishedAddress])
 
+  // Privy can stay unready when its frame is blocked (preview origins, content
+  // blockers). After the same timeout the entry card uses, stop reporting a
+  // permanent Connecting state so the button can offer a reload.
+  useEffect(() => {
+    if (ready && walletsReady) {
+      setInitTimedOut(false)
+      return
+    }
+    const timer = setTimeout(() => setInitTimedOut(true), PRIVY_INIT_TIMEOUT_MS)
+    return () => clearTimeout(timer)
+  }, [ready, walletsReady])
   const isConnected = !userDisconnected && !!activeWallet && !!establishedAddress
     && establishedAddress.toLowerCase() === activeWallet.address.toLowerCase()
   connectedRef.current = isConnected
@@ -491,11 +504,11 @@ export function PrivyBridge({ children }: { children: ReactNode }) {
     name: activeWallet ? walletName(activeWallet) : null,
     chainId: activeWallet ? chainId : null,
     isConnected,
-    isLoading: !ready || !walletsReady || busy,
+    isLoading: ((!ready || !walletsReady) && !initTimedOut) || busy,
     wallets: viewWallets,
     error: ready ? error : null,
     sessionError,
-    sdkError: !!sdkInitError,
+    sdkError: !!sdkInitError || initTimedOut,
     walletSetupPending: waitingForWallet && !walletSetupStuck,
     walletSetupStuck,
     connect: () => { void chooseOnboard("wallets") },
