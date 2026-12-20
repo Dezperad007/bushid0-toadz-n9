@@ -4,6 +4,7 @@ import { vaultOwnerHeaders } from "@/lib/vault-owner-client"
 import { authFetch } from "@/lib/auth-fetch"
 import { ensureWalletSession } from "@/lib/siwe-message"
 import { useState, useRef, useEffect, useContext } from "react"
+import { usePathname } from "next/navigation"
 import Image from "next/image"
 import { useChat } from "@ai-sdk/react"
 import { DefaultChatTransport } from "ai"
@@ -97,6 +98,8 @@ export function ToadAgentChat() {
   // Fade the floating bubble while the page scrolls so it never sits on top of card text.
   const [scrolling, setScrolling] = useState(false)
   const [gamePlaying, setGamePlayingState] = useState(false)
+  const pathname = usePathname()
+  const onGamePage = pathname === "/game" || pathname?.startsWith("/game/")
   useEffect(() => {
     const sync = () => setGamePlayingState(isGamePlaying())
     sync()
@@ -221,8 +224,8 @@ export function ToadAgentChat() {
 
   const shortAddress = userAddress ? `${userAddress.slice(0, 6)}…${userAddress.slice(-4)}` : null
 
-  // Keep the floating badge and chat panel off Super Toby's Start Adventure controls.
-  if (gamePlaying) return null
+  // Keep the floating badge off /game controls, including the idle Play button.
+  if (gamePlaying || onGamePage) return null
 
   return (
     <>

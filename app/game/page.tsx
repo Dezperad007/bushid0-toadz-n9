@@ -476,9 +476,9 @@ export default function GamePage() {
                         </video>
                       )}
                       <div className="absolute inset-0 bg-gradient-to-t from-[#000d1a] via-[#001126]/25 to-transparent" />
-                      <div className="absolute inset-x-0 bottom-0 flex flex-col items-center gap-2 px-4 pb-5 pt-10">
-                        <span className="flex h-16 w-16 items-center justify-center rounded-full bg-gradient-to-b from-[#f0c75a] via-[#e0b23a] to-[#b8891f] text-[#001F3F] shadow-[0_0_28px_rgba(224,178,58,0.45)] transition-transform group-hover:scale-105">
-                          <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+                      <div className="absolute inset-x-0 bottom-0 flex flex-col items-center gap-1.5 px-4 pb-3 pt-4">
+                        <span className="flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-b from-[#f0c75a] via-[#e0b23a] to-[#b8891f] text-[#001F3F] shadow-[0_0_28px_rgba(224,178,58,0.45)] transition-transform group-hover:scale-105">
+                          <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
                             <path d="M8 5.5v13l11-6.5-11-6.5Z" fill="currentColor" />
                           </svg>
                         </span>
