@@ -163,8 +163,8 @@ export function ClaimTradeSuggestion({ symbol, amount, usdValue, live = true, wa
             </p>
           ) : (
             <p className="mt-1 text-xs leading-relaxed text-blue-50">
-              The runes paid {formatTokenAmount(amount)} {CLAIM_TRADE_SOURCE} ({formatUsd(usdValue)}). You can keep this
-              community coin, or transform it into a Tobyworld element.
+              The runes paid {formatTokenAmount(amount)} {CLAIM_TRADE_SOURCE} (claim mark {formatUsd(usdValue)}). You can
+              keep this community coin, or transform it into a Tobyworld element.
             </p>
           )}
         </div>
@@ -215,11 +215,22 @@ export function ClaimTradeSuggestion({ symbol, amount, usdValue, live = true, wa
                 <p className="mt-1 font-mono text-base font-semibold text-[#e0b23a]">
                   {quote.buy.amount} {quote.buy.symbol}
                 </p>
-                <p className="text-[11px] text-zinc-400">
-                  about {fmtUsd(quote.buy.usd)} after the route, from {quote.sell.amount} {quote.sell.symbol} (
-                  {fmtUsd(quote.sell.usd)})
-                </p>
+                <p className="text-[11px] text-zinc-400">Live quote about {fmtUsd(quote.buy.usd)}</p>
                 <dl className="mt-2 space-y-1 text-[11px] text-zinc-400">
+                  <div className="flex justify-between gap-2">
+                    <dt>Selling</dt>
+                    <dd className="font-mono text-zinc-200">
+                      {quote.sell.amount} {quote.sell.symbol}
+                    </dd>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <dt>Claim mark</dt>
+                    <dd className="font-mono text-zinc-200">{formatUsd(usdValue)}</dd>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <dt>Live market</dt>
+                    <dd className="font-mono text-zinc-200">{fmtUsd(quote.sell.usd)}</dd>
+                  </div>
                   <div className="flex justify-between gap-2">
                     <dt>Price impact</dt>
                     <dd className="font-mono text-zinc-200">
@@ -333,7 +344,7 @@ export function ClaimTradeSuggestion({ symbol, amount, usdValue, live = true, wa
           {advice?.keepSuggested && advice.summary && (
             <p className="mb-2 text-[11px] leading-relaxed text-[#ffe9a8]">{advice.summary}</p>
           )}
-          <SwapConfirmCard data={confirmData} presentation="claim" />
+          <SwapConfirmCard data={confirmData} presentation="claim" claimMarkedUsd={usdValue} />
           <button
             type="button"
             onClick={() => setStep("quote")}

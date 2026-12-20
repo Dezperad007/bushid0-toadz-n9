@@ -58,10 +58,13 @@ type Requote = { build: BuildResponse; worseBps: number }
 export function SwapConfirmCard({
   data,
   presentation = "default",
+  claimMarkedUsd,
 }: {
   data: SwapConfirmData
   /** Claim-trade confirmation: same signing rails, quieter layout for the user's own community coin. */
   presentation?: "default" | "claim"
+  /** Claim payout USD for this drip. Shown beside the live-market sell value in the claim flow. */
+  claimMarkedUsd?: number
 }) {
   const { sdk } = useFarcasterSDK()
   const [phase, setPhase] = useState<Phase>("idle")
@@ -187,7 +190,16 @@ export function SwapConfirmCard({
           <span className="text-sm font-semibold text-zinc-400">{data.sell.symbol}</span>
           {!claimFlow && <TokenTrustBadge trust={data.sellTrust} compact />}
         </div>
-        {data.sell.usd > 0 && <div className="mt-0.5 text-[11px] text-zinc-500">${data.sell.usd.toFixed(usdDp)}</div>}
+        {claimFlow ? (
+          <div className="mt-0.5 space-y-0.5 text-[11px] text-zinc-500">
+            {typeof claimMarkedUsd === "number" && claimMarkedUsd > 0 && (
+              <div>Claim mark ${claimMarkedUsd.toFixed(3)}</div>
+            )}
+            {data.sell.usd > 0 && <div>Live market ${data.sell.usd.toFixed(usdDp)}</div>}
+          </div>
+        ) : (
+          data.sell.usd > 0 && <div className="mt-0.5 text-[11px] text-zinc-500">${data.sell.usd.toFixed(usdDp)}</div>
+        )}
 
         <div className="my-2 flex items-center gap-2">
           <div className="h-px flex-1 bg-[#e0b23a]/15" />
@@ -200,7 +212,11 @@ export function SwapConfirmCard({
           <span className="text-sm font-semibold text-zinc-300">{data.buy.symbol}</span>
           {!claimFlow && <TokenTrustBadge trust={data.buyTrust} compact />}
         </div>
-        {data.buy.usd > 0 && <div className="mt-0.5 text-[11px] text-zinc-500">${data.buy.usd.toFixed(usdDp)}</div>}
+        {data.buy.usd > 0 && (
+          <div className="mt-0.5 text-[11px] text-zinc-500">
+            {claimFlow ? `Live quote $${data.buy.usd.toFixed(usdDp)}` : `$${data.buy.usd.toFixed(usdDp)}`}
+          </div>
+        )}
       </div>
 
       {/* Details */}

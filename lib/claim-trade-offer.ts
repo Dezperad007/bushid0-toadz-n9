@@ -89,9 +89,10 @@ export function assessClaimTradeQuote(quote: ClaimTradeQuoteView): ClaimTradeAdv
   if (!keepSuggested) return { keepSuggested: false, summary: "" }
 
   if (lostMostClaim && claimUsd !== null) {
+    const live = sellUsd > 0 ? sellUsd : buyUsd
     return {
       keepSuggested: true,
-      summary: `The live market would return about $${buyUsd.toFixed(3)} for a drip marked around $${claimUsd.toFixed(3)}. Keeping BUSHID0TOADZ7 is the quieter choice.`,
+      summary: `Claim mark is $${claimUsd.toFixed(3)}. Live market for this drip is about $${live.toFixed(3)}, and this trade would return about $${buyUsd.toFixed(3)}. Keeping BUSHID0TOADZ7 is the quieter choice.`,
     }
   }
   if (feeEatsOutput) {
