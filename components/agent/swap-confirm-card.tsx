@@ -166,9 +166,9 @@ export function SwapConfirmCard({ data }: { data: SwapConfirmData }) {
 
       {/* Amounts */}
       <div className="px-3 py-3">
-        <div className="flex items-baseline justify-between gap-2">
-          <span className="truncate font-mono text-base text-zinc-100">{data.sell.amount}</span>
-          <span className="shrink-0 text-sm font-semibold text-zinc-400">{data.sell.symbol}</span>
+        <div className="font-mono text-base text-zinc-100">{data.sell.amount}</div>
+        <div className="mt-0.5 flex items-center gap-2">
+          <span className="text-sm font-semibold text-zinc-400">{data.sell.symbol}</span>
           <TokenTrustBadge trust={data.sellTrust} compact />
         </div>
         {data.sell.usd > 0 && <div className="mt-0.5 text-[11px] text-zinc-500">${data.sell.usd.toFixed(2)}</div>}
@@ -179,9 +179,9 @@ export function SwapConfirmCard({ data }: { data: SwapConfirmData }) {
           <div className="h-px flex-1 bg-[#e0b23a]/15" />
         </div>
 
-        <div className="flex items-baseline justify-between gap-2">
-          <span className="truncate font-mono text-lg font-semibold text-[#e0b23a]">{shown.amount}</span>
-          <span className="shrink-0 text-sm font-semibold text-zinc-300">{data.buy.symbol}</span>
+        <div className="font-mono text-lg font-semibold text-[#e0b23a]">{shown.amount}</div>
+        <div className="mt-0.5 flex items-center gap-2">
+          <span className="text-sm font-semibold text-zinc-300">{data.buy.symbol}</span>
           <TokenTrustBadge trust={data.buyTrust} compact />
         </div>
         {data.buy.usd > 0 && <div className="mt-0.5 text-[11px] text-zinc-500">${data.buy.usd.toFixed(2)}</div>}
