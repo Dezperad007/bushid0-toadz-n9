@@ -91,7 +91,7 @@ export function NotificationShareModal({ isOpen, onClose, seed, onCast, inMiniAp
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-[9990] flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-labelledby="lore-share-title"
@@ -155,35 +155,33 @@ export function NotificationShareModal({ isOpen, onClose, seed, onCast, inMiniAp
         </p>
 
         <div className="flex flex-col gap-2.5">
-          <Button onClick={handleCast} className="metal-gold w-full rounded-xl py-3 font-semibold">
+          <Button onClick={handlePost} className="metal-gold min-h-12 w-full rounded-xl py-4 text-base font-semibold">
+            Post on X
+          </Button>
+          <Button onClick={handleCast} className="metal-blue min-h-11 w-full rounded-xl py-3 font-medium">
             <MessageSquare className="mr-2 h-4 w-4" />
             Cast the Riddle
           </Button>
-          <div className="grid grid-cols-2 gap-2.5">
-            <Button onClick={handlePost} className="metal-blue w-full rounded-xl py-3 font-medium">
-              Post on X
+          {showNativeShare ? (
+            <Button onClick={handleNativeShare} className="metal-blue min-h-11 w-full rounded-xl py-3 font-medium">
+              <Share2 className="mr-2 h-4 w-4" />
+              Share
             </Button>
-            {showNativeShare ? (
-              <Button onClick={handleNativeShare} className="metal-blue w-full rounded-xl py-3 font-medium">
-                <Share2 className="mr-2 h-4 w-4" />
-                Share
-              </Button>
-            ) : (
-              <Button onClick={handleCopy} className="metal-blue w-full rounded-xl py-3 font-medium">
-                {copied ? (
-                  <>
-                    <Check className="mr-2 h-4 w-4 text-[#e0b23a]" />
-                    Copied 📜
-                  </>
-                ) : (
-                  <>
-                    <Copy className="mr-2 h-4 w-4" />
-                    Copy
-                  </>
-                )}
-              </Button>
-            )}
-          </div>
+          ) : (
+            <Button onClick={handleCopy} className="metal-blue min-h-11 w-full rounded-xl py-3 font-medium">
+              {copied ? (
+                <>
+                  <Check className="mr-2 h-4 w-4 text-[#e0b23a]" />
+                  Copied 📜
+                </>
+              ) : (
+                <>
+                  <Copy className="mr-2 h-4 w-4" />
+                  Copy
+                </>
+              )}
+            </Button>
+          )}
         </div>
       </div>
     </div>

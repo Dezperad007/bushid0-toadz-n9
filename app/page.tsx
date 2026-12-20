@@ -28,11 +28,14 @@ import { baseAppProfileService } from "@/lib/base-app-profile"
 import { getTimeUntilSundayReset } from "@/lib/weekly-reset"
 import { ethers } from "ethers" // Import ethers
 import { NotificationShareModal } from "@/components/notification-share-modal"
+import { ClaimShareModal } from "@/components/claim-share-modal"
+import { LoreShareModal } from "@/components/lore-share-modal"
+import { setShareModalOpen } from "@/lib/share-modal-presence"
 import { captureNotifShareIntent, clearNotifShareIntent, peekNotifShareIntent } from "@/lib/notif-share-intent"
 import { TokenClaimReveal } from "@/components/token-claim-reveal"
 import { NotifyReminderCard } from "@/components/notify-reminder-card"
 import { BackgroundArt } from "@/components/background-art"
-import { getTokenVisual, formatTokenAmount, formatUsd } from "@/lib/token-visuals"
+import { formatUsd } from "@/lib/token-visuals"
 import { TOKEN_TEXT_CLASS } from "@/lib/token-colors"
 import {
   ADD_SESSION_KEY,
@@ -264,6 +267,7 @@ export default function BushidoToadzHome() {
   const [isUploadingPfp, setIsUploadingPfp] = useState(false)
   const [savedProfile, setSavedProfile] = useState<{displayName?: string; pfpUrl?: string; hasCustomProfile?: boolean} | null>(null)
   const [sharingClaim, setSharingClaim] = useState(false) // Loading state for share
+  const [showClaimShare, setShowClaimShare] = useState(false)
   const [miniAppEvidence, setMiniAppEvidence] = useState(createMiniAppEvidence)
   const miniAppEvidenceRef = useRef(miniAppEvidence)
   const miniAppContextRef = useRef<any>(null)
@@ -284,6 +288,8 @@ export default function BushidoToadzHome() {
   const pendingNotificationRef = useRef<any>(null)
   const [weeklyCountdown, setWeeklyCountdown] = useState("") // Live countdown display
   const [showNotificationShare, setShowNotificationShare] = useState(false) // Notification share modal
+  const [showLoreShare, setShowLoreShare] = useState(false)
+  const [previewLoreShare, setPreviewLoreShare] = useState(false)
   const [notificationShareSeed, setNotificationShareSeed] = useState<number | null>(null)
   // const [nextClaimTime, setNextClaimTime] = useState<string | null>(null)
   const FETCH_COOLDOWN = 30000 // 30 seconds between automatic fetches
@@ -1165,17 +1171,13 @@ export default function BushidoToadzHome() {
     ],
   )
 
-  // ENHANCED MYSTICAL TOAD LORE SHARE FUNCTION - Works in all environments
-  const handleShareApp = useCallback(async () => {
-    try {
-      await triggerHaptic("medium")
+  const loreShareUrl = (() => {
+    const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || (typeof window !== "undefined" ? window.location.origin : "https://bushidotoadz.world")
+    // X and Farcaster cache link previews per URL for days; a versioned query forces a fresh scrape of the new art.
+    return `${baseUrl}/?lore=keeper2`
+  })()
 
-      const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || (typeof window !== "undefined" ? window.location.origin : "")
-      // X and Warpcast cache link previews per URL for days; a versioned query forces a fresh scrape of the new art.
-      const shareUrl = `${baseUrl}/?lore=keeper2`
-
-      // Mystical Toad Lore Share Text
-      const shareText = `🌀 three elements. one pond. 🍃
+  const loreShareText = `🌀 three elements. one pond. 🍃
 
 🟦 toby · the blue current · ${holderCounts.tobyMarketCap} mc
 🍃 taboshi · the leaf of growth · ${holderCounts.taboshiMarketCap} mc
@@ -1184,195 +1186,63 @@ export default function BushidoToadzHome() {
 the impatient reward the patient.
 study the lore. be bushido. ⛩️
 
-${shareUrl}`
+${loreShareUrl}`
 
-      // For Farcaster environment with composeCast capability
-      if (
-        isAuthenticated &&
-        isFarcasterEnvironment &&
-        capabilities.includes("actions.composeCast")
-      ) {
-        try {
+  const handleShareApp = useCallback(async () => {
+    await triggerHaptic("medium")
+    setShowLoreShare(true)
+  }, [triggerHaptic])
 
-          const result = await sdk.actions.composeCast({
-            text: shareText,
-            embeds: [shareUrl],
-          })
-
-          if (result?.cast) {
-            // Cast was completed - award points
-            const shareResult = await addActivity("app_share", {
-              castCompleted: true,
-              castHash: result.cast.hash,
-              timestamp: Date.now(),
-            })
-
-            if (shareResult && shareResult.pointsEarned > 0) {
-              setStatus(`🎉 Ancient Toad Lore Spread! +${shareResult.pointsEarned} mystical points earned!`)
-              await triggerHaptic("heavy")
-
-              // Refresh user points
-              const pointsData = await fetchUserPoints()
-              if (pointsData) {
-                setUserPoints(pointsData.points)
-                setTokenValue(pointsData.tokenValue)
-              }
-            } else {
-              setStatus(`🎉 Mystical wisdom shared!`)
-            }
-          }
-          return
-        } catch (composeError) {
-          console.warn("[v0] Compose cast failed, falling back to regular share", composeError)
+  const awardLoreSharePoints = useCallback(async () => {
+    if (!(wallet.isConnected || isAuthenticated)) return
+    try {
+      const shareResult = await addActivity("app_share", {
+        shareCompleted: true,
+        timestamp: Date.now(),
+      })
+      if (shareResult && shareResult.pointsEarned > 0) {
+        setStatus(`🎉 Ancient wisdom shared! +${shareResult.pointsEarned} mystical points earned!`)
+        const pointsData = await fetchUserPoints()
+        if (pointsData) {
+          setUserPoints(pointsData.points)
+          setTokenValue(pointsData.tokenValue)
         }
-      }
-
-      // For all other environments - use native share or clipboard
-      try {
-        if (
-          typeof navigator !== "undefined" &&
-          navigator.share &&
-          /mobile|android|iphone|ipad|ipod/i.test(navigator.userAgent)
-        ) {
-          await navigator.share({
-            title: "🌀 bushidØ toadz · three elements, one pond",
-            text: shareText,
-            url: shareUrl,
-          })
-          setStatus("🎉 Ancient wisdom shared across the digital realm!")
-        } else {
-          // Fallback to clipboard for desktop or when share API not available
-          await navigator.clipboard.writeText(shareText)
-          setStatus("📋 Mystical scroll copied to your digital grimoire!")
-        }
-
-        // Award points for sharing
-        if (wallet.isConnected || isAuthenticated) {
-          const shareResult = await addActivity("app_share", {
-            shareCompleted: true,
-            timestamp: Date.now(),
-          })
-
-          if (shareResult && shareResult.pointsEarned > 0) {
-            setStatus(`🎉 Ancient wisdom shared! +${shareResult.pointsEarned} mystical points earned!`)
-
-            const pointsData = await fetchUserPoints()
-            if (pointsData) {
-              setUserPoints(pointsData.points)
-              setTokenValue(pointsData.tokenValue)
-            }
-          }
-        }
-      } catch (shareError) {
-        console.error("[v0] Share error:", shareError)
-        // Final fallback - always try clipboard
-        try {
-          await navigator.clipboard.writeText(shareText)
-          setStatus("📋 Ancient wisdom preserved in your digital scroll!")
-        } catch {
-          setStatus("❌ Unable to share - please try again")
-        }
+      } else {
+        setStatus("🎉 Mystical wisdom shared!")
       }
     } catch (error) {
       console.error("[v0] Share error:", error)
-      setStatus("The mystical energies are disrupted...")
     }
-  }, [
-    triggerHaptic,
-    isAuthenticated,
-    isFarcasterEnvironment,
-    capabilities,
-    sdk,
-    holderCounts,
-    addActivity,
-    fetchUserPoints,
-    wallet.isConnected,
-  ])
+  }, [wallet.isConnected, isAuthenticated, addActivity, fetchUserPoints])
 
   // Share elemental claim; +75 points once per UTC day (server-enforced via award_share_points)
-  const shareClaimForPoints = useCallback(async () => {
+  const awardClaimSharePoints = useCallback(async () => {
     if (!claimedLoot || sharingClaim) return
+    const userFid = user?.fid || null
+    if (!userFid) return
     setSharingClaim(true)
-
     try {
-      const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || "https://bushidotoadz.world"
-
-      // Embed the animated per-token reveal page. It carries OG + fc:frame meta,
-      // so the cast preview shows this token's artwork card with the amount and
-      // USD value, and opening it plays the same animation the claimer saw.
-      const visual = getTokenVisual(claimedLoot.tokenInfo.symbol)
-      const amount = Number(claimedLoot.tokens) || 0
-      const usd = Number(claimedLoot.estimatedValueUSD) || 0
-      const shareUrl = `${baseUrl}/share/claim?symbol=${encodeURIComponent(visual.symbol)}&amount=${amount}&usd=${usd}`
-
-      const shareText = `ᛟ the elemental runes have spoken.\n\n${visual.symbol === "TOBY" ? "🟦" : visual.symbol === "PATIENCE" ? "🔺" : visual.symbol === "BUSHID0TOADZ7" ? "🌀" : "🍃"} ${formatTokenAmount(amount)} ${visual.displayName} (${formatUsd(usd)}) gathered from the sacred pond 🍃\n\neasy to claim. difficult to own. ⛩️ cast yours, toadgang.`
-
-      // Share chain: in-app cast composer (Warpcast + Base App) -> native share
-      // sheet -> clipboard -> open a web composer. Coinbase Wallet / Base webviews
-      // often lack navigator.share, so every step needs a working fallback.
-      let shared = false
-
-      if (sdk?.actions?.composeCast) {
-        try {
-          await sdk.actions.composeCast({ text: shareText, embeds: [shareUrl] })
-          shared = true
-        } catch (err) {
-          console.warn("composeCast unavailable, falling back:", err)
+      const res = await authFetch(sdk, "/api/share-claim", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ claimTxHash: claimedLoot.transactionHash }),
+      })
+      const result = await res.json()
+      if (result.success) {
+        setHasSharedClaim(true)
+        setStatus(`+${result.pointsAwarded} points for spreading the elemental wisdom!`)
+        const pointsData = await fetchUserPoints()
+        if (pointsData) {
+          setUserPoints(pointsData.points)
+          setTokenValue(pointsData.tokenValue)
         }
-      }
-
-      if (!shared && typeof navigator !== "undefined" && typeof navigator.share === "function") {
-        try {
-          await navigator.share({ title: "ᛟ elemental claim · bushidØ toadz", text: shareText, url: shareUrl })
-          shared = true
-        } catch (err) {
-          if ((err as DOMException)?.name === "AbortError") {
-            setStatus("Share cancelled.")
-            return
-          }
-          console.warn("navigator.share failed, falling back:", err)
-        }
-      }
-
-      if (!shared) {
-        const payload = `${shareText}\n\n${shareUrl}`
-        try {
-          await navigator.clipboard.writeText(payload)
-          setStatus("Share text copied. Paste it anywhere to spread the word.")
-          shared = true
-        } catch {
-          const compose = `https://warpcast.com/~/compose?text=${encodeURIComponent(shareText)}&embeds[]=${encodeURIComponent(shareUrl)}`
-          window.open(compose, "_blank", "noopener,noreferrer")
-          shared = true
-        }
-      }
-
-      // Award points via API
-      // Server identifies the user from the Quick Auth token (Farcaster users only)
-      const userFid = user?.fid || null
-      if (userFid) {
-        const res = await authFetch(sdk, "/api/share-claim", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ claimTxHash: claimedLoot.transactionHash }),
-        })
-        const result = await res.json()
-        if (result.success) {
-          setHasSharedClaim(true)
-          setStatus(`+${result.pointsAwarded} points for spreading the elemental wisdom!`)
-          const pointsData = await fetchUserPoints()
-          if (pointsData) {
-            setUserPoints(pointsData.points)
-            setTokenValue(pointsData.tokenValue)
-          }
-        } else if (result.alreadyShared) {
-          setHasSharedClaim(true)
-          setStatus("You already earned share points today.")
-        }
+      } else if (result.alreadyShared) {
+        setHasSharedClaim(true)
+        setStatus("You already earned share points today.")
       }
     } catch (err) {
       console.error("Share claim error:", err)
-      setStatus("Share didn't go through. Try again or use the cast button.")
+      setStatus("Share didn't go through. Try again.")
     } finally {
       setSharingClaim(false)
     }
@@ -1382,12 +1252,30 @@ ${shareUrl}`
   // Stripped from production builds (NODE_ENV is inlined).
   useEffect(() => {
     if (process.env.NODE_ENV !== "development") return
-    const mode = new URLSearchParams(window.location.search).get("previewClaim")
+    const params = new URLSearchParams(window.location.search)
+    if (params.get("previewShare") === "lore") {
+      setPreviewLoreShare(true)
+      setShowLoreShare(true)
+    }
+    const mode = params.get("previewClaim")
     if (!mode) return
     setUserPoints((p: any) => ({ ...(p || {}), availablePoints: 525 }))
     if (mode === "confirm") {
       setTokenValue({ tokens: 0, pointsRequired: 500, estimatedValueUSD: 0.0525, tokenPrice: 0 })
       setShowConfirmClaim(true)
+    } else if (mode === "share") {
+      setClaimedLoot({
+        tokens: 0.00708,
+        tokenInfo: { symbol: "TABOSHI", name: "TABOSHI", emoji: "🍃" },
+        recipientAddress: "0xe5A175fE4127e4B2772046c9928813110701e1Ad",
+        transactionHash: "0x9f2c4be1a0d3c7e8b5a6f1e2d3c4b5a69788a1b2c3d4e5f60718293a4b5c6d7e",
+        baseScanUrl: "https://basescan.org/tx/0x9f2c4be1a0d3c7e8b5a6f1e2d3c4b5a69788a1b2c3d4e5f60718293a4b5c6d7e",
+        live: true,
+        pointsUsed: 525,
+        estimatedValueUSD: 0.0315,
+      })
+      setShowLootModal(true)
+      setShowClaimShare(true)
     } else {
       setClaimedLoot({
         tokens: 0.00708,
@@ -1402,6 +1290,12 @@ ${shareUrl}`
       setShowLootModal(true)
     }
   }, [])
+
+  useEffect(() => {
+    if (!showLootModal && !showClaimShare && !showNotificationShare && !showLoreShare) return
+    setShareModalOpen(true)
+    return () => setShareModalOpen(false)
+  }, [showLootModal, showClaimShare, showNotificationShare, showLoreShare])
 
   // Update weekly countdown timer every second
   useEffect(() => {
@@ -2705,7 +2599,7 @@ ${shareUrl}`
                 </Button>
 
                 {/* Show Spread Toad Lore in both Farcaster and Coinbase environments */}
-                {(isFarcasterEnvironment || isCoinbaseEnvironment || wallet.isConnected) && (
+                {(isFarcasterEnvironment || isCoinbaseEnvironment || wallet.isConnected || previewLoreShare) && (
                   <Button
                     onClick={handleShareApp}
                     className="w-full metal-blue transform hover:scale-[1.02] active:scale-95 min-h-11 py-2 sm:py-3 px-2 text-sm sm:text-base"
@@ -3151,7 +3045,7 @@ ${shareUrl}`
 
   {/* Enhanced Claim Success Modal - Multi-token with Live indicator, NO COUNTDOWN */}
   {showLootModal && claimedLoot && (
-              <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+              <div className="fixed inset-0 z-[9990] flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
                 <div className="divine-panel w-full max-w-sm rounded-xl p-6 text-center">
                   <p className="text-[10px] uppercase tracking-[0.35em] text-[#e0b23a]/70">ᛟ claim complete</p>
                   <h3 className="mt-1 font-serif text-xl font-bold tracking-wide text-[#e0b23a]">The Runes Have Spoken</h3>
@@ -3198,19 +3092,12 @@ ${shareUrl}`
                       </Button>
                     )}
 
-                    {user?.fid ? (
-                      !hasSharedClaim ? (
-                        <Button onClick={shareClaimForPoints} disabled={sharingClaim} className="divine-cta w-full font-serif tracking-wide">
-                          {sharingClaim ? "Sharing..." : "Share your claim · +75 points"}
-                        </Button>
-                      ) : (
-                        <p className="py-1 text-xs text-[#e0b23a]">+75 points earned for sharing — once per day.</p>
-                      )
-                    ) : (
-                      <Button onClick={shareClaimForPoints} disabled={sharingClaim} className="divine-cta w-full font-serif tracking-wide">
-                        {sharingClaim ? "Sharing..." : "Share your claim"}
-                      </Button>
-                    )}
+                    {user?.fid && hasSharedClaim ? (
+                      <p className="py-1 text-xs text-[#e0b23a]">+75 points earned for sharing — once per day.</p>
+                    ) : null}
+                    <Button onClick={() => setShowClaimShare(true)} disabled={sharingClaim} className="divine-cta w-full font-serif tracking-wide">
+                      {sharingClaim ? "Sharing..." : user?.fid && !hasSharedClaim ? "Share your claim · +75 points" : "Share your claim"}
+                    </Button>
 
                     {canShowAddAppItem && !hasAddedApp && (
                       <Button
@@ -3224,6 +3111,7 @@ ${shareUrl}`
                     <Button
                       onClick={() => {
                         setShowLootModal(false)
+                        setShowClaimShare(false)
                         setClaimedLoot(null)
                         setHasSharedClaim(false)
                         setSharingClaim(false)
@@ -3241,6 +3129,36 @@ ${shareUrl}`
         <FanNote className="absolute inset-x-0 bottom-0" />
         </div>
         
+        <ClaimShareModal
+          isOpen={showClaimShare && !!claimedLoot}
+          onClose={() => setShowClaimShare(false)}
+          symbol={claimedLoot?.tokenInfo?.symbol || "TOBY"}
+          amount={Number(claimedLoot?.tokens) || 0}
+          usd={Number(claimedLoot?.estimatedValueUSD) || 0}
+          pointsHint={!!user?.fid && !hasSharedClaim}
+          inMiniApp={!!sdk && isSDKReady && isMiniAppEnvironment}
+          onCast={async (text, embeds) => {
+            if (!sdk?.actions?.composeCast) return false
+            await sdk.actions.composeCast({ text, embeds: embeds as [string] })
+            return true
+          }}
+          onShared={awardClaimSharePoints}
+        />
+
+        <LoreShareModal
+          isOpen={showLoreShare}
+          onClose={() => setShowLoreShare(false)}
+          shareText={loreShareText}
+          shareUrl={loreShareUrl}
+          inMiniApp={!!sdk && isSDKReady && isMiniAppEnvironment}
+          onCast={async (text, embeds) => {
+            if (!sdk?.actions?.composeCast) return false
+            await sdk.actions.composeCast({ text, embeds: embeds as [string] })
+            return true
+          }}
+          onShared={awardLoreSharePoints}
+        />
+
         {/* Notification Share Modal */}
 <NotificationShareModal
   isOpen={showNotificationShare}

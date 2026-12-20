@@ -1,7 +1,7 @@
 import type { Metadata } from "next"
 import Link from "next/link"
 import { notFound } from "next/navigation"
-import { LORE_RIDDLES, findRiddle, riddleImageUrl } from "@/lib/toby-lore"
+import { LORE_RIDDLES, findRiddle, riddleImageUrl, riddleShareUrl } from "@/lib/toby-lore"
 
 const BASE_URL = process.env.NEXT_PUBLIC_BASE_URL || "https://bushidotoadz.world"
 
@@ -16,8 +16,10 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
   const riddle = findRiddle((await params).id)
   if (!riddle) return {}
   const imageUrl = riddleImageUrl(riddle, BASE_URL)
+  const pageUrl = riddleShareUrl(riddle, BASE_URL)
   const title = `${riddle.emoji} ${riddle.title} · a riddle from a pond`
   const description = `${riddle.riddle} only those who study the lore will understand.`
+  const alt = `Artwork for the riddle "${riddle.title}"`
   const launch = {
     version: "1",
     imageUrl,
@@ -35,11 +37,34 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
   return {
     title,
     description,
-    openGraph: { title, description, images: [{ url: imageUrl, width: 1200, height: 800 }] },
-    twitter: { card: "summary_large_image", title, description, images: [imageUrl], site: "@Bushid0toadz7" },
+    alternates: { canonical: pageUrl },
+    openGraph: {
+      title,
+      description,
+      url: pageUrl,
+      images: [{ url: imageUrl, width: 1200, height: 800, alt }],
+    },
+    twitter: {
+      card: "summary_large_image",
+      title,
+      description,
+      images: [{ url: imageUrl, alt }],
+      site: "@Bushid0toadz7",
+      creator: "@Bushid0toadz7",
+    },
     other: {
       "fc:miniapp": JSON.stringify(launch),
       "fc:frame": JSON.stringify({ ...launch, button: { ...launch.button, action: { ...launch.button.action, type: "launch_frame" } } }),
+      "fc:frame:image": imageUrl,
+      "fc:frame:button:1": "solve it beneath the torii",
+      "fc:frame:button:1:action": "launch_frame",
+      "fc:frame:button:1:target": JSON.stringify({
+        type: "launch_frame",
+        name: "BushidØ Toadz",
+        url: BASE_URL,
+        splashImageUrl: `${BASE_URL}/api/app-icon?v=3`,
+        splashBackgroundColor: "#001F3F",
+      }),
     },
   }
 }
@@ -49,7 +74,7 @@ export default async function ShareRiddlePage({ params }: { params: Params }) {
   if (!riddle) notFound()
 
   return (
-    <main className="agent-clearance flex min-h-screen flex-col items-center justify-center gap-6 bg-[#001126] px-6 py-12">
+    <main className="agent-clearance flex min-h-screen flex-col items-center justify-center gap-6 bg-[#001F3F] px-6 py-12">
       <header className="text-center">
         <p className="text-xs uppercase tracking-[0.3em] text-[#e0b23a]">a riddle from a pond</p>
         <h1 className="mt-2 text-balance text-2xl font-bold text-white">
