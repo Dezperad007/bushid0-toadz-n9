@@ -393,9 +393,11 @@ export default function GamePage() {
               <h1 className="font-serif text-3xl font-bold tracking-wide text-balance sm:text-4xl">
                 SuperToby Adventure
               </h1>
-              <p className="mt-1 text-sm text-sky-100/70 text-pretty">
-                Jump, collect treasures, and turn finished runs into leaderboard points and claimable drips.
-              </p>
+              {!showGame && (
+                <p className="mt-1 text-sm text-sky-100/70 text-pretty">
+                  Jump, collect treasures, and turn finished runs into leaderboard points and claimable drips.
+                </p>
+              )}
             </div>
             <Link href="/" aria-label="Back to the main app">
               <Button className="metal-gold min-h-11 min-w-11 px-3 font-semibold">
@@ -408,7 +410,7 @@ export default function GamePage() {
           <div className="grid gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(280px,0.85fr)] lg:items-start">
             <section className="space-y-3">
               {showGame && (
-                <div className="flex flex-col gap-2 sm:flex-row">
+                <div className="flex gap-2">
                   <Button
                     onClick={endSession}
                     className="metal-blue min-h-11 flex-1 font-semibold"
@@ -429,7 +431,7 @@ export default function GamePage() {
                     aria-label="Play SuperToby"
                     className="group relative block w-full cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#e0b23a]/60"
                   >
-                    <div className="relative mx-auto aspect-[3/4] w-full max-h-[min(72vh,640px)] max-w-[480px]">
+                    <div className="relative h-[min(68vh,560px)] w-full sm:h-[min(72vh,640px)]">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
                         src="/supertoby-gameplay-preview-animation-with-jumping-.jpg"
@@ -449,7 +451,7 @@ export default function GamePage() {
                     </div>
                   </button>
                 ) : (
-                  <div className="relative mx-auto h-[min(78vh,720px)] w-full max-w-[480px] bg-[#7eb6e8]">
+                  <div className="relative h-[calc(100dvh-11.5rem)] w-full bg-[#7eb6e8] sm:h-[min(78vh,720px)]">
                     <iframe
                       src="https://remix.gg/g/3BHad0pbcIn1?embed=1"
                       className="absolute inset-0 h-full w-full border-0"
