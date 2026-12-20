@@ -24,5 +24,6 @@ test("riddle card images stay on public paths Twitterbot can fetch", () => {
   assert.match(lore, /bushido-toadz-og\.jpg/)
   assert.doesNotMatch(lore, /riddleImageUrl[\s\S]{0,200}\/api\//)
   assert.match(robots, /allow: \["\/", \.\.\.claimCards\]/)
+  assert.match(robots, /const closed = \["\/api\/", "\/admin"\]/)
   assert.doesNotMatch(robots, /Disallow: \["\/riddles/)
 })

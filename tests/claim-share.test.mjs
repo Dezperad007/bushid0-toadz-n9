@@ -44,12 +44,35 @@ test("claim share page metadata points crawlers at the public image and X accoun
   assert.doesNotMatch(page, /\/api\/claim-image/)
 })
 
+/** Google robots.txt longest-match: the longest path wins; equal length prefers Allow. */
+function robotsAllows(pathname, allow, disallow) {
+  const hits = [
+    ...allow.map((path) => ({ path, allow: true })),
+    ...disallow.map((path) => ({ path, allow: false })),
+  ].filter((rule) => pathname === rule.path || pathname.startsWith(rule.path))
+  hits.sort((a, b) => b.path.length - a.path.length || Number(b.allow) - Number(a.allow))
+  return hits[0]?.allow ?? true
+}
+
 test("robots lets social crawlers fetch claim card images", () => {
   const robots = read("app/robots.ts")
   assert.match(robots, /\/api\/claim-image/)
   assert.match(robots, /\/share\/claim\/og/)
   assert.match(robots, /Twitterbot/)
-  assert.match(robots, /disallow: \["\/api\/", "\/admin"\]/)
+  assert.match(robots, /facebookexternalhit/)
+  assert.match(robots, /const closed = \["\/api\/", "\/admin"\]/)
+  assert.equal((robots.match(/disallow: closed/g) || []).length, 3)
+  assert.doesNotMatch(robots, /disallow: \["\/admin"\]/)
+
+  const allow = ["/", "/api/claim-image", "/share/claim/og"]
+  const disallow = ["/api/", "/admin"]
+  assert.equal(robotsAllows("/api/claim-image", allow, disallow), true)
+  assert.equal(robotsAllows("/api/claim-image?symbol=TOBY", allow, disallow), true)
+  assert.equal(robotsAllows("/share/claim/og", allow, disallow), true)
+  assert.equal(robotsAllows("/share/claim", allow, disallow), true)
+  assert.equal(robotsAllows("/api/claim-loot", allow, disallow), false)
+  assert.equal(robotsAllows("/api/share-claim", allow, disallow), false)
+  assert.equal(robotsAllows("/admin", allow, disallow), false)
 })
 
 test("share prompts put Post on X above Cast, and X is the larger button", () => {
