@@ -35,7 +35,7 @@ test("points-system GET is internal-only so unauthenticated callers cannot getOr
 test("auth/points GET is pinned to the verified self and ignores query fid/wallet", () => {
   const src = read("app/api/auth/points/route.ts")
   const get = src.slice(src.indexOf("export async function GET"), src.indexOf("export async function POST"))
-  assert.match(get, /getVerifiedIdentity\(request\)/)
+  assert.match(get, /resolvePointsFid\(request\)/)
   assert.match(get, /Authentication required/)
   assert.match(get, /limitRoute\(request, "auth-points-get"\)/)
   assert.doesNotMatch(get, /searchParams\.get\("fid"\)/)

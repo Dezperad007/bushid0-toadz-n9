@@ -8,6 +8,7 @@ import { pointsDatabase } from "@/lib/database"
 import { ethers } from "ethers"
 import { isWalletBlocked } from "@/lib/wallet-blocklist"
 import { resolveWalletFid } from "@/lib/resolve-wallet-fid"
+import { canonicalPointsFid, combineLinkedWalletPoints, resolvePointsFid } from "@/lib/canonical-points-fid"
 import { broadcastSignedTx } from "@/lib/claim-broadcast"
 import { appendBuilderAttribution } from "@/lib/builder-code"
 import { track } from "@/lib/activity-tracker"
@@ -101,13 +102,14 @@ async function handleClaim(request: NextRequest) {
     // 2) SIWE signature for wallet-only (Base App) users
     // X-User-FID headers, body.fid and unsigned walletAddress are NOT trusted.
     // 3) SIWE wallet session cookie (signed BEFORE the fee is paid)
-    const identity = await getVerifiedIdentity(request)
-    userFid = identity?.kind === "farcaster" ? identity.fid : null
+    const resolved = await resolvePointsFid(request)
+    const identity = resolved?.identity ?? (await getVerifiedIdentity(request))
+    userFid = resolved?.fid ?? (identity?.kind === "farcaster" ? identity.fid : null)
     if (identity?.kind === "wallet") {
       if (body.walletAddress && String(body.walletAddress).toLowerCase() !== identity.wallet) {
         return NextResponse.json({ error: "Signed-in wallet does not match" }, { status: 400 })
       }
-      userFid = identity.fid
+      userFid = resolved?.fid ?? (await canonicalPointsFid(identity))
       recipientAddress = identity.wallet // payout only to the signed-in wallet
     } else if (userFid) {
       recipientAddress = typeof body.recipientAddress === "string" ? body.recipientAddress : null
@@ -135,8 +137,10 @@ async function handleClaim(request: NextRequest) {
         return NextResponse.json({ error: "Could not verify sign-in. Please try again." }, { status: 500 })
       }
 
-      // Canonical pseudo-FID for wallet users; payout goes ONLY to the signing wallet.
-      userFid = await resolveWalletFid(address)
+      // Points live on the primary profile for this wallet; payout goes ONLY to the signing wallet.
+      const walletFid = await resolveWalletFid(address)
+      userFid = await canonicalPointsFid({ kind: "wallet", fid: walletFid, wallet: address })
+      await combineLinkedWalletPoints(userFid)
       recipientAddress = address
     } else {
       return NextResponse.json({ error: "Authentication required" }, { status: 401 })

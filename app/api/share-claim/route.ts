@@ -1,19 +1,21 @@
 import { type NextRequest, NextResponse } from "next/server"
-import { createClient } from "@supabase/supabase-js"
-import { getVerifiedFid } from "@/lib/verified-identity"
-import { serviceRoleKey } from "@/lib/supabase-service-key"
-
-const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, serviceRoleKey())
+import { resolvePointsFid } from "@/lib/canonical-points-fid"
+import { pointsDatabase, supabase } from "@/lib/database"
 
 const SHARE_POINTS = 75
 
 export async function POST(request: NextRequest) {
   try {
-    // Identity comes ONLY from a verified Quick Auth JWT (body fid is ignored).
-    const userFid = await getVerifiedFid(request)
-    if (!userFid) {
+    // Farcaster Quick Auth or a SIWE wallet session. Body fid is ignored.
+    const resolved = await resolvePointsFid(request)
+    if (!resolved) {
       return NextResponse.json({ error: "Authentication required" }, { status: 401 })
     }
+    const userFid = resolved.fid
+
+    // A stale weekly window must expire before new share points are added,
+    // otherwise the next points read wipes the reward that was just credited.
+    await pointsDatabase.checkWeeklyReset(userFid)
 
     const body = await request.json().catch(() => ({}))
     const claimTxHash = typeof body.claimTxHash === "string" ? body.claimTxHash : null
@@ -39,6 +41,22 @@ export async function POST(request: NextRequest) {
       })
     }
 
+    // award_share_points credits available_points only. Leaderboard totals read
+    // total_points, so the same reward has to land there too.
+    const user = await pointsDatabase.getUser(userFid)
+    if (user) {
+      await pointsDatabase.updateUser(userFid, {
+        total_points: (user.total_points || 0) + SHARE_POINTS,
+      })
+    }
+    await supabase.from("user_activities").insert([
+      {
+        fid: userFid,
+        activity_type: "claim_share",
+        points_earned: SHARE_POINTS,
+        metadata: { claimTxHash },
+      },
+    ])
 
     return NextResponse.json({
       success: true,

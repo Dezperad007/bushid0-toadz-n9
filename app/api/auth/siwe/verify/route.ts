@@ -66,13 +66,24 @@ export async function POST(request: NextRequest) {
     }
 
     // Find or create user profile with wallet (address first, then v1/v2 fid)
-    let existingUser = (
+    // A linked wallet can sit on two rows (primary + wallet pseudo-FID), and
+    // stored addresses are not always lowercase. maybeSingle() fails on either.
+    const walletRows = (
       await supabaseServiceRole
         .from("user_profiles")
-        .select("id, fid, wallet_address, wallet_address_verified")
-        .eq("wallet_address", address)
-        .maybeSingle()
-    ).data
+        .select("id, fid, wallet_address, wallet_address_verified, is_primary, linked_fid")
+        .ilike("wallet_address", address)
+    ).data ?? []
+    let existingUser: {
+      id: string
+      fid: number
+      wallet_address: string | null
+      wallet_address_verified: boolean | null
+    } | null =
+      walletRows.find((row) => row.is_primary !== false) ??
+      walletRows.find((row) => row.linked_fid) ??
+      walletRows[0] ??
+      null
 
     if (!existingUser) {
       const candidates = walletFidCandidates(address)

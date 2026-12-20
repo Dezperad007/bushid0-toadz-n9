@@ -1219,10 +1219,18 @@ ${loreShareUrl}`
   // Share elemental claim; +75 points once per UTC day (server-enforced via award_share_points)
   const awardClaimSharePoints = useCallback(async () => {
     if (!claimedLoot || sharingClaim) return
-    const userFid = user?.fid || null
-    if (!userFid) return
+    if (!user?.fid && !wallet.address) return
     setSharingClaim(true)
     try {
+      if (!user?.fid && wallet.address) {
+        const { hasWalletSession, ensureWalletSession } = await import("@/lib/siwe-message")
+        if (!(await hasWalletSession(wallet.address))) {
+          const { getSigningProvider } = await import("@/lib/wallet-tx")
+          const provider = await getSigningProvider(sdk)
+          if (!provider) throw new Error("Wallet provider unavailable for sign-in")
+          await ensureWalletSession(provider as any, wallet.address)
+        }
+      }
       const res = await authFetch(sdk, "/api/share-claim", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1247,7 +1255,7 @@ ${loreShareUrl}`
     } finally {
       setSharingClaim(false)
     }
-  }, [claimedLoot, sharingClaim, sdk, user, fetchUserPoints])
+  }, [claimedLoot, sharingClaim, sdk, user, wallet.address, fetchUserPoints])
 
   // Dev-only: ?previewClaim=confirm|success|bushid7 renders the claim modals with sample data for design review.
   // Stripped from production builds (NODE_ENV is inlined).

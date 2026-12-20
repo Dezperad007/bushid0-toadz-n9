@@ -128,8 +128,17 @@ test("M-4: amounts, recipients, payout wallet and eligibility code are byte-iden
       assert.ok(before.includes(needle) && after.includes(needle), needle)
     }
     const strip = (s) => s.slice(s.indexOf("export const maxDuration"), s.indexOf("// SERVER-SIDE DISTRIBUTION"))
-    // The only allowed difference in this region is the H-1 build-safe service-key accessor.
-    const normalize = (s) => s.replace("serviceRoleKey()", "process.env.SUPABASE_SERVICE_ROLE_KEY!")
+    // Allowed differences before distribution: the H-1 service-key accessor, and
+    // resolving a wallet claim onto the primary points profile (linked wallets).
+    const normalize = (s) =>
+      s
+        .replace("serviceRoleKey()", "process.env.SUPABASE_SERVICE_ROLE_KEY!")
+        .replace(/const resolved = await resolvePointsFid\(request\)\n\s*const identity = resolved\?\.identity \?\? \(await getVerifiedIdentity\(request\)\)\n\s*userFid = resolved\?\.fid \?\? \(identity\?\.kind === "farcaster" \? identity\.fid : null\)/, 'const identity = await getVerifiedIdentity(request)\n    userFid = identity?.kind === "farcaster" ? identity.fid : null')
+        .replace("userFid = resolved?.fid ?? (await canonicalPointsFid(identity))", "userFid = identity.fid")
+        .replace(
+          /\/\/ Points live on the primary profile for this wallet; payout goes ONLY to the signing wallet\.\n\s*const walletFid = await resolveWalletFid\(address\)\n\s*userFid = await canonicalPointsFid\(\{ kind: "wallet", fid: walletFid, wallet: address \}\)\n\s*await combineLinkedWalletPoints\(userFid\)/,
+          '// Canonical pseudo-FID for wallet users; payout goes ONLY to the signing wallet.\n      userFid = await resolveWalletFid(address)',
+        )
     assert.equal(normalize(strip(after)), strip(before), "everything before the distribution block (eligibility, amounts, recipient) is unchanged")
   })
 })

@@ -58,12 +58,13 @@ export function WalletCorner({
 
   if (!isConnected || !address) {
     const retrySignIn = Boolean(privy.enabled && (privy.sessionError && privy.selectedAddress || privy.walletSetupStuck))
+    const privyBlocked = Boolean(privy.enabled && privy.sdkError && !privy.ready)
     return (
       <div className="fixed right-3 top-3 z-[100] flex items-center gap-1.5" style={{ top: "max(0.75rem, env(safe-area-inset-top))" }}>
         <AdvisoryInfoButton />
-        <button type="button" onClick={privy.walletSetupStuck ? () => privy.retryWalletSetup() : onConnect} disabled={isLoading} className={pillClass} aria-label={retrySignIn ? "Retry wallet sign-in" : "Connect wallet"}>
+        <button type="button" onClick={privyBlocked ? () => window.location.reload() : privy.walletSetupStuck ? () => privy.retryWalletSetup() : onConnect} disabled={isLoading && !privyBlocked} className={pillClass} aria-label={privyBlocked ? "Reload wallet sign-in" : retrySignIn ? "Retry wallet sign-in" : "Connect wallet"}>
           <Wallet className="size-3.5" aria-hidden="true" />
-          <span>{isLoading && !privy.walletSetupStuck ? "Connecting…" : retrySignIn ? (privy.walletSetupStuck ? "Retry" : "Retry sign-in") : "Connect"}</span>
+          <span>{privyBlocked ? "Retry" : isLoading && !privy.walletSetupStuck ? "Connecting…" : retrySignIn ? (privy.walletSetupStuck ? "Retry" : "Retry sign-in") : "Connect"}</span>
         </button>
       </div>
     )
