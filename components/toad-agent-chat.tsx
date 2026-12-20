@@ -35,6 +35,7 @@ import { useFarcasterSDK } from "@/hooks/use-farcaster-sdk"
 import { useAppWallet } from "@/components/wallet/app-wallet-provider"
 import { useDraggableBubble } from "@/hooks/use-draggable-bubble"
 import { PrivyRoutingModeContext } from "@/lib/privy/routing-mode"
+import { isGamePlaying, subscribeGamePlaying } from "@/lib/game-play-presence"
 
 type TabType = "wallet" | "chat" | "trade" | "army"
 
@@ -95,6 +96,12 @@ export function ToadAgentChat() {
 
   // Fade the floating bubble while the page scrolls so it never sits on top of card text.
   const [scrolling, setScrolling] = useState(false)
+  const [gamePlaying, setGamePlayingState] = useState(false)
+  useEffect(() => {
+    const sync = () => setGamePlayingState(isGamePlaying())
+    sync()
+    return subscribeGamePlaying(sync)
+  }, [])
   useEffect(() => {
     let t: ReturnType<typeof setTimeout> | undefined
     const onScroll = () => {
@@ -213,6 +220,9 @@ export function ToadAgentChat() {
   }
 
   const shortAddress = userAddress ? `${userAddress.slice(0, 6)}…${userAddress.slice(-4)}` : null
+
+  // Keep the floating badge and chat panel off Super Toby's Start Adventure controls.
+  if (gamePlaying) return null
 
   return (
     <>

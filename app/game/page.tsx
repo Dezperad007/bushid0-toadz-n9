@@ -10,7 +10,11 @@ import { FanNote } from "@/components/fan-note"
 import { SafeAreaWrapper } from "@/components/safe-area-wrapper"
 import { ControllerIcon, DropletIcon } from "@/components/leaderboard-icons"
 import { GAME_PLAY_RULE_LINES } from "@/lib/game-play-policy"
+import { setGamePlaying } from "@/lib/game-play-presence"
 import Link from "next/link"
+
+const PREVIEW_POSTER = "/images/supertoby-toadgods-lore-poster.jpg"
+const PREVIEW_TRAILER = "/video/supertoby-toadgods-lore-trailer.mp4"
 
 interface GameStats {
   score: number
@@ -149,6 +153,8 @@ export default function GamePage() {
   const pendingScoreRef = useRef<{ score: number; treasures: number } | null>(null)
   const savedPlaySecondsRef = useRef(0)
   const sessionIdRef = useRef<string | null>(null)
+  const previewVideoRef = useRef<HTMLVideoElement | null>(null)
+  const [previewVideoFailed, setPreviewVideoFailed] = useState(false)
 
   const fetchGameStats = useCallback(async () => {
     if (!userFid && !wallet.address) {
@@ -374,6 +380,20 @@ export default function GamePage() {
     }
   }, [isReady, fetchGameStats])
 
+  useEffect(() => {
+    setGamePlaying(showGame)
+    return () => setGamePlaying(false)
+  }, [showGame])
+
+  useEffect(() => {
+    if (showGame || previewVideoFailed) return
+    const video = previewVideoRef.current
+    if (!video) return
+    video.muted = true
+    const play = video.play()
+    if (play) play.catch(() => setPreviewVideoFailed(true))
+  }, [showGame, previewVideoFailed])
+
   const statTiles = [
     { label: "High Score", value: gameStats.highScore.toLocaleString(), icon: TrophyIcon },
     { label: "Games Played", value: gameStats.gamesPlayed.toLocaleString(), icon: ControllerIcon },
@@ -395,7 +415,7 @@ export default function GamePage() {
               </h1>
               {!showGame && (
                 <p className="mt-1 text-sm text-sky-100/70 text-pretty">
-                  Jump, collect treasures, and turn finished runs into leaderboard points and claimable drips.
+                  Jump, collect treasures, and turn finished runs into leaderboard points and claimable points.
                 </p>
               )}
             </div>
@@ -423,7 +443,7 @@ export default function GamePage() {
                   </div>
                 </div>
               )}
-              <div className="overflow-hidden rounded-2xl border border-[#e0b23a]/35 bg-[#001F3F] shadow-[0_0_32px_rgba(224,178,58,0.12)]">
+              <div className="mx-auto w-full max-w-[420px] overflow-hidden rounded-2xl border border-[#e0b23a]/35 bg-[#001F3F] shadow-[0_0_32px_rgba(224,178,58,0.12)]">
                 {!showGame ? (
                   <button
                     type="button"
@@ -431,14 +451,31 @@ export default function GamePage() {
                     aria-label="Play SuperToby"
                     className="group relative block w-full cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#e0b23a]/60"
                   >
-                    <div className="relative aspect-square w-full sm:aspect-auto sm:h-[min(72vh,640px)]">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src="/supertoby-gameplay-preview-animation-with-jumping-.jpg"
-                        alt="Super Toby jumping through a coin-filled cavern"
-                        className="absolute inset-0 h-full w-full object-contain object-center"
-                      />
-                      <div className="absolute inset-0 bg-gradient-to-t from-[#000d1a] via-[#001126]/35 to-[#001126]/20" />
+                    <div className="relative aspect-[2/3] w-full max-h-[min(72vh,640px)]">
+                      {previewVideoFailed ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={PREVIEW_POSTER}
+                          alt="SuperToby: ToadGods Lore gameplay with Toby, torii gates, and Taboshi leaves"
+                          className="absolute inset-0 h-full w-full object-cover object-center"
+                        />
+                      ) : (
+                        <video
+                          ref={previewVideoRef}
+                          className="absolute inset-0 h-full w-full object-cover object-center"
+                          poster={PREVIEW_POSTER}
+                          muted
+                          loop
+                          autoPlay
+                          playsInline
+                          preload="metadata"
+                          aria-hidden="true"
+                          onError={() => setPreviewVideoFailed(true)}
+                        >
+                          <source src={PREVIEW_TRAILER} type="video/mp4" />
+                        </video>
+                      )}
+                      <div className="absolute inset-0 bg-gradient-to-t from-[#000d1a] via-[#001126]/25 to-transparent" />
                       <div className="absolute inset-x-0 bottom-0 flex flex-col items-center gap-3 px-4 pb-6 pt-16">
                         <span className="flex h-16 w-16 items-center justify-center rounded-full bg-gradient-to-b from-[#f0c75a] via-[#e0b23a] to-[#b8891f] text-[#001F3F] shadow-[0_0_28px_rgba(224,178,58,0.45)] transition-transform group-hover:scale-105">
                           <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
@@ -451,7 +488,7 @@ export default function GamePage() {
                     </div>
                   </button>
                 ) : (
-                  <div className="relative h-[calc(100dvh-11.5rem)] w-full bg-[#7eb6e8] sm:h-[min(78vh,720px)]">
+                  <div className="relative aspect-[2/3] w-full max-h-[min(78vh,720px)] bg-[#87c4ef]">
                     <iframe
                       src="https://remix.gg/g/3BHad0pbcIn1?embed=1"
                       className="absolute inset-0 h-full w-full border-0"

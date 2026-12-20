@@ -67,9 +67,14 @@ test("game-stats awards points only after a server session and never trusts body
 
 test("the game page starts a session and keeps the preview behind the play button", async () => {
   const src = await read("app/game/page.tsx")
-  assert.match(src, /supertoby-gameplay-preview-animation-with-jumping-/)
+  assert.match(src, /supertoby-toadgods-lore-trailer\.mp4/)
+  assert.match(src, /supertoby-toadgods-lore-poster\.jpg/)
+  assert.match(src, /playsInline/)
   assert.match(src, /action: "start"/)
   assert.match(src, /Play SuperToby/)
+  assert.match(src, /claimable points/)
+  assert.doesNotMatch(src, /supertoby-gameplay-preview-animation-with-jumping-/)
+  assert.doesNotMatch(src, /claimable drips|claimed as drips/)
   assert.doesNotMatch(src, /Coming soon/)
   assert.doesNotMatch(src, /🎯|💎|🏆|⚡|🌀|🟦|💫/)
 })
