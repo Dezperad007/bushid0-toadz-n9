@@ -29,6 +29,7 @@ import { getTimeUntilSundayReset } from "@/lib/weekly-reset"
 import { ethers } from "ethers" // Import ethers
 import { NotificationShareModal } from "@/components/notification-share-modal"
 import { ClaimShareModal } from "@/components/claim-share-modal"
+import { LoreShareModal } from "@/components/lore-share-modal"
 import { setShareModalOpen } from "@/lib/share-modal-presence"
 import { captureNotifShareIntent, clearNotifShareIntent, peekNotifShareIntent } from "@/lib/notif-share-intent"
 import { TokenClaimReveal } from "@/components/token-claim-reveal"
@@ -287,6 +288,8 @@ export default function BushidoToadzHome() {
   const pendingNotificationRef = useRef<any>(null)
   const [weeklyCountdown, setWeeklyCountdown] = useState("") // Live countdown display
   const [showNotificationShare, setShowNotificationShare] = useState(false) // Notification share modal
+  const [showLoreShare, setShowLoreShare] = useState(false)
+  const [previewLoreShare, setPreviewLoreShare] = useState(false)
   const [notificationShareSeed, setNotificationShareSeed] = useState<number | null>(null)
   // const [nextClaimTime, setNextClaimTime] = useState<string | null>(null)
   const FETCH_COOLDOWN = 30000 // 30 seconds between automatic fetches
@@ -1168,17 +1171,13 @@ export default function BushidoToadzHome() {
     ],
   )
 
-  // ENHANCED MYSTICAL TOAD LORE SHARE FUNCTION - Works in all environments
-  const handleShareApp = useCallback(async () => {
-    try {
-      await triggerHaptic("medium")
+  const loreShareUrl = (() => {
+    const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || (typeof window !== "undefined" ? window.location.origin : "https://bushidotoadz.world")
+    // X and Farcaster cache link previews per URL for days; a versioned query forces a fresh scrape of the new art.
+    return `${baseUrl}/?lore=keeper2`
+  })()
 
-      const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || (typeof window !== "undefined" ? window.location.origin : "")
-      // X and Warpcast cache link previews per URL for days; a versioned query forces a fresh scrape of the new art.
-      const shareUrl = `${baseUrl}/?lore=keeper2`
-
-      // Mystical Toad Lore Share Text
-      const shareText = `🌀 three elements. one pond. 🍃
+  const loreShareText = `🌀 three elements. one pond. 🍃
 
 🟦 toby · the blue current · ${holderCounts.tobyMarketCap} mc
 🍃 taboshi · the leaf of growth · ${holderCounts.taboshiMarketCap} mc
@@ -1187,110 +1186,34 @@ export default function BushidoToadzHome() {
 the impatient reward the patient.
 study the lore. be bushido. ⛩️
 
-${shareUrl}`
+${loreShareUrl}`
 
-      // For Farcaster environment with composeCast capability
-      if (
-        isAuthenticated &&
-        isFarcasterEnvironment &&
-        capabilities.includes("actions.composeCast")
-      ) {
-        try {
+  const handleShareApp = useCallback(async () => {
+    await triggerHaptic("medium")
+    setShowLoreShare(true)
+  }, [triggerHaptic])
 
-          const result = await sdk.actions.composeCast({
-            text: shareText,
-            embeds: [shareUrl],
-          })
-
-          if (result?.cast) {
-            // Cast was completed - award points
-            const shareResult = await addActivity("app_share", {
-              castCompleted: true,
-              castHash: result.cast.hash,
-              timestamp: Date.now(),
-            })
-
-            if (shareResult && shareResult.pointsEarned > 0) {
-              setStatus(`🎉 Ancient Toad Lore Spread! +${shareResult.pointsEarned} mystical points earned!`)
-              await triggerHaptic("heavy")
-
-              // Refresh user points
-              const pointsData = await fetchUserPoints()
-              if (pointsData) {
-                setUserPoints(pointsData.points)
-                setTokenValue(pointsData.tokenValue)
-              }
-            } else {
-              setStatus(`🎉 Mystical wisdom shared!`)
-            }
-          }
-          return
-        } catch (composeError) {
-          console.warn("[v0] Compose cast failed, falling back to regular share", composeError)
+  const awardLoreSharePoints = useCallback(async () => {
+    if (!(wallet.isConnected || isAuthenticated)) return
+    try {
+      const shareResult = await addActivity("app_share", {
+        shareCompleted: true,
+        timestamp: Date.now(),
+      })
+      if (shareResult && shareResult.pointsEarned > 0) {
+        setStatus(`🎉 Ancient wisdom shared! +${shareResult.pointsEarned} mystical points earned!`)
+        const pointsData = await fetchUserPoints()
+        if (pointsData) {
+          setUserPoints(pointsData.points)
+          setTokenValue(pointsData.tokenValue)
         }
-      }
-
-      // For all other environments - use native share or clipboard
-      try {
-        if (
-          typeof navigator !== "undefined" &&
-          navigator.share &&
-          /mobile|android|iphone|ipad|ipod/i.test(navigator.userAgent)
-        ) {
-          await navigator.share({
-            title: "🌀 bushidØ toadz · three elements, one pond",
-            text: shareText,
-            url: shareUrl,
-          })
-          setStatus("🎉 Ancient wisdom shared across the digital realm!")
-        } else {
-          // Fallback to clipboard for desktop or when share API not available
-          await navigator.clipboard.writeText(shareText)
-          setStatus("📋 Mystical scroll copied to your digital grimoire!")
-        }
-
-        // Award points for sharing
-        if (wallet.isConnected || isAuthenticated) {
-          const shareResult = await addActivity("app_share", {
-            shareCompleted: true,
-            timestamp: Date.now(),
-          })
-
-          if (shareResult && shareResult.pointsEarned > 0) {
-            setStatus(`🎉 Ancient wisdom shared! +${shareResult.pointsEarned} mystical points earned!`)
-
-            const pointsData = await fetchUserPoints()
-            if (pointsData) {
-              setUserPoints(pointsData.points)
-              setTokenValue(pointsData.tokenValue)
-            }
-          }
-        }
-      } catch (shareError) {
-        console.error("[v0] Share error:", shareError)
-        // Final fallback - always try clipboard
-        try {
-          await navigator.clipboard.writeText(shareText)
-          setStatus("📋 Ancient wisdom preserved in your digital scroll!")
-        } catch {
-          setStatus("❌ Unable to share - please try again")
-        }
+      } else {
+        setStatus("🎉 Mystical wisdom shared!")
       }
     } catch (error) {
       console.error("[v0] Share error:", error)
-      setStatus("The mystical energies are disrupted...")
     }
-  }, [
-    triggerHaptic,
-    isAuthenticated,
-    isFarcasterEnvironment,
-    capabilities,
-    sdk,
-    holderCounts,
-    addActivity,
-    fetchUserPoints,
-    wallet.isConnected,
-  ])
+  }, [wallet.isConnected, isAuthenticated, addActivity, fetchUserPoints])
 
   // Share elemental claim; +75 points once per UTC day (server-enforced via award_share_points)
   const awardClaimSharePoints = useCallback(async () => {
@@ -1329,7 +1252,12 @@ ${shareUrl}`
   // Stripped from production builds (NODE_ENV is inlined).
   useEffect(() => {
     if (process.env.NODE_ENV !== "development") return
-    const mode = new URLSearchParams(window.location.search).get("previewClaim")
+    const params = new URLSearchParams(window.location.search)
+    if (params.get("previewShare") === "lore") {
+      setPreviewLoreShare(true)
+      setShowLoreShare(true)
+    }
+    const mode = params.get("previewClaim")
     if (!mode) return
     setUserPoints((p: any) => ({ ...(p || {}), availablePoints: 525 }))
     if (mode === "confirm") {
@@ -1364,10 +1292,10 @@ ${shareUrl}`
   }, [])
 
   useEffect(() => {
-    if (!showLootModal && !showClaimShare && !showNotificationShare) return
+    if (!showLootModal && !showClaimShare && !showNotificationShare && !showLoreShare) return
     setShareModalOpen(true)
     return () => setShareModalOpen(false)
-  }, [showLootModal, showClaimShare, showNotificationShare])
+  }, [showLootModal, showClaimShare, showNotificationShare, showLoreShare])
 
   // Update weekly countdown timer every second
   useEffect(() => {
@@ -2671,7 +2599,7 @@ ${shareUrl}`
                 </Button>
 
                 {/* Show Spread Toad Lore in both Farcaster and Coinbase environments */}
-                {(isFarcasterEnvironment || isCoinbaseEnvironment || wallet.isConnected) && (
+                {(isFarcasterEnvironment || isCoinbaseEnvironment || wallet.isConnected || previewLoreShare) && (
                   <Button
                     onClick={handleShareApp}
                     className="w-full metal-blue transform hover:scale-[1.02] active:scale-95 min-h-11 py-2 sm:py-3 px-2 text-sm sm:text-base"
@@ -3215,6 +3143,20 @@ ${shareUrl}`
             return true
           }}
           onShared={awardClaimSharePoints}
+        />
+
+        <LoreShareModal
+          isOpen={showLoreShare}
+          onClose={() => setShowLoreShare(false)}
+          shareText={loreShareText}
+          shareUrl={loreShareUrl}
+          inMiniApp={!!sdk && isSDKReady && isMiniAppEnvironment}
+          onCast={async (text, embeds) => {
+            if (!sdk?.actions?.composeCast) return false
+            await sdk.actions.composeCast({ text, embeds: embeds as [string] })
+            return true
+          }}
+          onShared={awardLoreSharePoints}
         />
 
         {/* Notification Share Modal */}

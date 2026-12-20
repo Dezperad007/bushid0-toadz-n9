@@ -53,7 +53,7 @@ test("robots lets social crawlers fetch claim card images", () => {
 })
 
 test("share prompts put Post on X above Cast, and X is the larger button", () => {
-  for (const file of ["components/notification-share-modal.tsx", "components/claim-share-modal.tsx"]) {
+  for (const file of ["components/notification-share-modal.tsx", "components/claim-share-modal.tsx", "components/lore-share-modal.tsx"]) {
     const src = read(file)
     const post = src.indexOf("Post on X")
     const cast = src.search(/>\s*Cast/)
