@@ -63,6 +63,8 @@ test("converted routes no longer self-fetch their own origin", () => {
     const src = readFileSync(join(root, f), "utf8")
     assert.doesNotMatch(src, /fetch\(\s*`\$\{(internalBaseUrl|origin|internalOrigin|baseUrl)/, f)
   }
-  const img = readFileSync(join(root, "app/api/claim-image/route.tsx"), "utf8")
+  const img = readFileSync(join(root, "lib/claim-og-image.tsx"), "utf8")
   assert.match(img, /readFile\(/)
+  assert.match(readFileSync(join(root, "app/api/claim-image/route.tsx"), "utf8"), /claimOgImageResponse/)
+  assert.match(readFileSync(join(root, "app/share/claim/og/route.tsx"), "utf8"), /claimOgImageResponse/)
 })

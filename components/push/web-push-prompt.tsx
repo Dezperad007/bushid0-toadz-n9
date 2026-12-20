@@ -5,6 +5,7 @@ import { Bell, X } from "lucide-react"
 import { shouldShowPushPrompt } from "@/lib/web-push-shared"
 import { markPromptDismissed, promptDismissed, registerPushWorker } from "@/lib/web-push-client"
 import { peekNotifShareIntent } from "@/lib/notif-share-intent"
+import { isShareModalOpen, subscribeShareModal } from "@/lib/share-modal-presence"
 import { useWebPush } from "./use-web-push"
 
 /**
@@ -17,6 +18,13 @@ export function WebPushPrompt() {
   const [ready, setReady] = useState(false)
   const [hidden, setHidden] = useState(false)
   const [note, setNote] = useState<string | null>(null)
+  const [shareOpen, setShareOpen] = useState(false)
+
+  useEffect(() => {
+    const sync = () => setShareOpen(isShareModalOpen())
+    sync()
+    return subscribeShareModal(sync)
+  }, [])
 
   // Register the worker for browsers that already opted in (keeps push delivery alive).
   useEffect(() => {
@@ -32,7 +40,8 @@ export function WebPushPrompt() {
   if (!status || !ready || hidden) return null
   // Arrived from a notification tap: they already get notifications, and the riddle
   // share modal is open. Don't cover it (not a dismissal; may show on a later visit).
-  if (!note && peekNotifShareIntent()) return null
+  if (!note && (shareOpen || peekNotifShareIntent())) return null
+  if (!note && typeof window !== "undefined" && window.location.pathname.startsWith("/share/")) return null
   if (!note && !shouldShowPushPrompt({ ...status, dismissed: promptDismissed() })) return null
 
   const close = () => {
