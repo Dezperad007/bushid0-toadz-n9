@@ -15,9 +15,13 @@ import { GAME_PLAY_RULE_LINES } from "@/lib/game-play-policy"
 import { setGamePlaying } from "@/lib/game-play-presence"
 import {
   REMIX_EMBED_URL,
+  acceptRunScoreReport,
+  createRunScoreGate,
   isRemixMessageOrigin,
   isRemixReadyMessage,
+  mergePendingScore,
   parseRemixScoreMessage,
+  resetRunScoreGate,
   remixGameInfoMessage,
   remixPlayAgainMessage,
 } from "@/lib/remix-game-bridge"
@@ -172,6 +176,25 @@ export default function GamePage() {
   const [gameFrameUrl, setGameFrameUrl] = useState<string | null>(null)
   const [awaitingPlayAgain, setAwaitingPlayAgain] = useState(false)
   const sessionStartingRef = useRef(false)
+  const runScoreGateRef = useRef(createRunScoreGate())
+  const scoreSubmitTimerRef = useRef<number | null>(null)
+  const submitAcceptedScoreRef = useRef<() => void>(() => {})
+
+  const rememberPendingScore = useCallback((score: number, treasures: number) => {
+    pendingScoreRef.current = mergePendingScore(pendingScoreRef.current, { score, treasures })
+  }, [])
+
+  const flushAcceptedScore = useCallback(() => {
+    if (scoreSubmitTimerRef.current === null) return
+    window.clearTimeout(scoreSubmitTimerRef.current)
+    scoreSubmitTimerRef.current = null
+    submitAcceptedScoreRef.current()
+  }, [])
+
+  const resetRunScoreGuard = useCallback(() => {
+    flushAcceptedScore()
+    resetRunScoreGate(runScoreGateRef.current)
+  }, [flushAcceptedScore])
 
   const ensureGameSession = useCallback(async (prompt: boolean) => {
     if (userFid || !wallet.address) return true
@@ -263,7 +286,7 @@ export default function GamePage() {
 
       try {
         if (!(await ensureGameSession(!showGame))) {
-          if (Number.isFinite(gameData.score)) pendingScoreRef.current = { score: Number(gameData.score), treasures: Number(gameData.treasures) || 0 }
+          if (Number.isFinite(gameData.score)) rememberPendingScore(Number(gameData.score), Number(gameData.treasures) || 0)
           return null
         }
         const response = await authFetch(sdk, "/api/game-stats", {
@@ -289,7 +312,7 @@ export default function GamePage() {
         return null
       }
     },
-    [userFid, wallet.address, fetchGameStats, sdk, ensureGameSession, showGame],
+    [userFid, wallet.address, fetchGameStats, sdk, ensureGameSession, showGame, rememberPendingScore],
   )
 
   const beginPlay = useCallback(async () => {
@@ -303,12 +326,13 @@ export default function GamePage() {
     // Ask for the wallet signature before the game frame opens, so the prompt
     // cannot cover a run that is already in progress.
     if (!userFid && wallet.address && !(await ensureGameSession(true))) return
+    resetRunScoreGuard()
     setShowGame(true)
     setLastReceivedScore(null)
     setLastPointsEarned(null)
     setAwaitingPlayAgain(false)
     await startPlaySession()
-  }, [startPlaySession, ensureGameSession, userFid, wallet.address, identityLoading])
+  }, [startPlaySession, ensureGameSession, userFid, wallet.address, identityLoading, resetRunScoreGuard])
 
   useEffect(() => {
     if (showGame && !sessionStartTime) {
@@ -352,8 +376,9 @@ export default function GamePage() {
     setIsPlaying(false)
     setShowGame(false)
     setSessionStartTime(null)
+    resetRunScoreGuard()
     fetchGameStats()
-  }, [sessionStartTime, sessionSaved, updateGameStats, fetchGameStats])
+  }, [sessionStartTime, sessionSaved, updateGameStats, fetchGameStats, resetRunScoreGuard])
 
   useEffect(() => {
     const handleVisibility = () => {
@@ -385,36 +410,54 @@ export default function GamePage() {
         return
       }
 
-      const report = parseRemixScoreMessage(event.data)
-      if (!report) return
+      const parsed = parseRemixScoreMessage(event.data)
+      if (!parsed) return
 
-      const score = report.score
-      const treasures = report.treasures
+      const decision = acceptRunScoreReport(runScoreGateRef.current, parsed)
+      const score = decision.report.score
+      const treasures = decision.report.treasures
       setLastReceivedScore(score)
       setAwaitingPlayAgain(true)
 
-      if (!userFid && !wallet.address) {
-        pendingScoreRef.current = { score, treasures }
-        setStatusNote("Connect a wallet to save this score and earn points.")
+      // The republished game posts supertoby_score and game_over back to back.
+      // The second message is the same run: keep any treasure count, and do not
+      // submit again or replace a successful save note with a 409.
+      if (decision.duplicate) {
+        if (pendingScoreRef.current) rememberPendingScore(score, treasures)
         return
       }
-      void updateGameStats({ score, treasures }).then((data) => {
-        if (data?.recorded) {
-          setStatusNote(
-            data.pointsEarned > 0
-              ? `Run saved. +${data.pointsEarned} points toward the leaderboard and claims.`
-              : "Run saved. Daily game-point cap reached, so this score still counts on Games Played.",
-          )
-          // Play Again starts another Remix run in the same frame. Open a fresh
-          // server session so that next score can credit too.
-          void startPlaySession()
+
+      submitAcceptedScoreRef.current = () => {
+        const report = runScoreGateRef.current.report
+        if (!report) return
+        if (!userFid && !wallet.address) {
+          rememberPendingScore(report.score, report.treasures)
+          setStatusNote("Connect a wallet to save this score and earn points.")
+          return
         }
-      })
+        void updateGameStats({ score: report.score, treasures: report.treasures }).then((data) => {
+          if (data?.recorded) {
+            setStatusNote(
+              data.pointsEarned > 0
+                ? `Run saved. +${data.pointsEarned} points toward the leaderboard and claims.`
+                : "Run saved. Daily game-point cap reached, so this score still counts on Games Played.",
+            )
+            // Play Again starts another Remix run in the same frame. Open a fresh
+            // server session so that next score can credit too.
+            void startPlaySession()
+          }
+        })
+      }
+      if (scoreSubmitTimerRef.current !== null) window.clearTimeout(scoreSubmitTimerRef.current)
+      scoreSubmitTimerRef.current = window.setTimeout(() => {
+        scoreSubmitTimerRef.current = null
+        submitAcceptedScoreRef.current()
+      }, 250)
     }
 
     window.addEventListener("message", handleGameMessage)
     return () => window.removeEventListener("message", handleGameMessage)
-  }, [updateGameStats, userFid, wallet.address, startPlaySession])
+  }, [updateGameStats, userFid, wallet.address, startPlaySession, rememberPendingScore])
 
   useEffect(() => {
     let cancelled = false
@@ -610,6 +653,7 @@ export default function GamePage() {
                             const frame = gameFrameRef.current?.contentWindow
                             const origin = gameFrameUrl ? new URL(gameFrameUrl).origin : "*"
                             frame?.postMessage(remixPlayAgainMessage(), origin)
+                            resetRunScoreGuard()
                             setAwaitingPlayAgain(false)
                           }}
                           className="metal-gold mt-2 min-h-11 w-full font-semibold"

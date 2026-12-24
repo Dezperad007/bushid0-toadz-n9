@@ -161,3 +161,54 @@ export function remixPlayAgainMessage() {
     event: { type: "play_again", data: {} },
   }
 }
+
+export type PendingScore = {
+  score: number
+  treasures: number
+}
+
+/** One finished-run report. A second message for the same run is a duplicate. */
+export type RunScoreGate = {
+  report: RemixScoreReport | null
+}
+
+export function createRunScoreGate(): RunScoreGate {
+  return { report: null }
+}
+
+export function resetRunScoreGate(gate: RunScoreGate): void {
+  gate.report = null
+}
+
+function richerScoreReport(current: RemixScoreReport, incoming: RemixScoreReport): RemixScoreReport {
+  if (incoming.treasures > current.treasures) {
+    return { score: incoming.score, treasures: incoming.treasures, eventType: incoming.eventType }
+  }
+  return current
+}
+
+/**
+ * Keep the first score report for a run. A back-to-back `supertoby_score` and
+ * `game_over` pair is one run: the duplicate is not submitted again, and a
+ * report with no treasures cannot replace a report that already counted them.
+ */
+export function acceptRunScoreReport(
+  gate: RunScoreGate,
+  incoming: RemixScoreReport,
+): { duplicate: boolean; report: RemixScoreReport } {
+  if (!gate.report) {
+    gate.report = incoming
+    return { duplicate: false, report: incoming }
+  }
+  gate.report = richerScoreReport(gate.report, incoming)
+  return { duplicate: true, report: gate.report }
+}
+
+/** A later score with fewer treasures must not wipe a pending chest count. */
+export function mergePendingScore(current: PendingScore | null, incoming: PendingScore): PendingScore {
+  if (!current) return { score: incoming.score, treasures: incoming.treasures }
+  if (incoming.treasures < current.treasures) {
+    return { score: current.score, treasures: current.treasures }
+  }
+  return { score: incoming.score, treasures: incoming.treasures }
+}
