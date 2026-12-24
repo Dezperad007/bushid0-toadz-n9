@@ -2,7 +2,7 @@
 import { profileFetch } from "@/lib/profile-auth"
 
 import { useState, useEffect, useCallback, useMemo, useRef, Suspense } from "react"
-import { useRouter, useSearchParams } from "next/navigation"
+import { useSearchParams } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import Image from "next/image"
 import { FanNote } from "@/components/fan-note"
@@ -77,7 +77,6 @@ function LeaderboardContent() {
   const [searchInput, setSearchInput] = useState("")
   const [searchTerm, setSearchTerm] = useState("")
   const requestSeq = useRef(0)
-  const router = useRouter()
   const [currentPage, setCurrentPage] = useState(1)
   const [currentUserPosition, setCurrentUserPosition] = useState<LeaderboardUser | null>(null)
 
@@ -207,15 +206,6 @@ function LeaderboardContent() {
   const goToPage = (page: number) => {
     setCurrentPage(page)
     window.scrollTo({ top: 0, behavior: "smooth" })
-  }
-
-  // Deep links and fresh tabs have no history to go back to: go home instead.
-  const handleBack = () => {
-    if (window.history.length > 1 && document.referrer && new URL(document.referrer).origin === window.location.origin) {
-      window.history.back()
-    } else {
-      router.push("/")
-    }
   }
 
   const totalMatches = leaderboard ? (leaderboard.totalMatches ?? leaderboard.totalUsers ?? 0) : 0
@@ -352,7 +342,7 @@ function LeaderboardContent() {
 
   return (
     <SafeAreaWrapper>
-      <div role="main" className="agent-clearance min-h-screen bg-[radial-gradient(ellipse_at_top,#0a2a52_0%,#001126_45%,#000d1a_100%)] text-white p-3 pb-24 sm:p-5">
+      <div role="main" className="agent-clearance min-h-dvh overflow-x-hidden bg-[radial-gradient(ellipse_at_top,#0a2a52_0%,#001126_45%,#000d1a_100%)] text-white p-3 pb-24 pt-16 sm:p-5 sm:pt-16">
         <div className="max-w-4xl mx-auto">
 
           {/* Pulse animation for current user */}
@@ -371,7 +361,7 @@ function LeaderboardContent() {
 
           {/* Header */}
           <div className="mb-6">
-            <div className="flex items-center justify-between mb-4">
+            <div className="mb-4 flex items-center justify-between gap-2 pr-24 sm:pr-36">
               <div>
                 <p className="text-[10px] uppercase tracking-[0.3em] text-[#e0b23a]">⛩️ leaderboard</p>
                 <h1 className="text-2xl sm:text-3xl font-bold text-balance">bushidØ toadz</h1>
@@ -385,9 +375,6 @@ function LeaderboardContent() {
                     Edit Profile
                   </Button>
                 )}
-                <Button onClick={handleBack} className="min-h-11 bg-[#e0b23a] text-[#001F3F] hover:bg-[#f0c75a] text-sm">
-                  Back
-                </Button>
               </div>
             </div>
 

@@ -74,7 +74,7 @@ export default async function ShareRiddlePage({ params }: { params: Params }) {
   if (!riddle) notFound()
 
   return (
-    <main className="agent-clearance flex min-h-screen flex-col items-center justify-center gap-6 bg-[#001F3F] px-6 py-12">
+    <main className="agent-clearance flex min-h-dvh flex-col items-center justify-center gap-6 bg-[#001F3F] px-6 py-16">
       <header className="text-center">
         <p className="text-xs uppercase tracking-[0.3em] text-[#e0b23a]">a riddle from a pond</p>
         <h1 className="mt-2 text-balance text-2xl font-bold text-white">

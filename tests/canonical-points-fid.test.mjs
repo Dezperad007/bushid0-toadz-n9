@@ -47,7 +47,7 @@ test("Super Toby asks a wallet user to sign in before saving a scored run", asyn
   const game = await read("app/game/page.tsx")
   assert.match(game, /ensureGameSession/)
   assert.match(game, /ensureWalletSession/)
-  assert.match(game, /hasWalletSession/)
+  assert.match(game, /waitForWalletSession/)
   assert.match(game, /ensureGameSession\(!showGame\)/)
   assert.match(game, /before the game frame opens/)
   assert.doesNotMatch(game, /connect a wallet on the main app to save runs/)

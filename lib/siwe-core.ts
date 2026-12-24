@@ -4,6 +4,7 @@ import {
   forgetWalletSessionToken,
   restoreWalletSessionToken,
   storeWalletSessionToken,
+  hasCachedWalletSession,
   walletFetch,
 } from "@/lib/auth-fetch"
 import { clientAuthOrigin } from "@/lib/app-domains"
@@ -121,12 +122,18 @@ export async function legacyEnsureWalletSession(
   storeWalletSessionToken(data?.sessionToken)
 }
 
-async function activeSessionMatches(address: string): Promise<boolean> {
+type SessionCheck = { status: "match" | "mismatch" | "error" }
+
+async function readActiveSession(address: string): Promise<SessionCheck> {
   try {
     const res = await walletFetch("/api/auth/siwe/session")
+    if (!res.ok) return { status: "error" }
     const s = await res.json()
-    return !!s?.authenticated && String(s.wallet).toLowerCase() === address.toLowerCase()
-  } catch { return false }
+    if (s?.authenticated && String(s.wallet).toLowerCase() === address.toLowerCase()) return { status: "match" }
+    return { status: "mismatch" }
+  } catch {
+    return { status: "error" }
+  }
 }
 
 /**
@@ -134,13 +141,34 @@ async function activeSessionMatches(address: string): Promise<boolean> {
  * session is for another wallet (or none), this wallet's own cached token is
  * restored and re-checked, so returning to a wallet never needs a new signature
  * while its 7-day session is still valid. A different wallet never matches.
+ *
+ * A transient session-endpoint failure must not wipe a still-valid cached token:
+ * that used to make /game ask for a second signature after signing in on /.
  */
 export async function hasWalletSession(address: string): Promise<boolean> {
-  if (await activeSessionMatches(address)) return true
-  if (!restoreWalletSessionToken(address)) return false
-  if (await activeSessionMatches(address)) return true
+  const first = await readActiveSession(address)
+  if (first.status === "match") return true
+  if (first.status === "error") {
+    await new Promise((resolve) => setTimeout(resolve, 160))
+    const retry = await readActiveSession(address)
+    if (retry.status === "match") return true
+    if (retry.status === "error") return hasCachedWalletSession(address)
+  }
+  if (!restoreWalletSessionToken(address)) return hasCachedWalletSession(address) && first.status === "error"
+  const second = await readActiveSession(address)
+  if (second.status === "match") return true
+  if (second.status === "error") return true
   forgetWalletSessionToken(address)
   legacyClearWalletSessionToken()
+  return false
+}
+
+/** Re-check a few times so a page that just hydrated can reuse the home-page session. */
+export async function waitForWalletSession(address: string, attempts = 5): Promise<boolean> {
+  for (let i = 0; i < attempts; i++) {
+    if (await hasWalletSession(address)) return true
+    if (i < attempts - 1) await new Promise((resolve) => setTimeout(resolve, 120 * (i + 1)))
+  }
   return false
 }
 

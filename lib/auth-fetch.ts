@@ -118,6 +118,18 @@ function storedWalletSessionToken(): string | null {
   }
 }
 
+/** True when this wallet still has an unexpired cached SIWE token on the device. */
+export function hasCachedWalletSession(address: string): boolean {
+  if (typeof window === "undefined" || !address) return false
+  const want = address.toLowerCase()
+  const active = storedWalletSessionToken()
+  const decodedActive = active ? decodeWalletSessionToken(active) : null
+  if (decodedActive && decodedActive.address === want && decodedActive.exp - EXPIRY_MARGIN_SECONDS > Math.floor(Date.now() / 1000)) {
+    return true
+  }
+  return !!readSessionCache()[want]
+}
+
 function withWalletSession(init: RequestInit): RequestInit {
   const headers = new Headers(init.headers)
   const token = storedWalletSessionToken()

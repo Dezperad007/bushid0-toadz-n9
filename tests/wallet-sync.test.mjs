@@ -35,8 +35,12 @@ test("header, agent, vault, game and leaderboard use the shared hook, not a seco
   }
   const page = await read("app/page.tsx")
   assert.match(page, /wallet\.requestConnect\(\)/)
-  assert.match(page, /onSwitch=\{wallet\.requestSwitch\}/)
   assert.doesNotMatch(page, /<WalletPicker/)
+  const chrome = await read("components/app-chrome.tsx")
+  assert.match(chrome, /wallet\.requestConnect\(\)/)
+  assert.match(chrome, /wallet\.requestSwitch\(\)/)
+  const layout = await read("app/layout.tsx")
+  assert.match(layout, /<AppChrome \/>/)
   const chat = await read("components/toad-agent-chat.tsx")
   assert.match(chat, /!isConnected \?/)
   assert.match(chat, /onConnect=\{\(\) => appWallet\.requestConnect\(\)\}/)

@@ -3,6 +3,7 @@ import { profileFetch } from "@/lib/profile-auth"
 
 import { targetUsdForPoints } from "@/lib/claim-payout"
 import { useState, useEffect, useCallback, useRef } from "react"
+import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import Image from "next/image"
 import { TobyWorldWordmark } from "@/components/tobyworld-wordmark"
@@ -12,12 +13,13 @@ import { MobileOptimizedWrapper } from "@/components/mobile-optimized-wrapper"
 import { useFarcasterSDK } from "@/hooks/use-farcaster-sdk"
 import { useQuickAuth } from "@/hooks/use-quick-auth"
 import { useAppWallet } from "@/components/wallet/app-wallet-provider"
-import { WalletCorner } from "@/components/wallet/wallet-corner"
 import { OpenInAppChip } from "@/components/open-in-app-chip"
 import { CommunityHomeChip } from "@/components/community-home-chip"
 import { getSigningProvider, ensureBaseChain } from "@/lib/wallet-tx"
 import { authFetch, authFetchDetailed, walletFetch, clearWalletSessionToken } from "@/lib/auth-fetch"
 import { ensureWalletSession, hasWalletSession } from "@/lib/siwe-message"
+import { appHref } from "@/lib/app-navigation"
+import { consumePointsDirty } from "@/lib/points-sync"
 import { useOptionalPrivyBridge } from "@/components/privy/use-privy-bridge"
 import { PrivyEntry } from "@/components/privy/privy-entry"
 import { useWagmiClaim } from "@/hooks/use-wagmi-claim"
@@ -219,6 +221,7 @@ function handleExternalLink(url: string) {
 }
 
 export default function BushidoToadzHome() {
+  const router = useRouter()
   const [holderCounts, setHolderCounts] = useState<HolderCounts>({
     tobyHolders: "[Loading...]",
     taboshiHolders: "[Loading...]",
@@ -753,6 +756,30 @@ export default function BushidoToadzHome() {
     syncPointsFromServer()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wallet.isConnected, wallet.address, authLoading])
+
+  // Super Toby writes points on /game. Refresh the home totals when the player
+  // comes back, including bfcache restores in installed PWAs and in-app wallets.
+  useEffect(() => {
+    const refreshIfNeeded = () => {
+      if (!consumePointsDirty() && document.visibilityState !== "visible") return
+      if (!wallet.address && !isAuthenticated) return
+      void fetchUserPoints().then((pointsData) => {
+        if (!pointsData) return
+        setUserPoints(pointsData.points)
+        setTokenValue(pointsData.tokenValue)
+      })
+    }
+    const onVisible = () => {
+      if (document.visibilityState === "visible") refreshIfNeeded()
+    }
+    window.addEventListener("pageshow", refreshIfNeeded)
+    document.addEventListener("visibilitychange", onVisible)
+    refreshIfNeeded()
+    return () => {
+      window.removeEventListener("pageshow", refreshIfNeeded)
+      document.removeEventListener("visibilitychange", onVisible)
+    }
+  }, [wallet.address, isAuthenticated, fetchUserPoints])
 
   // DEDICATED saved-profile loader. Runs independently of points sync (so it is
   // never skipped by a points fetch error) and whenever we have EITHER a FID or a
@@ -2101,17 +2128,11 @@ ${loreShareUrl}`
   // }
 
   const navigateToPage = useCallback((path: string) => {
-    if (typeof window !== "undefined") {
-      // Pass user identity via URL params so sub-pages can identify the user
-      // (Farcaster SDK context is lost on full page navigation because referrer changes)
-      const params = new URLSearchParams()
-      if (user?.fid) params.set("fid", String(user.fid))
-      const addr = wallet?.address
-      if (addr) params.set("wallet", addr)
-      const qs = params.toString()
-      window.location.href = qs ? `${path}?${qs}` : path
-    }
-  }, [user?.fid, wallet?.address])
+    // Client navigation keeps the wallet provider and SIWE session mounted, so
+    // SuperToby / leaderboard / vault do not ask for a second signature.
+    // Query params remain as a fallback if a host later forces a full reload.
+    router.push(appHref(path, { fid: user?.fid, wallet: wallet?.address }))
+  }, [router, user?.fid, wallet?.address])
 
   // Reduced loading timeout - don't hang on splash screen
   if (sdkLoading || authLoading) {
@@ -2185,17 +2206,7 @@ ${loreShareUrl}`
               />
             </div>
           )}
-          <WalletCorner
-            address={wallet.address}
-            walletName={wallet.walletName}
-            isConnected={wallet.isConnected}
-            isLoading={wallet.isLoading}
-            isOnBase={isOnBase}
-            onConnect={handleEnterSwamp}
-            onSwitch={wallet.requestSwitch}
-            onDisconnect={handleDisconnectWallet}
-          />
-          <div className="relative z-10 w-full max-w-md overflow-x-hidden px-1 text-center text-white lg:max-h-[90vh] lg:overflow-y-auto lg:max-w-6xl lg:px-4 lg:text-left">
+          <div className="relative z-10 w-full max-w-md overflow-x-hidden px-1 text-center text-white lg:max-h-[90dvh] lg:overflow-y-auto lg:max-w-6xl lg:px-4 lg:text-left">
             {/* Three modules over the art: a market ticker across the top, then Your Will (left) and Pathways (right). Mobile stacks them. */}
             <div className="relative z-10 flex flex-col gap-4 lg:grid lg:grid-cols-2 lg:items-start lg:gap-6 lg:[grid-template-areas:'title_title'_'ticker_ticker'_'will_paths'_'status_status']">
 
