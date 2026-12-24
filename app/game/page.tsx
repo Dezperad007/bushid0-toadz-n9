@@ -13,10 +13,18 @@ import { SafeAreaWrapper } from "@/components/safe-area-wrapper"
 import { ControllerIcon, DropletIcon } from "@/components/leaderboard-icons"
 import { GAME_PLAY_RULE_LINES } from "@/lib/game-play-policy"
 import { setGamePlaying } from "@/lib/game-play-presence"
+import {
+  REMIX_EMBED_URL,
+  isRemixMessageOrigin,
+  isRemixReadyMessage,
+  parseRemixScoreMessage,
+  remixGameInfoMessage,
+  remixPlayAgainMessage,
+} from "@/lib/remix-game-bridge"
 import Link from "next/link"
 
-const PREVIEW_POSTER = "/images/supertoby-toadgods-lore-poster.jpg"
-const PREVIEW_TRAILER = "/video/supertoby-toadgods-lore-trailer.mp4"
+const PREVIEW_POSTER = "/images/supertoby-toadgods-lore-poster-20261224.jpg"
+const PREVIEW_TRAILER = "/video/supertoby-toadgods-lore-trailer-20261224.mp4"
 
 interface GameStats {
   score: number
@@ -135,11 +143,14 @@ function BackIcon(props: SVGProps<SVGSVGElement>) {
 
 export default function GamePage() {
   const { sdk, isReady } = useFarcasterSDK()
-  const { user } = useQuickAuth(sdk)
+  const { user, isAuthenticated, isLoading: authLoading } = useQuickAuth(sdk)
   const wallet = useAppWallet()
 
-  const userFid = user?.fid || null
+  // sdk.context can name a Farcaster user before Quick Auth succeeds. Points
+  // APIs only accept a verified login, so an unverified FID must not skip wallet sign-in.
+  const userFid = isAuthenticated && user?.fid ? user.fid : null
   const signedIn = !!(userFid || wallet.address)
+  const identityLoading = authLoading || wallet.isLoading || !wallet.isHydrated
 
   const [gameStats, setGameStats] = useState<GameStats>(EMPTY_STATS)
   const [rewards, setRewards] = useState<RewardState | null>(null)
@@ -156,7 +167,11 @@ export default function GamePage() {
   const savedPlaySecondsRef = useRef(0)
   const sessionIdRef = useRef<string | null>(null)
   const previewVideoRef = useRef<HTMLVideoElement | null>(null)
+  const gameFrameRef = useRef<HTMLIFrameElement | null>(null)
   const [previewVideoFailed, setPreviewVideoFailed] = useState(false)
+  const [gameFrameUrl, setGameFrameUrl] = useState<string | null>(null)
+  const [awaitingPlayAgain, setAwaitingPlayAgain] = useState(false)
+  const sessionStartingRef = useRef(false)
 
   const ensureGameSession = useCallback(async (prompt: boolean) => {
     if (userFid || !wallet.address) return true
@@ -214,6 +229,8 @@ export default function GamePage() {
       setStatusNote("Connect a wallet to save scores, earn points, and count games on the leaderboard.")
       return
     }
+    if (sessionStartingRef.current) return
+    sessionStartingRef.current = true
     try {
       if (!(await ensureGameSession(true))) {
         sessionIdRef.current = null
@@ -235,6 +252,8 @@ export default function GamePage() {
     } catch {
       sessionIdRef.current = null
       setStatusNote("Could not start a scored session. You can still play.")
+    } finally {
+      sessionStartingRef.current = false
     }
   }, [userFid, wallet.address, sdk, ensureGameSession])
 
@@ -274,14 +293,22 @@ export default function GamePage() {
   )
 
   const beginPlay = useCallback(async () => {
+    // Wallet and Farcaster identity can still be hydrating on first paint,
+    // especially in Coinbase Wallet, Base, and the installed app. Starting
+    // before that finishes opens an unsigned run that cannot save a score.
+    if (identityLoading) {
+      setStatusNote("Checking sign-in. Tap Play again in a moment.")
+      return
+    }
     // Ask for the wallet signature before the game frame opens, so the prompt
     // cannot cover a run that is already in progress.
     if (!userFid && wallet.address && !(await ensureGameSession(true))) return
     setShowGame(true)
     setLastReceivedScore(null)
     setLastPointsEarned(null)
+    setAwaitingPlayAgain(false)
     await startPlaySession()
-  }, [startPlaySession, ensureGameSession, userFid, wallet.address])
+  }, [startPlaySession, ensureGameSession, userFid, wallet.address, identityLoading])
 
   useEffect(() => {
     if (showGame && !sessionStartTime) {
@@ -350,36 +377,21 @@ export default function GamePage() {
 
   useEffect(() => {
     const handleGameMessage = (event: MessageEvent) => {
-      const payload = event.data
-      if (!payload || typeof payload !== "object") return
+      if (!isRemixMessageOrigin(event.origin)) return
 
-      const fromGame = event.origin.includes("remix.gg")
-      const type = String(payload.type || payload.event || payload.name || "").toLowerCase()
-      const body = payload.data && typeof payload.data === "object" ? payload.data : payload
-
-      const rawScore = body.score ?? body.points ?? body.finalScore ?? body.final_score ?? body.scoreValue
-      const rawTreasures = body.treasures ?? body.coins ?? body.collected ?? body.gems ?? 0
-      const score = Number(rawScore)
-      const treasures = Number(rawTreasures) || 0
-
-      const hasKnownType =
-        type === "supertoby_score" ||
-        type === "game_end" ||
-        type === "game_over" ||
-        type === "gameover" ||
-        type === "gameended" ||
-        type === "score" ||
-        type === "final_score"
-      const hasExplicitScore = rawScore !== undefined && rawScore !== null
-      const isScoreMessage = hasKnownType || (fromGame && hasExplicitScore)
-      if (!isScoreMessage) return
-      if (!fromGame && !hasKnownType) return
-
-      if (!Number.isFinite(score) || score < 0) {
+      if (isRemixReadyMessage(event.data)) {
+        const frame = gameFrameRef.current?.contentWindow
+        if (frame) frame.postMessage(remixGameInfoMessage(), event.origin)
         return
       }
 
+      const report = parseRemixScoreMessage(event.data)
+      if (!report) return
+
+      const score = report.score
+      const treasures = report.treasures
       setLastReceivedScore(score)
+      setAwaitingPlayAgain(true)
 
       if (!userFid && !wallet.address) {
         pendingScoreRef.current = { score, treasures }
@@ -393,16 +405,48 @@ export default function GamePage() {
               ? `Run saved. +${data.pointsEarned} points toward the leaderboard and claims.`
               : "Run saved. Daily game-point cap reached, so this score still counts on Games Played.",
           )
+          // Play Again starts another Remix run in the same frame. Open a fresh
+          // server session so that next score can credit too.
+          void startPlaySession()
         }
       })
     }
 
     window.addEventListener("message", handleGameMessage)
     return () => window.removeEventListener("message", handleGameMessage)
-  }, [updateGameStats, userFid, wallet.address])
+  }, [updateGameStats, userFid, wallet.address, startPlaySession])
 
   useEffect(() => {
-    if (showGame || !(userFid || wallet.address) || !pendingScoreRef.current) return
+    let cancelled = false
+    void fetch("/api/super-toby-frame")
+      .then((response) => response.json())
+      .then((data) => {
+        if (cancelled) return
+        if (typeof data?.frameUrl === "string") setGameFrameUrl(data.frameUrl)
+        else {
+          setGameFrameUrl(REMIX_EMBED_URL)
+          setStatusNote("Playing through the Remix embed. Finished scores may not save until the game frame loads.")
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setGameFrameUrl(REMIX_EMBED_URL)
+          setStatusNote("Playing through the Remix embed. Finished scores may not save until the game frame loads.")
+        }
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!showGame || identityLoading || sessionIdRef.current || sessionStartingRef.current) return
+    if (!userFid && !wallet.address) return
+    void startPlaySession()
+  }, [showGame, identityLoading, userFid, wallet.address, startPlaySession])
+
+  useEffect(() => {
+    if (!(userFid || wallet.address) || !pendingScoreRef.current) return
     const pending = pendingScoreRef.current
     pendingScoreRef.current = null
     void (async () => {
@@ -410,9 +454,21 @@ export default function GamePage() {
         pendingScoreRef.current = pending
         return
       }
-      await updateGameStats(pending)
+      if (!sessionIdRef.current) await startPlaySession()
+      const data = await updateGameStats(pending)
+      if (data?.recorded) {
+        setAwaitingPlayAgain(true)
+        setStatusNote(
+          data.pointsEarned > 0
+            ? `Run saved. +${data.pointsEarned} points toward the leaderboard and claims.`
+            : "Run saved. Daily game-point cap reached, so this score still counts on Games Played.",
+        )
+        void startPlaySession()
+      } else if (!data) {
+        pendingScoreRef.current = pending
+      }
     })()
-  }, [showGame, userFid, wallet.address, updateGameStats, ensureGameSession])
+  }, [userFid, wallet.address, updateGameStats, ensureGameSession, startPlaySession])
 
   useEffect(() => {
     if (isReady) {
@@ -450,7 +506,7 @@ export default function GamePage() {
           <header className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <p className="text-[10px] uppercase tracking-[0.3em] text-[#e0b23a]">super toby</p>
-              <h1 className="font-serif text-3xl font-bold tracking-wide text-balance sm:text-4xl">
+              <h1 className="font-serif text-2xl font-bold tracking-wide text-balance sm:text-4xl">
                 SuperToby Adventure
               </h1>
               {!showGame && (
@@ -459,7 +515,7 @@ export default function GamePage() {
                 </p>
               )}
             </div>
-            <Link href="/" aria-label="Back to the main app">
+            <Link href="/" aria-label="Back to the main app" className="shrink-0">
               <Button className="metal-gold min-h-11 min-w-11 px-3 font-semibold">
                 <BackIcon className="text-[#2b1a00]" />
                 <span className="hidden sm:inline">Back</span>
@@ -496,7 +552,7 @@ export default function GamePage() {
                         // eslint-disable-next-line @next/next/no-img-element
                         <img
                           src={PREVIEW_POSTER}
-                          alt="SuperToby: ToadGods Lore gameplay with Toby, torii gates, and Taboshi leaves"
+                          alt="SuperToby: ToadGods Lore gameplay with the updated Toby, Taboshi leaves, and treasure chests"
                           className="absolute inset-0 h-full w-full object-cover object-center"
                         />
                       ) : (
@@ -529,13 +585,39 @@ export default function GamePage() {
                   </button>
                 ) : (
                   <div className="relative h-[min(78vh,calc(100dvh-12.5rem))] w-full bg-[#0b1a2e]">
-                    <iframe
-                      src="https://remix.gg/g/3BHad0pbcIn1?embed=1"
-                      className="absolute inset-0 h-full w-full border-0"
-                      allow="gamepad; autoplay; fullscreen"
-                      loading="eager"
-                      title="SuperToby Game"
-                    />
+                    {gameFrameUrl ? (
+                      <iframe
+                        ref={gameFrameRef}
+                        src={gameFrameUrl}
+                        className="absolute inset-0 h-full w-full border-0"
+                        allow="gamepad; autoplay; fullscreen"
+                        loading="eager"
+                        title="SuperToby Game"
+                      />
+                    ) : (
+                      <div className="absolute inset-0 flex items-center justify-center text-sm text-sky-100/70">
+                        Loading Super Toby…
+                      </div>
+                    )}
+                    {awaitingPlayAgain && (
+                      <div className="absolute inset-x-3 bottom-3 rounded-xl border border-[#e0b23a]/40 bg-[#001126]/92 px-3 py-3 text-center">
+                        <p className="text-sm text-[#fff1b8]">
+                          {lastReceivedScore !== null ? `Score ${lastReceivedScore.toLocaleString()}` : "Run finished"}
+                          {lastPointsEarned !== null ? ` · +${lastPointsEarned} points` : ""}
+                        </p>
+                        <Button
+                          onClick={() => {
+                            const frame = gameFrameRef.current?.contentWindow
+                            const origin = gameFrameUrl ? new URL(gameFrameUrl).origin : "*"
+                            frame?.postMessage(remixPlayAgainMessage(), origin)
+                            setAwaitingPlayAgain(false)
+                          }}
+                          className="metal-gold mt-2 min-h-11 w-full font-semibold"
+                        >
+                          Play Again
+                        </Button>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -610,9 +692,17 @@ export default function GamePage() {
                   ))}
                 </ul>
                 {!signedIn && (
-                  <p className="mt-3 text-sm text-[#e0b23a]">
-                    Connect a wallet here or on the main app to save runs and earn points.
-                  </p>
+                  <div className="mt-3 space-y-2">
+                    <p className="text-sm text-[#e0b23a]">
+                      Connect a wallet here or on the main app to save runs and earn points.
+                    </p>
+                    <Button
+                      onClick={() => wallet.requestConnect()}
+                      className="metal-gold min-h-11 w-full font-semibold"
+                    >
+                      Connect wallet
+                    </Button>
+                  </div>
                 )}
                 {signedIn && !userFid && (
                   <p className="mt-3 text-sm text-[#e0b23a]">

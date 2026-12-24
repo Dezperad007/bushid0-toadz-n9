@@ -69,5 +69,5 @@ test("page wires capture -> clean URL -> open, and close consumes; tap URLs use 
 test("the push opt-in card stays out of the way of a notification-tap modal", () => {
   const prompt = readFileSync(join(root, "components/push/web-push-prompt.tsx"), "utf8")
   assert.match(prompt, /peekNotifShareIntent\(\)/)
-  assert.match(prompt, /shareOpen \|\| peekNotifShareIntent\(\)/)
+  assert.match(prompt, /shareOpen \|\| gamePlaying \|\| peekNotifShareIntent\(\)/)
 })
