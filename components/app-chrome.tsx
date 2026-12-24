@@ -18,8 +18,7 @@ export function AppChrome() {
   if (HIDE_CHROME.has(pathname) || pathname.startsWith("/admin")) return null
 
   const isHome = pathname === "/"
-  // These pages already have their own Home control on the left.
-  const hideBack = isHome || pathname === "/vault" || pathname === "/privacy" || pathname === "/terms"
+  const hideBack = isHome
   const isOnBase = wallet.chainId === 8453 || wallet.chainId == null
 
   return (
@@ -34,7 +33,7 @@ export function AppChrome() {
         >
           <Link
             href="/"
-            aria-label="Back to the main app"
+            aria-label="Home"
             className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-full border border-white/15 bg-[#001F3F]/80 px-3 text-xs text-white/85 backdrop-blur-md hover:border-white/30 hover:text-white"
           >
             <ArrowLeft className="size-4" aria-hidden="true" />
