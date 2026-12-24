@@ -42,9 +42,10 @@ test("community note and softened vault tagline", () => {
   assert.match(read("app/vault/page.tsx"), /<FanNote/)
 })
 
-test("game page no longer embeds the video thumbnail and has a labelled back link", () => {
+test("game page keeps the gameplay preview and has a labelled back link", () => {
   const g = read("app/game/page.tsx")
-  assert.doesNotMatch(g, /<video/)
+  assert.match(g, /<video/)
+  assert.match(g, /supertoby-toadgods-lore-trailer-20261224\.mp4/)
   assert.doesNotMatch(g, /Under construction/)
   assert.match(g, /aria-label="Back to the main app"/)
 })
