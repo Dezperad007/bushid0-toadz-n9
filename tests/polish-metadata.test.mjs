@@ -47,5 +47,5 @@ test("game page keeps the gameplay preview and has a labelled back link", () => 
   assert.match(g, /<video/)
   assert.match(g, /supertoby-toadgods-lore-trailer-20261224\.mp4/)
   assert.doesNotMatch(g, /Under construction/)
-  assert.match(g, /aria-label="Back to the main app"/)
+  assert.match(read("components/app-chrome.tsx"), /aria-label="Back to the main app"/)
 })

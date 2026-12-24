@@ -6,7 +6,8 @@ import { useFarcasterSDK } from "@/hooks/use-farcaster-sdk"
 import { useQuickAuth } from "@/hooks/use-quick-auth"
 import { useAppWallet } from "@/components/wallet/app-wallet-provider"
 import { authFetch } from "@/lib/auth-fetch"
-import { ensureWalletSession, hasWalletSession } from "@/lib/siwe-message"
+import { ensureWalletSession, waitForWalletSession } from "@/lib/siwe-message"
+import { markPointsDirty } from "@/lib/points-sync"
 import { getSigningProvider } from "@/lib/wallet-tx"
 import { FanNote } from "@/components/fan-note"
 import { SafeAreaWrapper } from "@/components/safe-area-wrapper"
@@ -137,14 +138,6 @@ function BoltIcon(props: SVGProps<SVGSVGElement>) {
   )
 }
 
-function BackIcon(props: SVGProps<SVGSVGElement>) {
-  return (
-    <GoldIcon {...props}>
-      <path d="M15 6 9 12l6 6" />
-    </GoldIcon>
-  )
-}
-
 export default function GamePage() {
   const { sdk, isReady } = useFarcasterSDK()
   const { user, isAuthenticated, isLoading: authLoading } = useQuickAuth(sdk)
@@ -175,6 +168,7 @@ export default function GamePage() {
   const [previewVideoFailed, setPreviewVideoFailed] = useState(false)
   const [gameFrameUrl, setGameFrameUrl] = useState<string | null>(null)
   const [awaitingPlayAgain, setAwaitingPlayAgain] = useState(false)
+  const [walletSessionReady, setWalletSessionReady] = useState(false)
   const sessionStartingRef = useRef(false)
   const runScoreGateRef = useRef(createRunScoreGate())
   const scoreSubmitTimerRef = useRef<number | null>(null)
@@ -198,7 +192,10 @@ export default function GamePage() {
 
   const ensureGameSession = useCallback(async (prompt: boolean) => {
     if (userFid || !wallet.address) return true
-    if (await hasWalletSession(wallet.address)) return true
+    if (await waitForWalletSession(wallet.address)) {
+      setWalletSessionReady(true)
+      return true
+    }
     // A signature sheet in the middle of a run would cover the game. Ask only
     // before play starts, or after the run has ended.
     if (!prompt) return false
@@ -206,6 +203,7 @@ export default function GamePage() {
     if (!provider) return false
     try {
       await ensureWalletSession(provider as any, wallet.address)
+      setWalletSessionReady(true)
       return true
     } catch (error) {
       console.warn("[game] wallet sign-in failed:", error)
@@ -221,10 +219,11 @@ export default function GamePage() {
     }
 
     try {
-      if (!userFid && wallet.address && !(await hasWalletSession(wallet.address))) {
+      if (!userFid && wallet.address && !(await waitForWalletSession(wallet.address))) {
         setIsLoading(false)
         return
       }
+      if (!userFid && wallet.address) setWalletSessionReady(true)
       const response = await authFetch(sdk, "/api/game-stats", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -300,6 +299,7 @@ export default function GamePage() {
         const data = await response.json().catch(() => null)
         if (response.ok) {
           if (typeof data?.pointsEarned === "number") setLastPointsEarned(data.pointsEarned)
+          if (data?.recorded) markPointsDirty()
           if (data?.rewards) setRewards(data.rewards)
           if (data?.message && data.recorded === false) setStatusNote(data.message)
           fetchGameStats()
@@ -520,6 +520,24 @@ export default function GamePage() {
   }, [isReady, fetchGameStats])
 
   useEffect(() => {
+    if (userFid) {
+      setWalletSessionReady(true)
+      return
+    }
+    if (!wallet.address) {
+      setWalletSessionReady(false)
+      return
+    }
+    let cancelled = false
+    void waitForWalletSession(wallet.address).then((ready) => {
+      if (!cancelled) setWalletSessionReady(ready)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [userFid, wallet.address])
+
+  useEffect(() => {
     setGamePlaying(showGame)
     return () => setGamePlaying(false)
   }, [showGame])
@@ -544,9 +562,9 @@ export default function GamePage() {
 
   return (
     <SafeAreaWrapper>
-      <main className="agent-clearance min-h-screen bg-[radial-gradient(ellipse_at_top,#0a2a52_0%,#001126_45%,#000d1a_100%)] px-3 pb-8 pt-4 text-white sm:px-5">
+      <main className="agent-clearance min-h-dvh overflow-x-hidden bg-[radial-gradient(ellipse_at_top,#0a2a52_0%,#001126_45%,#000d1a_100%)] px-3 pb-8 pt-16 text-white sm:px-5">
         <div className="mx-auto max-w-5xl space-y-5">
-          <header className="flex items-start justify-between gap-3">
+          <header className="flex items-start justify-between gap-3 pr-24 sm:pr-36">
             <div className="min-w-0">
               <p className="text-[10px] uppercase tracking-[0.3em] text-[#e0b23a]">super toby</p>
               <h1 className="font-serif text-2xl font-bold tracking-wide text-balance sm:text-4xl">
@@ -558,12 +576,6 @@ export default function GamePage() {
                 </p>
               )}
             </div>
-            <Link href="/" aria-label="Back to the main app" className="shrink-0">
-              <Button className="metal-gold min-h-11 min-w-11 px-3 font-semibold">
-                <BackIcon className="text-[#2b1a00]" />
-                <span className="hidden sm:inline">Back</span>
-              </Button>
-            </Link>
           </header>
 
           <div className="grid gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(280px,0.85fr)] lg:items-start">
@@ -590,7 +602,7 @@ export default function GamePage() {
                     aria-label="Play SuperToby"
                     className="group relative block w-full cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#e0b23a]/60"
                   >
-                    <div className="relative aspect-[2/3] w-full max-h-[min(72vh,640px)]">
+                    <div className="relative aspect-[2/3] w-full max-h-[min(72dvh,640px)]">
                       {previewVideoFailed ? (
                         // eslint-disable-next-line @next/next/no-img-element
                         <img
@@ -627,7 +639,7 @@ export default function GamePage() {
                     </div>
                   </button>
                 ) : (
-                  <div className="relative h-[min(78vh,calc(100dvh-12.5rem))] w-full bg-[#0b1a2e]">
+                  <div className="relative h-[min(78dvh,calc(100dvh-12.5rem))] w-full bg-[#0b1a2e]">
                     {gameFrameUrl ? (
                       <iframe
                         ref={gameFrameRef}
@@ -748,9 +760,14 @@ export default function GamePage() {
                     </Button>
                   </div>
                 )}
-                {signedIn && !userFid && (
+                {signedIn && !userFid && !walletSessionReady && (
                   <p className="mt-3 text-sm text-[#e0b23a]">
                     You will be asked to sign in with your wallet before a scored run starts.
+                  </p>
+                )}
+                {signedIn && !userFid && walletSessionReady && (
+                  <p className="mt-3 text-sm text-[#e0b23a]">
+                    Wallet signed in. Finished runs save to this account.
                   </p>
                 )}
                 <Link href="/" className="mt-4 block">

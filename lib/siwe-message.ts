@@ -5,6 +5,7 @@ export {
   generateNonce,
   legacyEnsureWalletSession,
   hasWalletSession,
+  waitForWalletSession,
   clearWalletSession,
 } from "./siwe-core"
 export type { SIWEMessage } from "./siwe-core"

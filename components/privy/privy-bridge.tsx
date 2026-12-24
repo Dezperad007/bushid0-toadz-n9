@@ -97,6 +97,7 @@ export function PrivyBridge({ children }: { children: ReactNode }) {
   const walletsRef = useRef(wallets)
   walletsRef.current = wallets
   const staleAddressesRef = useRef<Set<string>>(new Set())
+  const walletsSeenRef = useRef(false)
   const createWalletRef = useRef(createWallet)
   createWalletRef.current = createWallet
   const [walletSetupStuck, setWalletSetupStuck] = useState(false)
@@ -265,9 +266,13 @@ export function PrivyBridge({ children }: { children: ReactNode }) {
       return
     }
     if (!wallets.length) {
-      if (selectedRef.current || selectedAddress || readActivePrivyWallet()) forget()
+      // Privy can report walletsReady before the restored wallet appears. Treating
+      // that first empty list as a disconnect cleared the SIWE token, so opening
+      // /game after signing in on / asked for a second signature.
+      if (walletsSeenRef.current && (selectedRef.current || selectedAddress)) forget()
       return
     }
+    walletsSeenRef.current = true
     const selected = choosePrivyWallet(wallets, {
       currentAddress: selectedRef.current,
       rememberedAddress: readActivePrivyWallet()?.address,

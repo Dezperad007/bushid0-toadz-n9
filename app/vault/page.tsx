@@ -2,6 +2,7 @@
 
 import { Suspense, useMemo, useState } from "react"
 import Image from "next/image"
+import Link from "next/link"
 import { useSearchParams } from "next/navigation"
 import { ArrowLeft } from "lucide-react"
 import { SafeAreaWrapper } from "@/components/safe-area-wrapper"
@@ -83,7 +84,7 @@ function VaultContent() {
 
   return (
     <SafeAreaWrapper>
-      <main className="agent-clearance relative isolate min-h-screen overflow-x-hidden bg-[radial-gradient(ellipse_at_50%_-10%,#06224a_0%,#001126_40%,#000308_100%)] text-white">
+      <main className="agent-clearance relative isolate min-h-dvh overflow-x-hidden bg-[radial-gradient(ellipse_at_50%_-10%,#06224a_0%,#001126_40%,#000308_100%)] text-white">
         <div aria-hidden className="vault-stars pointer-events-none absolute inset-0 -z-10" />
         <div
           aria-hidden
@@ -92,16 +93,16 @@ function VaultContent() {
         >
           神聖深秘
         </div>
-        <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 pb-16 pt-4 sm:px-6 lg:px-8">
+        <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 pb-16 pt-16 sm:px-6 lg:px-8">
           <header className="flex flex-col gap-4">
-            <div className="flex items-center justify-between">
-              <a
+            <div className="flex items-center justify-between pr-24 sm:pr-36">
+              <Link
                 href={backHref}
-                className="inline-flex items-center gap-1.5 rounded px-2 py-1 text-sm text-sky-100/60 transition-colors hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e0b23a]"
+                className="inline-flex min-h-11 items-center gap-1.5 rounded px-2 py-1 text-sm text-sky-100/60 transition-colors hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e0b23a]"
               >
                 <ArrowLeft className="h-4 w-4" aria-hidden="true" />
                 Home
-              </a>
+              </Link>
               <span className="text-[10px] uppercase tracking-[0.25em] text-[#e0b23a]">
                 Base ·{" "}
                 <span lang="ja" className="text-xs tracking-[0.15em] [font-family:var(--font-kanji),serif]">

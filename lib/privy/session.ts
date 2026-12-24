@@ -38,6 +38,10 @@ export async function createPrivyWalletSession(
   const promise = (async () => {
     if (!current()) throw new Error("The selected wallet changed. Please retry with your current wallet.")
     if (await hasWalletSession(address) && current()) return
+    // Full reloads (home -> /game) remount Privy. Retry once before treating a
+    // transient miss as "no session" and asking the wallet to sign again.
+    await new Promise((resolve) => setTimeout(resolve, 180))
+    if (await hasWalletSession(address) && current()) return
     // A session is address-bound. Removing the current cookie is only page-
     // local: this does not touch wallet funds or any on-chain action.
     await clearWalletSession()

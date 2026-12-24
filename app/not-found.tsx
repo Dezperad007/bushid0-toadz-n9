@@ -4,7 +4,7 @@ export const metadata = { title: "Lost in the swamp · BushidØ Toadz" }
 
 export default function NotFound() {
   return (
-    <main className="agent-clearance flex min-h-screen flex-col items-center justify-center gap-6 bg-[radial-gradient(ellipse_at_top,#0a2a52_0%,#001F3F_55%,#000d1a_100%)] px-6 py-12 text-center text-white">
+    <main className="agent-clearance flex min-h-dvh flex-col items-center justify-center gap-6 bg-[radial-gradient(ellipse_at_top,#0a2a52_0%,#001F3F_55%,#000d1a_100%)] px-6 py-16 text-center text-white">
       <p className="text-[11px] uppercase tracking-[0.35em] text-[#e0b23a]/80">404 · lost in the swamp</p>
       <h1 className="font-serif text-3xl font-bold tracking-wide text-[#e0b23a] sm:text-4xl">This path leads nowhere</h1>
       <div className="h-px w-24 bg-gradient-to-r from-transparent via-[#e0b23a]/70 to-transparent" aria-hidden="true" />

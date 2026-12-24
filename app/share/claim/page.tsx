@@ -89,7 +89,7 @@ export default async function ShareClaimPage({ searchParams }: { searchParams: S
     : "/bushido-toadz-og.jpg"
 
   return (
-    <main className="agent-clearance flex min-h-screen flex-col items-center justify-center gap-8 bg-[#001F3F] px-6 py-12">
+    <main className="agent-clearance flex min-h-dvh flex-col items-center justify-center gap-8 bg-[#001F3F] px-6 py-16">
       <header className="text-center">
         <p className="text-xs uppercase tracking-[0.3em] text-[#e0b23a]">Elemental Claim</p>
         <h1 className="mt-2 text-balance text-2xl font-bold text-white">{hasClaim ? "The runes have spoken" : "The runes await"}</h1>
