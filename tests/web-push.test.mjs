@@ -40,7 +40,7 @@ function q(table) {
   const st = { op: "select", filters: [], patch: null, range: null }
   const rows = () => db[table].filter((r) => st.filters.every(([k, v]) => r[k] === v))
   const api = {
-    select() { return api }, order() { return api },
+    select(cols) { st.cols = cols; return api }, order() { return api },
     range(a, b) { st.range = [a, b]; return api },
     eq(k, v) { st.filters.push([k, v]); return api },
     update(patch) { st.op = "update"; st.patch = patch; return api },
@@ -49,6 +49,9 @@ function q(table) {
       try {
         if (st.op === "update") { rows().forEach((r) => Object.assign(r, st.patch)); return Promise.resolve({ error: null }).then(res, rej) }
         if (st.op === "delete") { const keep = new Set(rows()); db[table] = db[table].filter((r) => !keep.has(r)); return Promise.resolve({ error: null }).then(res, rej) }
+        if (globalThis.__missingOrigin && String(st.cols || "").includes("origin")) {
+          return Promise.resolve({ data: null, error: { code: "PGRST204", message: "Could not find the 'origin' column of 'web_push_subscriptions' in the schema cache" } }).then(res, rej)
+        }
         let data = rows(); if (st.range) data = data.slice(st.range[0], st.range[1] + 1)
         return Promise.resolve({ data: data.map((r) => ({ ...r })), error: null }).then(res, rej)
       } catch (e) { return Promise.reject(e).then(res, rej) }
@@ -103,6 +106,47 @@ test("notification taps only open our own origin", () => {
   assert.equal(shared.safeNotificationUrl("javascript:alert(1)"), "https://bushidotoadz.world/")
 })
 
+test("push hosts: production allowed, vercel.app previews rejected, localhost only when opted in", () => {
+  const prod = { extraHost: null }
+  for (const h of ["bushidotoadz.world", "www.bushidotoadz.world", "WWW.BUSHIDOTOADZ.WORLD", "bushidotoadz.world:443"]) {
+    assert.equal(shared.isAllowedPushHost(h, prod), true, h)
+  }
+  for (const h of [
+    "bushid0toadtrackerworld-ltxvgwp2p-toadbuildguild-projects.vercel.app",
+    "toadtracker.vercel.app",
+    "bushid0toadtracker.vercel.app",
+    "preview-abc.vercel.app",
+    "vercel.app",
+    "evil.example",
+    "localhost",
+    "127.0.0.1",
+  ]) {
+    assert.equal(shared.isAllowedPushHost(h, prod), false, h)
+  }
+  assert.equal(shared.isAllowedPushHost("localhost", { extraHost: null, allowLocalhost: true }), true)
+  assert.equal(shared.isAllowedPushHost("preview.vercel.app", { extraHost: "preview.vercel.app", allowLocalhost: true }), false)
+  assert.equal(shared.isPreviewPushHost("foo.vercel.app"), true)
+  assert.equal(shared.isPreviewPushOrigin("https://bushid0toadtrackerworld-ltxvgwp2p-toadbuildguild-projects.vercel.app"), true)
+  assert.equal(shared.isPreviewPushOrigin("https://bushidotoadz.world"), false)
+  assert.equal(shared.isPreviewPushOrigin(null), false)
+})
+
+test("subscribe origin resolver rejects preview Origin/Referer/Host/body and accepts production", () => {
+  const prod = { allowLocalhost: false, extraHost: null }
+  assert.deepEqual(
+    shared.resolvePushSubscribeOrigin({ originHeader: "https://bushidotoadz.world", host: "bushidotoadz.world", ...prod }),
+    { ok: true, origin: "https://bushidotoadz.world", host: "bushidotoadz.world" },
+  )
+  assert.equal(shared.resolvePushSubscribeOrigin({ originHeader: "https://www.bushidotoadz.world", host: "www.bushidotoadz.world", ...prod }).ok, true)
+  const preview = "https://bushid0toadtrackerworld-ltxvgwp2p-toadbuildguild-projects.vercel.app"
+  assert.equal(shared.resolvePushSubscribeOrigin({ originHeader: preview, host: "bushidotoadz.world", ...prod }).ok, false)
+  assert.equal(shared.resolvePushSubscribeOrigin({ originHeader: "https://bushidotoadz.world", host: "preview.vercel.app", ...prod }).ok, false)
+  assert.equal(shared.resolvePushSubscribeOrigin({ referer: `${preview}/`, host: "bushidotoadz.world", ...prod }).ok, false)
+  assert.equal(shared.resolvePushSubscribeOrigin({ originHeader: "https://bushidotoadz.world", host: "bushidotoadz.world", bodyOrigin: preview, ...prod }).ok, false)
+  assert.equal(shared.resolvePushSubscribeOrigin({ host: "localhost:3000", allowLocalhost: false, extraHost: null }).ok, false)
+  assert.equal(shared.resolvePushSubscribeOrigin({ host: "localhost:3000", allowLocalhost: true, extraHost: null }).ok, true)
+})
+
 test("opt-in card shows once, only in a capable browser outside the mini app", () => {
   const base = { supported: true, inMiniApp: false, permission: "default", dismissed: false, iosNeedsInstall: false }
   assert.equal(shared.shouldShowPushPrompt(base), true)
@@ -155,6 +199,35 @@ test("daily fan-out: bounded concurrency, 404/410 deleted, other errors counted,
   assert.equal(p.opts.topic, "daily")
 })
 
+test("daily fan-out skips rows tagged with a preview origin and still sends legacy null-origin rows", async () => {
+  globalThis.__missingOrigin = false
+  globalThis.__db = {
+    web_push_subscriptions: [
+      { id: 1, endpoint: "https://fcm.googleapis.com/legacy", p256dh: P256, auth: AUTH, failure_count: 0, origin: null },
+      { id: 2, endpoint: "https://fcm.googleapis.com/prod", p256dh: P256, auth: AUTH, failure_count: 0, origin: "https://bushidotoadz.world" },
+      { id: 3, endpoint: "https://fcm.googleapis.com/preview", p256dh: P256, auth: AUTH, failure_count: 0, origin: "https://bushid0toadtrackerworld-ltxvgwp2p-toadbuildguild-projects.vercel.app" },
+    ],
+  }
+  globalThis.__push = { inFlight: 0, maxInFlight: 0, sent: [], statusFor: () => 201 }
+  const r = await server.sendDailyWebPush({ title: "t", body: "b", url: "https://bushidotoadz.world/", tag: "x" }, Date.now() + 5_000)
+  assert.equal(r.audience, 2)
+  assert.equal(r.sent, 2)
+  assert.deepEqual(globalThis.__push.sent.map((s) => s.endpoint).sort(), [
+    "https://fcm.googleapis.com/legacy",
+    "https://fcm.googleapis.com/prod",
+  ])
+})
+
+test("daily fan-out still loads subscriptions when the origin column is not migrated yet", async () => {
+  globalThis.__missingOrigin = true
+  globalThis.__db = { web_push_subscriptions: [{ id: 1, endpoint: "https://fcm.googleapis.com/x", p256dh: P256, auth: AUTH, failure_count: 0 }] }
+  globalThis.__push = { inFlight: 0, maxInFlight: 0, sent: [], statusFor: () => 201 }
+  const r = await server.sendDailyWebPush({ title: "t", body: "b", url: "https://bushidotoadz.world/", tag: "x" }, Date.now() + 5_000)
+  globalThis.__missingOrigin = false
+  assert.equal(r.sent, 1)
+  assert.equal(r.audience, 1)
+})
+
 test("daily fan-out stops starting sends after the deadline", async () => {
   globalThis.__db = { web_push_subscriptions: [{ id: 1, endpoint: "https://fcm.googleapis.com/x", p256dh: P256, auth: AUTH, failure_count: 0 }] }
   globalThis.__push = { inFlight: 0, maxInFlight: 0, sent: [], statusFor: () => 201 }
@@ -195,6 +268,18 @@ test("table is server-only (RLS on, no policies, no anon grants)", () => {
   assert.doesNotMatch(sql, /create policy/i)
   assert.match(sql, /revoke all on table public\.web_push_subscriptions from anon, authenticated/)
   assert.match(sql, /endpoint text not null unique/)
+  const originSql = read("supabase/migrations/20261228_web_push_subscription_origin.sql")
+  assert.match(originSql, /alter table if exists public\.web_push_subscriptions add column if not exists origin text/)
+})
+
+test("client and subscribe route refuse preview hosts", () => {
+  const client = read("lib/web-push-client.ts")
+  assert.match(client, /isPushHostAllowed/)
+  assert.match(client, /origin: window\.location\.origin/)
+  const route = read("app/api/web-push/subscribe/route.ts")
+  assert.match(route, /resolvePushSubscribeOrigin/)
+  assert.match(route, /origin: resolved\.origin/)
+  assert.match(route, /isMissingOriginColumn/)
 })
 
 test("routes are rate limited and the test path needs the subscription's own secret", () => {
