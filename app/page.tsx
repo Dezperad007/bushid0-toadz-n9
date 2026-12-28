@@ -39,6 +39,7 @@ import { ClaimTradeSuggestion } from "@/components/claim-trade-suggestion"
 import { NotifyReminderCard } from "@/components/notify-reminder-card"
 import { BackgroundArt } from "@/components/background-art"
 import { CycleBanner } from "@/components/cycle-banner"
+import { WebPushPrompt } from "@/components/push/web-push-prompt"
 import { formatUsd } from "@/lib/token-visuals"
 import { TOKEN_TEXT_CLASS } from "@/lib/token-colors"
 import {
@@ -2624,6 +2625,7 @@ ${loreShareUrl}`
             >
                 <div className="lg:col-span-2">
                   <CycleBanner href="/leaderboard?tab=cycle" />
+                  <WebPushPrompt placement="inline" />
                 </div>
                 {/* ENHANCED REVEAL BUTTON - With REAL LIVE data indicator */}
                 <Button

@@ -89,7 +89,7 @@ function VaultContent() {
         >
           神聖深秘
         </div>
-        <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 pb-16 pt-20 sm:px-6 lg:px-8">
+        <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 pb-16 pt-28 min-[481px]:pt-20 sm:px-6 lg:px-8">
           <header className="flex flex-col gap-4">
             <div className="flex items-center justify-end pr-24 sm:pr-36">
               <span className="text-[10px] uppercase tracking-[0.25em] text-[#e0b23a]">

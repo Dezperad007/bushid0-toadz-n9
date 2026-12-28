@@ -98,7 +98,7 @@ export default async function ShareCyclePage({
   const alt = cycleShareImageAlt(cycleNumber, event, art)
 
   return (
-    <main className="agent-clearance flex min-h-dvh flex-col items-center justify-center gap-6 overflow-x-hidden bg-[#001F3F] px-4 py-16 text-white">
+    <main className="agent-clearance flex min-h-dvh flex-col items-center justify-center gap-6 overflow-x-hidden bg-[#001F3F] px-4 pb-16 pt-20 text-white">
       <header className="max-w-xl text-center">
         <p className="text-xs uppercase tracking-[0.3em] text-[#e0b23a]">{cycleDisplayName(cycleNumber)} · of 7</p>
         <h1 className="mt-2 text-balance text-2xl font-bold sm:text-3xl">{title}</h1>

@@ -139,14 +139,14 @@ export function CycleLeaderboardPanel({
             </div>
             <h2 className="mt-1 font-serif text-xl font-bold text-white sm:text-2xl">{cycleDisplayName(cycle.cycleNumber)}</h2>
             <p className="mt-0.5 text-xs text-sky-100/60">{cycleVirtue(cycle.cycleNumber).name} · {cycleVirtue(cycle.cycleNumber).meaning}</p>
-            <p className="mt-1 text-xs text-sky-100/65 sm:text-sm">
-              {formatCycleDateRange(cycle)}
-              <span className="mx-1.5 text-[#e0b23a]/50">·</span>
-              <span className="tabular-nums text-[#e0b23a]" suppressHydrationWarning>
+            <div className="mt-1 flex flex-col gap-0.5 text-xs text-sky-100/65 sm:flex-row sm:flex-wrap sm:items-baseline sm:gap-x-1.5 sm:text-sm">
+              <span>{formatCycleDateRange(cycle)}</span>
+              <span className="hidden text-[#e0b23a]/50 sm:inline">·</span>
+              <span className="whitespace-nowrap tabular-nums text-[#e0b23a]" suppressHydrationWarning>
                 {state === "upcoming" ? "Starts in" : state === "active" ? "Seals in" : "Sealed"}{" "}
                 {clockReady ? countdown.display : "…"}
               </span>
-            </p>
+            </div>
           </div>
           <div className="flex shrink-0 items-start gap-1">
             <div className="text-right">
@@ -257,9 +257,9 @@ export function CycleLeaderboardPanel({
           })}
         </ol>
       ) : (
-        <div className="rounded-2xl border border-dashed border-[#e0b23a]/40 py-10 text-center">
+        <div className="rounded-2xl border border-dashed border-[#e0b23a]/40 py-10 pl-16 pr-4 text-center sm:px-4">
           <div className="text-lg font-semibold">{state === "upcoming" ? "the pond is gathering" : "the pond is quiet"}</div>
-          <p className="mt-2 px-4 text-sm text-sky-100/60">
+          <p className="mt-2 text-sm text-sky-100/60">
             {state === "upcoming"
               ? `${cycleDisplayName(cycle.cycleNumber)} standings open when the mist parts.`
               : "Play Super Toby, earn points, and claim drips to take a rank."}
