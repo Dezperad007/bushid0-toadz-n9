@@ -5,6 +5,9 @@
     },
     "app/api/weekly-reset/route.ts": {
       "maxDuration": 60
+    },
+    "app/api/notifications/cycle/route.ts": {
+      "maxDuration": 60
     }
   },
   "crons": [
@@ -19,6 +22,10 @@
     {
       "path": "/api/weekly-reset",
       "schedule": "0 4 * * 0"
+    },
+    {
+      "path": "/api/notifications/cycle",
+      "schedule": "0 15 * * *"
     }
   ]
 }

@@ -1,0 +1,74 @@
+"use client"
+
+import { useEffect, useState } from "react"
+import Link from "next/link"
+import { defaultCycle1, formatPotDisplay, liveCycleState, timeRemaining, type TournamentCycle } from "@/lib/tournament-cycles"
+
+type Meta = {
+  cycle: TournamentCycle
+  state: string
+  countdown: { display: string }
+  potDisplay: string
+}
+
+export function CycleBanner({ href = "/leaderboard?tab=cycle" }: { href?: string }) {
+  const fallback = defaultCycle1()
+  const [meta, setMeta] = useState<Meta>({
+    cycle: fallback,
+    state: liveCycleState(fallback),
+    countdown: timeRemaining(fallback),
+    potDisplay: formatPotDisplay(fallback),
+  })
+
+  useEffect(() => {
+    let cancelled = false
+    void fetch("/api/tournament?meta=1")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (cancelled || !data?.cycle) return
+        setMeta({
+          cycle: data.cycle,
+          state: data.state,
+          countdown: data.countdown,
+          potDisplay: data.potDisplay,
+        })
+      })
+      .catch(() => {})
+    const tick = window.setInterval(() => {
+      setMeta((prev) => ({ ...prev, countdown: timeRemaining(prev.cycle), state: liveCycleState(prev.cycle) }))
+    }, 1000)
+    return () => {
+      cancelled = true
+      window.clearInterval(tick)
+    }
+  }, [])
+
+  const live = meta.state === "active"
+  const label = live ? "Live" : meta.state === "upcoming" ? "Upcoming" : "Sealed"
+
+  return (
+    <Link
+      href={href}
+      className="block w-full overflow-hidden rounded-xl border border-[#e0b23a]/50 bg-[#001F3F]/85 px-3 py-3 text-left shadow-[0_0_18px_rgba(224,178,58,0.12)] transition-colors hover:border-[#e0b23a]"
+    >
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-[10px] uppercase tracking-[0.28em] text-[#e0b23a]">Cycle {meta.cycle.cycleNumber} of 7</p>
+          <p className="truncate font-serif text-base font-semibold text-white">Tournament Cycles</p>
+          <p className="mt-0.5 text-xs text-sky-100/70">
+            Play Super Toby, stack points, claim drips. Top 3 split the pot 50/30/20.
+          </p>
+        </div>
+        <div className="shrink-0 text-right">
+          <span className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${live ? "bg-[#e0b23a] text-[#001F3F]" : "border border-[#e0b23a]/40 text-[#e0b23a]"}`}>
+            {label}
+          </span>
+          <p className="mt-1 text-[11px] tabular-nums text-sky-100/70" suppressHydrationWarning>
+            {meta.countdown.display}
+          </p>
+          <p className="text-[11px] text-[#e0b23a]">Pot {meta.potDisplay}</p>
+        </div>
+      </div>
+    </Link>
+  )
+}

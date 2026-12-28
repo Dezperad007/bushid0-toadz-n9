@@ -27,6 +27,7 @@ import {
   remixPlayAgainMessage,
 } from "@/lib/remix-game-bridge"
 import Link from "next/link"
+import { CycleBanner } from "@/components/cycle-banner"
 
 const PREVIEW_POSTER = "/images/supertoby-toadgods-lore-poster-20261224.jpg"
 const PREVIEW_TRAILER = "/video/supertoby-toadgods-lore-trailer-20261224.mp4"
@@ -577,6 +578,8 @@ export default function GamePage() {
               )}
             </div>
           </header>
+
+          {!showGame && <CycleBanner href="/leaderboard?tab=cycle" />}
 
           <div className="grid gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(280px,0.85fr)] lg:items-start">
             <section className="space-y-3">
