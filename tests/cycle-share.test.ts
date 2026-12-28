@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import {
   cycleShareDescription,
+  cycleShareImageAlt,
   cycleShareImagePath,
   cycleShareImageUrl,
   cycleShareTitle,
@@ -44,4 +45,10 @@ test("X intent URLs and share metadata exist for start, reminder, and end", () =
   assert.equal(cycleShareTitle(1, "start"), "The Mist Parts — Cycle 1 Begins")
   assert.equal(cycleShareTitle(1, "reminder"), "The Pond Ripples — Cycle 1 Rolls On")
   assert.equal(cycleShareTitle(1, "end"), "The Waters Still — Cycle 1 Is Sealed")
+  assert.match(cycleShareImageAlt(1, "start"), /Kano-school gold-leaf samurai folding screen/)
+  assert.match(cycleShareImageAlt(1, "reminder"), /Sumi-e ink and gold-leaf shinobi/)
+  assert.match(cycleShareImageAlt(1, "end"), /Kano-school gold-leaf samurai folding screen/)
+  assert.doesNotMatch(cycleShareImageAlt(1, "start"), /indigo scroll|koi pond|stone lantern/i)
+  assert.doesNotMatch(cycleShareImageAlt(1, "reminder"), /indigo scroll|koi pond|stone lantern/i)
+  assert.doesNotMatch(cycleShareImageAlt(1, "end"), /indigo scroll|koi pond|stone lantern/i)
 })

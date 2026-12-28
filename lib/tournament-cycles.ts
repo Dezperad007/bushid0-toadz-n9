@@ -525,13 +525,13 @@ export function cycleShareImagePath(cycleNumber: number, event: CycleNotifyKind 
 export function cycleShareImageAlt(cycleNumber: number, event: CycleNotifyKind): string {
   const title = cycleShareTitle(cycleNumber, event)
   if (cycleNumber === 1 && event === "start") {
-    return `${title} · ancient indigo scroll with the first cycle seal blazing in gold`
+    return `${title} · Kano-school gold-leaf samurai folding screen`
   }
   if (cycleNumber === 1 && event === "reminder") {
-    return `${title} · misty koi pond with three Toby faces in the ripples`
+    return `${title} · Sumi-e ink and gold-leaf shinobi`
   }
   if (cycleNumber === 1 && event === "end") {
-    return `${title} · stone lantern at dusk with Toby beneath the willow`
+    return `${title} · Kano-school gold-leaf samurai folding screen`
   }
   return `${title} · BushidØ Toadz Tournament Cycles`
 }
