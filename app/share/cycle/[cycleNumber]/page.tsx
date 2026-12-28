@@ -5,6 +5,7 @@ import {
   CYCLE_SHARE_BASE_URL,
   CYCLE_SHARE_IMAGE_HEIGHT,
   CYCLE_SHARE_IMAGE_WIDTH,
+  cycleReminderArtVariant,
   cycleShareDescription,
   cycleShareImageAlt,
   cycleShareImagePath,
@@ -16,7 +17,7 @@ import {
 import { CycleShareButton } from "@/components/cycle-share-button"
 
 type Params = Promise<{ cycleNumber: string }>
-type SearchParams = Promise<{ event?: string; share?: string }>
+type SearchParams = Promise<{ event?: string; share?: string; art?: string; variant?: string }>
 
 const BASE_URL = CYCLE_SHARE_BASE_URL
 
@@ -28,12 +29,14 @@ export async function generateMetadata({
   searchParams: SearchParams
 }): Promise<Metadata> {
   const cycleNumber = clampCycleNumber((await params).cycleNumber)
-  const event = parseCycleShareEvent((await searchParams).event)
+  const query = await searchParams
+  const event = parseCycleShareEvent(query.event)
+  const art = event === "reminder" ? cycleReminderArtVariant(cycleNumber, { variant: query.art ?? query.variant }) : undefined
   const title = cycleShareTitle(cycleNumber, event)
   const description = cycleShareDescription(cycleNumber, event)
-  const pageUrl = cycleShareUrl(cycleNumber, event, BASE_URL)
-  const imageUrl = cycleShareImageUrl(cycleNumber, event, BASE_URL)
-  const alt = cycleShareImageAlt(cycleNumber, event)
+  const pageUrl = cycleShareUrl(cycleNumber, event, BASE_URL, art)
+  const imageUrl = cycleShareImageUrl(cycleNumber, event, BASE_URL, art)
+  const alt = cycleShareImageAlt(cycleNumber, event, art)
   const launch = {
     version: "1",
     imageUrl,
@@ -86,11 +89,13 @@ export default async function ShareCyclePage({
   searchParams: SearchParams
 }) {
   const cycleNumber = clampCycleNumber((await params).cycleNumber)
-  const event = parseCycleShareEvent((await searchParams).event)
+  const query = await searchParams
+  const event = parseCycleShareEvent(query.event)
+  const art = event === "reminder" ? cycleReminderArtVariant(cycleNumber, { variant: query.art ?? query.variant }) : undefined
   const title = cycleShareTitle(cycleNumber, event)
   const description = cycleShareDescription(cycleNumber, event)
-  const imageUrl = cycleShareImagePath(cycleNumber, event)
-  const alt = cycleShareImageAlt(cycleNumber, event)
+  const imageUrl = cycleShareImagePath(cycleNumber, event, art)
+  const alt = cycleShareImageAlt(cycleNumber, event, art)
 
   return (
     <main className="agent-clearance flex min-h-dvh flex-col items-center justify-center gap-6 overflow-x-hidden bg-[#001F3F] px-4 py-16 text-white">
@@ -108,7 +113,7 @@ export default async function ShareCyclePage({
       />
 
       <div className="flex w-full max-w-sm flex-col gap-3">
-        <CycleShareButton cycleNumber={cycleNumber} event={event} className="w-full" />
+        <CycleShareButton cycleNumber={cycleNumber} event={event} art={art} className="w-full" />
         <Link
           href="/leaderboard?tab=cycle"
           className="inline-flex min-h-11 items-center justify-center rounded-lg border border-[#e0b23a]/50 px-4 text-sm font-semibold text-[#fff1b8]"

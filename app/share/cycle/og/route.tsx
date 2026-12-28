@@ -2,7 +2,7 @@ import { ImageResponse } from "next/og"
 import { NextResponse, type NextRequest } from "next/server"
 import { readFile } from "node:fs/promises"
 import { join } from "node:path"
-import { clampCycleNumber, cycleDisplayName, cycleShareCopy, cycleShareImagePath, parseCycleShareEvent } from "@/lib/tournament-cycles"
+import { clampCycleNumber, cycleDisplayName, cycleReminderArtVariant, cycleShareCopy, cycleShareImagePath, parseCycleShareEvent } from "@/lib/tournament-cycles"
 
 export const runtime = "nodejs"
 
@@ -20,7 +20,10 @@ export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url)
   const cycleNumber = clampCycleNumber(searchParams.get("cycle") || "1")
   const event = parseCycleShareEvent(searchParams.get("event"))
-  const imagePath = cycleShareImagePath(cycleNumber, event)
+  const reminderArt = event === "reminder"
+    ? cycleReminderArtVariant(cycleNumber, { variant: searchParams.get("art") ?? searchParams.get("variant") })
+    : undefined
+  const imagePath = cycleShareImagePath(cycleNumber, event, reminderArt)
 
   if (imagePath.startsWith("/images/cycles/")) {
     return NextResponse.redirect(new URL(imagePath, request.url), 308)

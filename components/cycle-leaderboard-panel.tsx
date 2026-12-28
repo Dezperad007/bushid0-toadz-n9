@@ -8,6 +8,7 @@ import { CycleShareButton } from "@/components/cycle-share-button"
 import { authFetch } from "@/lib/auth-fetch"
 import {
   cycleDisplayName,
+  cycleReminderArtVariant,
   cycleVirtue,
   defaultCycle1,
   formatCycleDateRange,
@@ -180,6 +181,11 @@ export function CycleLeaderboardPanel({
           <CycleShareButton
             cycleNumber={cycle.cycleNumber}
             event={cycleShareEventForState(state)}
+            art={
+              cycleShareEventForState(state) === "reminder"
+                ? cycleReminderArtVariant(cycle.cycleNumber, { startsAt: cycle.startsAt })
+                : undefined
+            }
             className="w-full sm:w-auto"
           />
         </div>

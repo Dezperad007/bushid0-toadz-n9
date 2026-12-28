@@ -1,20 +1,22 @@
 "use client"
 
 import { cycleXIntentUrl } from "@/lib/cycle-share"
-import type { CycleNotifyKind } from "@/lib/tournament-cycles"
+import type { CycleNotifyKind, CycleShareArtVariant } from "@/lib/tournament-cycles"
 
 export function CycleShareButton({
   cycleNumber,
   event,
+  art,
   className = "",
 }: {
   cycleNumber: number
   event: CycleNotifyKind
+  art?: CycleShareArtVariant
   className?: string
 }) {
   const openShare = () => {
     const origin = typeof window !== "undefined" ? window.location.origin : "https://bushidotoadz.world"
-    window.open(cycleXIntentUrl(cycleNumber, event, origin), "_blank", "noopener,noreferrer")
+    window.open(cycleXIntentUrl(cycleNumber, event, origin, art), "_blank", "noopener,noreferrer")
   }
 
   return (

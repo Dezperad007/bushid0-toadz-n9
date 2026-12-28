@@ -4,6 +4,7 @@ import {
   aggregateCycleStandings,
   computeTop3Payouts,
   cycleEndNotification,
+  cycleNotificationCopy,
   cycleReminderNotification,
   cycleStartNotification,
   cycleDisplayName,
@@ -183,8 +184,18 @@ test("cycle start, end, and weekly reminder copy uses the drafted Toad God lore"
     "Another week drifts beneath the mist. Keep leaping in Super Toby, stacking points, and claiming rune drips—only the top three will share the Toad Hoard when Cycle 1 Gi seals.",
   )
   assert.equal(start1.targetPath, "/share/cycle/1?event=start&share=1")
-  assert.equal(reminder.targetPath, "/share/cycle/1?event=reminder&share=1")
+  assert.match(reminder.targetPath, /^\/share\/cycle\/1\?event=reminder&share=1&art=[12]$/)
   assert.equal(end.targetPath, "/share/cycle/1?event=end&share=1")
+  const startMs = Date.parse(cycle1.startsAt)
+  const week = 7 * 24 * 60 * 60 * 1000
+  assert.equal(
+    cycleNotificationCopy("reminder", cycle1, startMs + week).targetPath,
+    "/share/cycle/1?event=reminder&share=1&art=2",
+  )
+  assert.equal(
+    cycleNotificationCopy("reminder", cycle1, startMs + 2 * week).targetPath,
+    "/share/cycle/1?event=reminder&share=1&art=1",
+  )
 })
 
 test("notification trigger selection is idempotent and keeps weekly reminders off start/end", () => {

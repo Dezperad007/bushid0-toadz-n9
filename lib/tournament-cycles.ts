@@ -39,9 +39,40 @@ export function cycleTitleFromStored(cycleNumber: number, stored?: unknown): str
   return title
 }
 
-export function cycleNotificationTargetPath(cycleNumber: number, kind: CycleNotifyKind): string {
+export type CycleShareArtVariant = 1 | 2
+
+export function parseCycleShareArtVariant(value: unknown): CycleShareArtVariant | null {
+  if (value === 2 || value === "2") return 2
+  if (value === 1 || value === "1") return 1
+  return null
+}
+
+export function cycleWeekIndex(startsAt: string, now = Date.now()): number {
+  const starts = utcMs(startsAt)
+  if (!Number.isFinite(starts) || now < starts) return 0
+  return Math.floor((now - starts) / WEEKLY_REMINDER_MS)
+}
+
+/** Cycle 1 Gi reminders alternate Sumi-e (week 1, 3, …) and War Drums (week 2, 4, …). */
+export function cycleReminderArtVariant(
+  cycleNumber: number,
+  opts: { variant?: unknown; now?: number; startsAt?: string } = {},
+): CycleShareArtVariant {
+  const explicit = parseCycleShareArtVariant(opts.variant)
+  if (explicit) return explicit
+  if (clampCycleNumber(cycleNumber) !== 1) return 1
+  const startsAt = opts.startsAt || defaultCycle1().startsAt
+  return cycleWeekIndex(startsAt, opts.now ?? Date.now()) % 2 === 0 ? 1 : 2
+}
+
+export function cycleNotificationTargetPath(
+  cycleNumber: number,
+  kind: CycleNotifyKind,
+  art?: CycleShareArtVariant,
+): string {
   const n = clampCycleNumber(cycleNumber)
-  return `/share/cycle/${n}?event=${kind}&share=1`
+  const variant = kind === "reminder" && n === 1 && art ? `&art=${art}` : ""
+  return `/share/cycle/${n}?event=${kind}&share=1${variant}`
 }
 export const WEEKLY_REMINDER_MS = 7 * 24 * 60 * 60 * 1000
 export const END_COLLISION_GUARD_MS = 24 * 60 * 60 * 1000
@@ -439,7 +470,7 @@ export function cycleEndNotification(cycleNumber: number, opts: { split?: number
 
 export function cycleReminderNotification(
   cycleNumber: number,
-  opts: { daysRemaining?: number | null } = {},
+  opts: { daysRemaining?: number | null; now?: number; startsAt?: string; art?: unknown } = {},
 ): CycleNotificationCopy {
   const n = clampCycleNumber(cycleNumber)
   const days = opts.daysRemaining
@@ -447,12 +478,13 @@ export function cycleReminderNotification(
     days != null && Number.isFinite(days) && days >= 0
       ? ` ${Math.floor(days)} day${Math.floor(days) === 1 ? "" : "s"} remain.`
       : ""
+  const art = cycleReminderArtVariant(n, { variant: opts.art, now: opts.now, startsAt: opts.startsAt })
   return {
     kind: "reminder",
     cycleNumber: n,
     title: `The Pond Ripples — ${cycleDisplayName(n)} Rolls On`,
     body: `Another week drifts beneath the mist.${remain} Keep leaping in Super Toby, stacking points, and claiming rune drips—only the top three will share the Toad Hoard when ${cycleDisplayName(n)} seals.`,
-    targetPath: cycleNotificationTargetPath(n, "reminder"),
+    targetPath: cycleNotificationTargetPath(n, "reminder", art),
   }
 }
 
@@ -464,7 +496,11 @@ export function cycleNotificationCopy(
   if (kind === "start") return cycleStartNotification(cycle.cycleNumber, { potLabel: cycle.potLabel, split: cycle.payoutSplit })
   if (kind === "end") return cycleEndNotification(cycle.cycleNumber, { split: cycle.payoutSplit })
   const remaining = timeRemaining(cycle, now)
-  return cycleReminderNotification(cycle.cycleNumber, { daysRemaining: remaining.days })
+  return cycleReminderNotification(cycle.cycleNumber, {
+    daysRemaining: remaining.days,
+    now,
+    startsAt: cycle.startsAt,
+  })
 }
 
 /**
@@ -515,6 +551,7 @@ export const CYCLE_SHARE_OG_PATH = "/share/cycle/og"
 export const CYCLE_1_SHARE_IMAGES = {
   start: "/images/cycles/cycle-1-start.jpg",
   reminder: "/images/cycles/cycle-1-reminder.jpg",
+  reminder2: "/images/cycles/cycle-1-reminder-2.jpg",
   end: "/images/cycles/cycle-1-end.jpg",
 } as const
 export const CYCLE_SHARE_IMAGE_WIDTH = 1280
@@ -531,32 +568,60 @@ export function cycleShareCopy(cycleNumber: number, event: CycleNotifyKind) {
   return cycleStartNotification(n)
 }
 
-export function cycleSharePath(cycleNumber: number, event: CycleNotifyKind = "start"): string {
+export function cycleSharePath(
+  cycleNumber: number,
+  event: CycleNotifyKind = "start",
+  art?: CycleShareArtVariant,
+): string {
   const n = clampCycleNumber(cycleNumber)
-  return `/share/cycle/${n}?event=${event}`
+  const variant = event === "reminder" && n === 1 && art ? `&art=${art}` : ""
+  return `/share/cycle/${n}?event=${event}${variant}`
 }
 
 export function cycleShareUrl(
   cycleNumber: number,
   event: CycleNotifyKind = "start",
   baseUrl = CYCLE_SHARE_BASE_URL,
+  art?: CycleShareArtVariant,
 ): string {
-  return `${baseUrl.replace(/\/$/, "")}${cycleSharePath(cycleNumber, event)}`
+  const resolved =
+    event === "reminder"
+      ? cycleReminderArtVariant(cycleNumber, { variant: art })
+      : undefined
+  return `${baseUrl.replace(/\/$/, "")}${cycleSharePath(cycleNumber, event, resolved)}`
 }
 
-export function cycleShareImagePath(cycleNumber: number, event: CycleNotifyKind = "start"): string {
+export function cycleShareImagePath(
+  cycleNumber: number,
+  event: CycleNotifyKind = "start",
+  art?: unknown,
+  now = Date.now(),
+): string {
   const n = clampCycleNumber(cycleNumber)
-  if (n === 1) return CYCLE_1_SHARE_IMAGES[event]
-  return `${CYCLE_SHARE_OG_PATH}?cycle=${n}&event=${event}`
+  if (n === 1 && event === "reminder") {
+    const variant = cycleReminderArtVariant(n, { variant: art, now })
+    return variant === 2 ? CYCLE_1_SHARE_IMAGES.reminder2 : CYCLE_1_SHARE_IMAGES.reminder
+  }
+  if (n === 1) return event === "end" ? CYCLE_1_SHARE_IMAGES.end : CYCLE_1_SHARE_IMAGES.start
+  const variant = event === "reminder" ? `&art=${cycleReminderArtVariant(n, { variant: art, now })}` : ""
+  return `${CYCLE_SHARE_OG_PATH}?cycle=${n}&event=${event}${variant}`
 }
 
-export function cycleShareImageAlt(cycleNumber: number, event: CycleNotifyKind): string {
+export function cycleShareImageAlt(
+  cycleNumber: number,
+  event: CycleNotifyKind,
+  art?: unknown,
+  now = Date.now(),
+): string {
   const title = cycleShareTitle(cycleNumber, event)
   if (cycleNumber === 1 && event === "start") {
-    return `${title} · Kano-school gold-leaf samurai folding screen`
+    return `${title} · Shrine Bridge Charge with samurai Tobys racing an arched indigo shrine bridge toward a glowing golden circuit Taboshi leaf`
   }
   if (cycleNumber === 1 && event === "reminder") {
-    return `${title} · Sumi-e ink and gold-leaf shinobi`
+    const variant = cycleReminderArtVariant(cycleNumber, { variant: art, now })
+    return variant === 2
+      ? `${title} · War Drums and Banners with armored samurai Tobys around a golden Taboshi circuit-leaf sigil`
+      : `${title} · Sumi-e ink and gold-leaf shinobi`
   }
   if (cycleNumber === 1 && event === "end") {
     return `${title} · Kano-school gold-leaf samurai folding screen`
@@ -568,8 +633,10 @@ export function cycleShareImageUrl(
   cycleNumber: number,
   event: CycleNotifyKind = "start",
   baseUrl = CYCLE_SHARE_BASE_URL,
+  art?: unknown,
+  now = Date.now(),
 ): string {
-  return `${baseUrl.replace(/\/$/, "")}${cycleShareImagePath(cycleNumber, event)}`
+  return `${baseUrl.replace(/\/$/, "")}${cycleShareImagePath(cycleNumber, event, art, now)}`
 }
 
 export function cycleShareTitle(cycleNumber: number, event: CycleNotifyKind): string {
@@ -591,8 +658,9 @@ export function cycleXIntentUrl(
   cycleNumber: number,
   event: CycleNotifyKind,
   baseUrl = CYCLE_SHARE_BASE_URL,
+  art?: CycleShareArtVariant,
 ): string {
-  const shareUrl = cycleShareUrl(cycleNumber, event, baseUrl)
+  const shareUrl = cycleShareUrl(cycleNumber, event, baseUrl, art)
   const text = cycleShareText(cycleNumber, event)
   return `https://x.com/intent/tweet?text=${encodeURIComponent(text)}&url=${encodeURIComponent(shareUrl)}`
 }
