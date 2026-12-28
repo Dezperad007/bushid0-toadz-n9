@@ -64,7 +64,7 @@ export function WebPushPrompt() {
       role="dialog"
       aria-label="Daily notifications"
       className="fixed inset-x-3 z-[9980] mx-auto max-w-sm rounded-xl border border-[#e0b23a]/40 bg-[#001F3F]/95 p-4 text-left shadow-[0_10px_40px_rgba(0,0,0,0.55)] backdrop-blur-md"
-      style={{ bottom: "calc(112px + env(safe-area-inset-bottom))" }}
+      style={{ bottom: "calc(176px + env(safe-area-inset-bottom))" }}
     >
       <button
         type="button"

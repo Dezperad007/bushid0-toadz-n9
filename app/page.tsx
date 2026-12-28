@@ -960,14 +960,6 @@ export default function BushidoToadzHome() {
     wallet.requestConnect()
   }, [wallet])
 
-  const handleDisconnectWallet = useCallback(async () => {
-    await triggerHaptic("light")
-    await wallet.disconnectWallet()
-    setPointsRevealed(false)
-    setUserPoints(null)
-    setStatus("Wallet disconnected")
-  }, [wallet, triggerHaptic])
-
   // EDIT PROFILE HANDLERS
   const handleSaveProfile = useCallback(async () => {
     if (!wallet.address && !user?.fid) {
@@ -2391,7 +2383,7 @@ ${loreShareUrl}`
                   type="button"
                   onClick={handleEnterSwamp}
                   disabled={wallet.isLoading}
-                  className="w-full text-xs text-gray-400 underline-offset-4 hover:text-gray-200 hover:underline disabled:opacity-60"
+                  className="inline-flex min-h-11 w-full items-center justify-center text-xs text-gray-400 underline-offset-4 hover:text-gray-200 hover:underline disabled:opacity-60"
                 >
                   {wallet.isLoading ? "Connecting..." : "Connect a wallet to enter the swamp"}
                 </button>
@@ -2478,24 +2470,7 @@ ${loreShareUrl}`
                       Switch to Base Network
                     </Button>
                   )}
-                  {privyBridge.enabled && (
-                    <div className="flex gap-2 pt-2">
-                      <button
-                        type="button"
-                        onClick={() => { void wallet.switchWallet() }}
-                        className="min-h-11 flex-1 rounded-lg border border-[#e0b23a]/50 bg-[#06224a]/70 px-3 py-2 text-xs font-semibold text-[#ffe9a8] hover:bg-[#e0b23a]/10"
-                      >
-                        Switch wallet
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleDisconnectWallet}
-                        className="min-h-11 flex-1 rounded-lg border border-[#e0b23a]/30 px-3 py-2 text-xs text-[#c9d6ea] hover:bg-[#e0b23a]/10 hover:text-[#ffe9a8]"
-                      >
-                        Disconnect
-                      </button>
-                    </div>
-                  )}
+                  {/* Switch wallet / Disconnect live in the header wallet chip menu. */}
                 </div>
               )}
             </div>
@@ -2572,9 +2547,12 @@ ${loreShareUrl}`
               {/* Enhanced User Stats with Claims History */}
               <div className="grid grid-cols-2 gap-2 text-xs sm:text-sm lg:text-base">
                 <div className={`font-semibold ${wallet.isConnected || isAuthenticated ? "text-green-400" : "text-[#e0b23a]"}`}>
-                  Available Points: {!pointsRevealed && (wallet.isConnected || isAuthenticated)
-                    ? "?"
-                    : userPoints?.availablePoints?.toLocaleString() || (wallet.isConnected || isAuthenticated ? "0" : "Connect to see")}
+                  <div>All unclaimed points</div>
+                  <div>
+                    {!pointsRevealed && (wallet.isConnected || isAuthenticated)
+                      ? "?"
+                      : userPoints?.availablePoints?.toLocaleString() || (wallet.isConnected || isAuthenticated ? "0" : "Connect to see")}
+                  </div>
                 </div>
                 <div className="text-right">
                   Streak: {userPoints?.streakDays || "0"} days
@@ -2653,12 +2631,6 @@ ${loreShareUrl}`
                     {isRefreshing
                       ? "Refreshing..."
                       : "Reveal"}
-                    {wallet.isConnected && isOnBase && !isRefreshing && (
-                      <span className="hidden sm:inline text-xs opacity-75">
-                        {" • With "}
-                        {balanceSource === "coinbase" ? "Coinbase API" : "BaseScan"}
-                      </span>
-                    )}
                   </span>
                 </Button>
 
@@ -2745,6 +2717,8 @@ ${loreShareUrl}`
                       setShowCommunityDropdown(!showCommunityDropdown)
                       setShowMerchDropdown(false)
                     }}
+                    aria-expanded={showCommunityDropdown}
+                    aria-controls="study-dropdown"
                     className="w-full metal-blue min-h-11 py-2 sm:py-3 px-4 rounded-md flex items-center justify-center gap-2 text-sm sm:text-base font-medium"
                   >
                     <span className="font-serif tracking-wide">$tudy</span>
@@ -2759,7 +2733,7 @@ ${loreShareUrl}`
                   </button>
 
                   {showCommunityDropdown && (
-                    <div className="mt-2 bg-gray-800/90 border border-gray-600 rounded-lg shadow-xl overflow-hidden">
+                    <div id="study-dropdown" className="mt-2 bg-gray-800/90 border border-gray-600 rounded-lg shadow-xl overflow-hidden">
                       <button
                         type="button"
                         onClick={(e) => {
@@ -2771,19 +2745,6 @@ ${loreShareUrl}`
                         className="w-full text-left px-4 py-3 text-white hover:bg-gray-700 transition-colors text-sm flex items-center gap-2 font-semibold"
                       >
                         tobyworld.app
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.preventDefault()
-                          e.stopPropagation()
-                          handleExternalLink("https://x.com/toadgod1017")
-                          setTimeout(() => setShowCommunityDropdown(false), 100)
-                        }}
-                        className="w-full text-left px-4 py-3 text-white hover:bg-gray-700 transition-colors text-sm flex items-center gap-2 border-t border-gray-700"
-                      >
-                        @toadgod1017
                       </button>
 
                       <button
@@ -2864,6 +2825,8 @@ ${loreShareUrl}`
                       setShowMerchDropdown(!showMerchDropdown)
                       setShowCommunityDropdown(false)
                     }}
+                    aria-expanded={showMerchDropdown}
+                    aria-controls="merch-dropdown"
                     className="w-full metal-blue min-h-11 py-2 sm:py-3 px-4 rounded-md flex items-center justify-center gap-2 text-sm sm:text-base font-medium"
                   >
                     <span className="font-serif tracking-wide">Toad Merch</span>
@@ -2878,7 +2841,7 @@ ${loreShareUrl}`
                   </button>
 
                   {showMerchDropdown && (
-                    <div className="mt-2 bg-gray-800/90 border border-gray-600 rounded-lg shadow-xl overflow-hidden">
+                    <div id="merch-dropdown" className="mt-2 bg-gray-800/90 border border-gray-600 rounded-lg shadow-xl overflow-hidden">
                       <button
                         type="button"
                         onClick={(e) => {

@@ -44,6 +44,8 @@ export const SAVED_RULES = {
   toadgodArchived: "@toadgod1017 is suspended on X; cite its posts as 'archived post'.",
   bushidotoadz7Coin:
     "BUSHID0TOADZ7 is the @Bushid0toadz7 Zora creator coin on Base (0x28736234cb2d7b305ce07157f6bc07daca08f3b7, formerly bushid0toadz1111): a community coin, not an official Tobyworld token, unverified on CoinGecko/CMC with thin liquidity.",
+  tournamentCycles:
+    "Bushido Toadz Tournament Cycles are seven sequential cycles per year starting with Cycle 1; the leaderboard shows Cycle or All-Time; top three share the Toad Hoard 50% / 30% / 20%; start, weekly, and end notifications are shareable. This is not the market cycle of fud, fomo, cope, euphoria.",
 } as const
 
 export const CANON: CanonFact[] = [
@@ -194,6 +196,25 @@ export const CANON: CanonFact[] = [
     fact: "BUSHID0TOADZ7 ($bushidotoadz7) is the @Bushid0toadz7 Zora creator coin on Base, contract 0x28736234cb2d7b305ce07157f6bc07daca08f3b7, formerly named bushid0toadz1111. It is a community coin, not an official Tobyworld token, unverified on CoinGecko and CoinMarketCap, with very thin liquidity (roughly $750 in one Uniswap pool paired with ZORA as of late Nov 2026). Always warn about liquidity and price impact.",
     sources: [rule(SAVED_RULES.bushidotoadz7Coin)],
   },
+  {
+    id: "tournament-cycles",
+    topics: [
+      "tournament",
+      "tournament cycle",
+      "tournament cycles",
+      "cycle 1",
+      "cycles",
+      "all-time",
+      "all time",
+      "toad hoard",
+      "hoard",
+      "50%",
+      "30%",
+      "20%",
+    ],
+    fact: "Bushido Toadz Tournament Cycles are seven sequential cycles per year, starting with Cycle 1. The leaderboard can show the current Cycle or All-Time. The top three share the Toad Hoard 50% / 30% / 20%. Start, weekly, and end notifications are shareable. This is an app feature, distinct from the market-cycle lore of fud, fomo, cope, and euphoria.",
+    sources: [rule(SAVED_RULES.tournamentCycles)],
+  },
 ]
 
 /* ------------------------------- citations ------------------------------- */
@@ -243,6 +264,7 @@ const EXPAND: Record<string, string[]> = {
   epoch: ["e1", "e2", "e3", "e4"],
   sacred: ["777,777,777", "1111"],
   numbers: ["777,777,777", "1111"],
+  tournament: ["cycle 1", "cycles"],
 }
 
 export function queryTerms(query: string): string[] {
@@ -251,7 +273,7 @@ export function queryTerms(query: string): string[] {
     .replace(/[^\p{L}\p{N}\p{Extended_Pictographic}$,.]/gu, " ")
     .split(/\s+/)
     .map((w) => w.replace(/^[,.]+|[,.]+$/g, ""))
-    .filter((w) => w.length > 1 || /\p{Extended_Pictographic}/u.test(w))
+    .filter((w) => w.length > 1 || /^\d+$/.test(w) || /\p{Extended_Pictographic}/u.test(w))
     .filter((w) => !STOP.has(w))
   const out = new Set<string>()
   for (const w of base) {
@@ -299,7 +321,12 @@ export function searchCanon(query: string, limit = 3): CanonFact[] {
     const hay = `${f.topics.join(" ")} ${f.fact} ${(f.verbatim ?? []).join(" ")}`
     const hit = (t: string) => terms.includes(t) || terms.includes(stem(t)) || (t.includes(" ") && phrase.includes(t))
     const topicHit = (f.topics.some(hit) ? 4 : 0) + (hit(f.topics[0]) && f.id.endsWith("-token") ? 8 : 0)
-    return { f, s: scoreText(hay, terms, phrase) + topicHit }
+    const tournamentHit =
+      f.id === "tournament-cycles" && (phrase.includes("cycle 1") || phrase.includes("tournament") || /\bcycle\s*1\b/.test(phrase))
+        ? 12
+        : 0
+    const marketCyclePenalty = f.id === "the-cycle" && (phrase.includes("cycle 1") || phrase.includes("tournament")) ? -20 : 0
+    return { f, s: scoreText(hay, terms, phrase) + topicHit + tournamentHit + marketCyclePenalty }
   })
     .filter((x) => x.s > 0)
     .sort((a, b) => b.s - a.s)

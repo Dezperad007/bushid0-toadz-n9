@@ -342,7 +342,7 @@ function LeaderboardContent() {
 
   return (
     <SafeAreaWrapper>
-      <div role="main" className="agent-clearance min-h-dvh overflow-x-hidden bg-[radial-gradient(ellipse_at_top,#0a2a52_0%,#001126_45%,#000d1a_100%)] text-white p-3 pb-24 pt-16 sm:p-5 sm:pt-16">
+      <div role="main" className="agent-clearance min-h-dvh overflow-x-hidden bg-[radial-gradient(ellipse_at_top,#0a2a52_0%,#001126_45%,#000d1a_100%)] text-white p-3 pb-24 pt-20 sm:p-5">
         <div className="max-w-4xl mx-auto">
 
           {/* Pulse animation for current user */}

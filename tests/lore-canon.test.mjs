@@ -7,10 +7,12 @@ import {
   queryTerms, tokenLoreRole, riddleHint, explainSwapCard, decodeEntities,
 } from "../lib/lore-canon.ts"
 import { buildAgentPrompt } from "../lib/agent-prompt.ts"
+import { buildAppGuide } from "../lib/app-guide.ts"
+import { GAME_PLAY_RULE_LINES } from "../lib/game-play-policy.ts"
 import { LORE_RIDDLES, LORE_QUOTES } from "../lib/toby-lore.ts"
 
 const posts = JSON.parse(await readFile(new URL("./fixtures/lore-canon-posts.json", import.meta.url), "utf8"))
-const prompt = buildAgentPrompt(canonPromptBlock(), EMOJI_RULES)
+const prompt = buildAgentPrompt(canonPromptBlock(), EMOJI_RULES, buildAppGuide(GAME_PLAY_RULE_LINES))
 
 test("every canon fact has at least one source, and ids are unique", () => {
   const ids = new Set()
@@ -46,7 +48,7 @@ test("verbatim excerpts appear character-for-character in a cited post", () => {
 
 test("saved rules are in the canon: emoji, sacred numbers, credit, ownership", () => {
   const all = CANON.flatMap((f) => f.sources.filter((s) => s.kind === "rule").map((s) => s.rule))
-  for (const r of [SAVED_RULES.taboshiEmoji, SAVED_RULES.patienceEmoji, SAVED_RULES.sacredNumbers, SAVED_RULES.communityApp, SAVED_RULES.notOwner]) {
+  for (const r of [SAVED_RULES.taboshiEmoji, SAVED_RULES.patienceEmoji, SAVED_RULES.sacredNumbers, SAVED_RULES.communityApp, SAVED_RULES.notOwner, SAVED_RULES.tournamentCycles]) {
     assert.ok(all.includes(r), `rule not used: ${r}`)
   }
   assert.match(SAVED_RULES.taboshiEmoji, /🍃/)
@@ -72,6 +74,19 @@ test("prompt: TABOSHI is a token, not an NFT; emoji rules; seven virtues listed"
   assert.equal((virtues[1] + " | " + virtues[2]).split("|").length, 7)
   assert.match(prompt, /義 勇 仁 礼 誠 名誉 忠義/)
   assert.doesNotMatch(prompt, /480\+ suns/)
+})
+
+test("prompt: app guide covers points labels, Super Toby caps, unified sign-in, and Tournament Cycles", () => {
+  assert.match(prompt, /All unclaimed points/)
+  assert.match(prompt, /Today's game points/)
+  assert.match(prompt, /15 base points/)
+  assert.match(prompt, /150 game points/)
+  assert.match(prompt, /Cycle 1/)
+  assert.match(prompt, /Toad Hoard/)
+  assert.match(prompt, /50% \/ 30% \/ 20%/)
+  assert.doesNotMatch(prompt, /cycle pot/)
+  assert.match(prompt, /unified wallet sign-in/i)
+  assert.doesNotMatch(prompt, /BRETT/)
 })
 
 test("prompt: community credit, no ownership, archived toadgod, no ToadKart lore", () => {
@@ -108,6 +123,9 @@ test("search: canon finds the right facts; posts are ranked from the stored corp
   assert.equal(searchCanon("what is taboshi")[0].id, "taboshi-token")
   assert.equal(searchCanon("what is bushidotoadz7")[0].id, "bushidotoadz7-coin")
   assert.equal(searchCanon("sacred numbers")[0].id, "sacred-numbers")
+  assert.equal(searchCanon("Cycle 1")[0].id, "tournament-cycles")
+  assert.equal(searchCanon("tournament cycles Toad Hoard")[0].id, "tournament-cycles")
+  assert.equal(searchCanon("what is the cycle")[0].id, "the-cycle")
   assert.deepEqual(searchCanon("pizza recipe"), [])
   assert.ok(queryTerms("🍃").includes("taboshi"))
   const corpus = Object.entries(posts).map(([id, p]) => ({ id: Number(id), handle: p.handle, post_id: p.postId, text: p.text, posted_at: p.date }))
@@ -169,7 +187,7 @@ test("safe-swap explainer reads the card in plain words", () => {
 
 test("route wires the canon prompt and new tools; old prompt text is gone", async () => {
   const src = await readFile(new URL("../app/api/toad-agent/route.ts", import.meta.url), "utf8")
-  assert.match(src, /buildAgentPrompt\(canonPromptBlock\(\), EMOJI_RULES\)/)
+  assert.match(src, /buildAgentPrompt\(canonPromptBlock\(\), EMOJI_RULES, buildAppGuide\(GAME_PLAY_RULE_LINES\)\)/)
   for (const t of ["getRiddleHint: tool(", "explainToken: tool(", "getPortfolioSummary: tool(", "searchLore: tool("]) assert.ok(src.includes(t), t)
   assert.doesNotMatch(src, /redistribution/)
   assert.doesNotMatch(src, /sacred leaf NFT/)

@@ -17,6 +17,7 @@ import { useFarcasterSDK } from "@/hooks/use-farcaster-sdk"
 import { useQuickAuth } from "@/hooks/use-quick-auth"
 import { useAppWallet } from "@/components/wallet/app-wallet-provider"
 import { COLLECTION_DISPLAY_ORDER, TOBYWORLD_NFT_COLLECTIONS } from "@/lib/tobyworld-nfts"
+import { resolveVaultConnectedAddress } from "@/lib/vault-connected-wallet"
 
 function openExternal(url: string) {
   if (typeof window !== "undefined") window.open(url, "_blank", "noopener,noreferrer")
@@ -44,10 +45,15 @@ function VaultContent() {
   const { user } = useQuickAuth(sdk)
   const wallet = useAppWallet()
 
-  // Identity arrives via URL params from the home page (SDK context is lost on
-  // full navigation), falling back to the live wallet or a Farcaster verification.
+  // Prefer the live connected wallet so a header switch updates the vault immediately.
+  // `?wallet=` is only a fallback when no live wallet is connected (SDK context can
+  // be lost on full navigation).
   const paramWallet = searchParams.get("wallet")
-  const connectedAddress = paramWallet || wallet?.address || user?.verifications?.[0] || null
+  const connectedAddress = resolveVaultConnectedAddress({
+    liveWallet: wallet?.address,
+    paramWallet,
+    farcasterVerification: user?.verifications?.[0] ?? null,
+  })
 
   const saved = useSavedWallets()
   const [peek, setPeek] = useState<string | null>(null)
@@ -83,7 +89,7 @@ function VaultContent() {
         >
           神聖深秘
         </div>
-        <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 pb-16 pt-16 sm:px-6 lg:px-8">
+        <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 pb-16 pt-20 sm:px-6 lg:px-8">
           <header className="flex flex-col gap-4">
             <div className="flex items-center justify-end pr-24 sm:pr-36">
               <span className="text-[10px] uppercase tracking-[0.25em] text-[#e0b23a]">
