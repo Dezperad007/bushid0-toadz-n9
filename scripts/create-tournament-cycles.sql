@@ -160,13 +160,29 @@ grant usage, select on sequence public.tournament_cycle_payouts_id_seq to servic
 insert into public.tournament_cycles (
   cycle_number, season_year, title, status, starts_at, ends_at, pot_label, payout_split
 ) values
-  (1, 2027, 'Cycle 1', 'upcoming', '2027-01-01T00:00:00.000Z', '2027-02-19T00:00:00.000Z', 'TBD', '{50,30,20}'),
-  (2, 2027, 'Cycle 2', 'upcoming', '2027-02-22T00:00:00.000Z', '2027-04-12T00:00:00.000Z', 'TBD', '{50,30,20}'),
-  (3, 2027, 'Cycle 3', 'upcoming', '2027-04-15T00:00:00.000Z', '2027-06-03T00:00:00.000Z', 'TBD', '{50,30,20}'),
-  (4, 2027, 'Cycle 4', 'upcoming', '2027-06-06T00:00:00.000Z', '2027-07-25T00:00:00.000Z', 'TBD', '{50,30,20}'),
-  (5, 2027, 'Cycle 5', 'upcoming', '2027-07-28T00:00:00.000Z', '2027-09-15T00:00:00.000Z', 'TBD', '{50,30,20}'),
-  (6, 2027, 'Cycle 6', 'upcoming', '2027-09-18T00:00:00.000Z', '2027-11-06T00:00:00.000Z', 'TBD', '{50,30,20}'),
-  (7, 2027, 'Cycle 7', 'upcoming', '2027-11-09T00:00:00.000Z', '2027-12-28T00:00:00.000Z', 'TBD', '{50,30,20}')
+  (1, 2027, 'Cycle 1 Gi', 'upcoming', '2027-01-01T00:00:00.000Z', '2027-02-19T00:00:00.000Z', 'TBD', '{50,30,20}'),
+  (2, 2027, 'Cycle 2 Yu', 'upcoming', '2027-02-22T00:00:00.000Z', '2027-04-12T00:00:00.000Z', 'TBD', '{50,30,20}'),
+  (3, 2027, 'Cycle 3 Jin', 'upcoming', '2027-04-15T00:00:00.000Z', '2027-06-03T00:00:00.000Z', 'TBD', '{50,30,20}'),
+  (4, 2027, 'Cycle 4 Rei', 'upcoming', '2027-06-06T00:00:00.000Z', '2027-07-25T00:00:00.000Z', 'TBD', '{50,30,20}'),
+  (5, 2027, 'Cycle 5 Makoto', 'upcoming', '2027-07-28T00:00:00.000Z', '2027-09-15T00:00:00.000Z', 'TBD', '{50,30,20}'),
+  (6, 2027, 'Cycle 6 Meiyo', 'upcoming', '2027-09-18T00:00:00.000Z', '2027-11-06T00:00:00.000Z', 'TBD', '{50,30,20}'),
+  (7, 2027, 'Cycle 7 Chugi', 'upcoming', '2027-11-09T00:00:00.000Z', '2027-12-28T00:00:00.000Z', 'TBD', '{50,30,20}')
 on conflict (season_year, cycle_number) do nothing;
+
+-- Keep Bushidō titles current if an earlier seed used generic Cycle N names.
+update public.tournament_cycles set title = 'Cycle 1 Gi', updated_at = now()
+  where season_year = 2027 and cycle_number = 1 and title in ('Cycle 1', 'Cycle 1 Gi');
+update public.tournament_cycles set title = 'Cycle 2 Yu', updated_at = now()
+  where season_year = 2027 and cycle_number = 2 and title in ('Cycle 2', 'Cycle 2 Yu');
+update public.tournament_cycles set title = 'Cycle 3 Jin', updated_at = now()
+  where season_year = 2027 and cycle_number = 3 and title in ('Cycle 3', 'Cycle 3 Jin');
+update public.tournament_cycles set title = 'Cycle 4 Rei', updated_at = now()
+  where season_year = 2027 and cycle_number = 4 and title in ('Cycle 4', 'Cycle 4 Rei');
+update public.tournament_cycles set title = 'Cycle 5 Makoto', updated_at = now()
+  where season_year = 2027 and cycle_number = 5 and title in ('Cycle 5', 'Cycle 5 Makoto');
+update public.tournament_cycles set title = 'Cycle 6 Meiyo', updated_at = now()
+  where season_year = 2027 and cycle_number = 6 and title in ('Cycle 6', 'Cycle 6 Meiyo');
+update public.tournament_cycles set title = 'Cycle 7 Chugi', updated_at = now()
+  where season_year = 2027 and cycle_number = 7 and title in ('Cycle 7', 'Cycle 7 Chugi');
 
 commit;

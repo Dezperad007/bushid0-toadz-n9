@@ -2,7 +2,7 @@ import { ImageResponse } from "next/og"
 import { NextResponse, type NextRequest } from "next/server"
 import { readFile } from "node:fs/promises"
 import { join } from "node:path"
-import { clampCycleNumber, cycleShareCopy, cycleShareImagePath, parseCycleShareEvent } from "@/lib/tournament-cycles"
+import { clampCycleNumber, cycleDisplayName, cycleShareCopy, cycleShareImagePath, parseCycleShareEvent } from "@/lib/tournament-cycles"
 
 export const runtime = "nodejs"
 
@@ -68,7 +68,7 @@ export async function GET(request: NextRequest) {
           }}
         >
           <div style={{ display: "flex", color: "#e0b23a", fontSize: 22, letterSpacing: 6, textTransform: "uppercase" }}>
-            Cycle {cycleNumber} of 7
+            {cycleDisplayName(cycleNumber)} of 7
           </div>
           <div style={{ display: "flex", fontSize: 48, fontWeight: 700, lineHeight: 1.15 }}>{copy.title}</div>
           <div style={{ display: "flex", fontSize: 26, lineHeight: 1.35, color: "#dbeafe" }}>{copy.body}</div>

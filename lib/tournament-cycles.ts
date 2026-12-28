@@ -11,6 +11,34 @@ export const DEFAULT_PAYOUT_SPLIT = [50, 30, 20] as const
 export const DEFAULT_SEASON_YEAR = 2027
 export const CYCLE_LEADERBOARD_PATH = "/leaderboard?tab=cycle"
 
+/** Seven Bushidō principles, one per Tournament Cycle. */
+export const CYCLE_VIRTUES = [
+  { cycleNumber: 1, name: "Gi", meaning: "Integrity / Rectitude" },
+  { cycleNumber: 2, name: "Yu", meaning: "Courage" },
+  { cycleNumber: 3, name: "Jin", meaning: "Benevolence" },
+  { cycleNumber: 4, name: "Rei", meaning: "Respect" },
+  { cycleNumber: 5, name: "Makoto", meaning: "Honesty" },
+  { cycleNumber: 6, name: "Meiyo", meaning: "Honor" },
+  { cycleNumber: 7, name: "Chugi", meaning: "Loyalty" },
+] as const
+
+export function cycleVirtue(cycleNumber: number) {
+  return CYCLE_VIRTUES[clampCycleNumber(cycleNumber) - 1]
+}
+
+/** User-facing cycle name, e.g. "Cycle 1 Gi". */
+export function cycleDisplayName(cycleNumber: number): string {
+  const n = clampCycleNumber(cycleNumber)
+  return `Cycle ${n} ${cycleVirtue(n).name}`
+}
+
+export function cycleTitleFromStored(cycleNumber: number, stored?: unknown): string {
+  const named = cycleDisplayName(cycleNumber)
+  const title = String(stored ?? "").trim()
+  if (!title || /^Cycle \d+$/i.test(title)) return named
+  return title
+}
+
 export function cycleNotificationTargetPath(cycleNumber: number, kind: CycleNotifyKind): string {
   const n = clampCycleNumber(cycleNumber)
   return `/share/cycle/${n}?event=${kind}&share=1`
@@ -135,7 +163,7 @@ export function seasonSchedule(seasonYear = DEFAULT_SEASON_YEAR): TournamentCycl
     return {
       cycleNumber,
       seasonYear,
-      title: `Cycle ${cycleNumber}`,
+      title: cycleDisplayName(cycleNumber),
       status: "upcoming" as const,
       startsAt: iso(starts),
       endsAt: iso(ends),
@@ -168,7 +196,7 @@ export function cycleFromRow(row: Record<string, unknown> | null | undefined): T
     id: row.id != null ? Number(row.id) : undefined,
     cycleNumber,
     seasonYear,
-    title: String(row.title || `Cycle ${cycleNumber}`),
+    title: cycleTitleFromStored(cycleNumber, row.title),
     status,
     startsAt,
     endsAt,
@@ -390,7 +418,7 @@ export function cycleStartNotification(cycleNumber: number, _opts: { potLabel?: 
   return {
     kind: "start",
     cycleNumber: n,
-    title: `The Mist Parts — Cycle ${n} Begins`,
+    title: `The Mist Parts — ${cycleDisplayName(n)} Begins`,
     body,
     targetPath: cycleNotificationTargetPath(n, "start"),
   }
@@ -403,8 +431,8 @@ export function cycleEndNotification(cycleNumber: number, opts: { split?: number
   return {
     kind: "end",
     cycleNumber: n,
-    title: `The Waters Still — Cycle ${n} Is Sealed`,
-    body: `The Toad God has weighed every leap, point, and rune drip. Cycle ${n} closes now, and the Toad Hoard divides ${splitLabel} among the top three. Rest beneath the willow—the next cycle stirs soon.`,
+    title: `The Waters Still — ${cycleDisplayName(n)} Is Sealed`,
+    body: `The Toad God has weighed every leap, point, and rune drip. ${cycleDisplayName(n)} closes now, and the Toad Hoard divides ${splitLabel} among the top three. Rest beneath the willow—the next cycle stirs soon.`,
     targetPath: cycleNotificationTargetPath(n, "end"),
   }
 }
@@ -422,8 +450,8 @@ export function cycleReminderNotification(
   return {
     kind: "reminder",
     cycleNumber: n,
-    title: `The Pond Ripples — Cycle ${n} Rolls On`,
-    body: `Another week drifts beneath the mist.${remain} Keep leaping in Super Toby, stacking points, and claiming rune drips—only the top three will share the Toad Hoard when Cycle ${n} seals.`,
+    title: `The Pond Ripples — ${cycleDisplayName(n)} Rolls On`,
+    body: `Another week drifts beneath the mist.${remain} Keep leaping in Super Toby, stacking points, and claiming rune drips—only the top three will share the Toad Hoard when ${cycleDisplayName(n)} seals.`,
     targetPath: cycleNotificationTargetPath(n, "reminder"),
   }
 }

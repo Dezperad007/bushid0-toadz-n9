@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react"
 import Link from "next/link"
-import { defaultCycle1, formatPotDisplay, liveCycleState, timeRemaining, type TournamentCycle } from "@/lib/tournament-cycles"
+import { cycleDisplayName, defaultCycle1, formatPotDisplay, liveCycleState, timeRemaining, type TournamentCycle } from "@/lib/tournament-cycles"
 
 type Meta = {
   cycle: TournamentCycle
@@ -53,8 +53,8 @@ export function CycleBanner({ href = "/leaderboard?tab=cycle" }: { href?: string
     >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-[10px] uppercase tracking-[0.28em] text-[#e0b23a]">Cycle {meta.cycle.cycleNumber} of 7</p>
-          <p className="truncate font-serif text-base font-semibold text-white">Tournament Cycles</p>
+          <p className="text-[10px] uppercase tracking-[0.28em] text-[#e0b23a]">{cycleDisplayName(meta.cycle.cycleNumber)} · of 7</p>
+          <p className="truncate font-serif text-base font-semibold text-white">{cycleDisplayName(meta.cycle.cycleNumber)}</p>
           <p className="mt-0.5 text-xs text-sky-100/70">
             Play Super Toby, stack points, claim drips. Top 3 split the Toad Hoard 50/30/20.
           </p>

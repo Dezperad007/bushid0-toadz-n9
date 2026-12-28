@@ -6,6 +6,9 @@ import {
   cycleEndNotification,
   cycleReminderNotification,
   cycleStartNotification,
+  cycleDisplayName,
+  cycleTitleFromStored,
+  cycleVirtue,
   defaultCycle1,
   fallbackTournamentPayload,
   formatCycleDateRange,
@@ -34,6 +37,13 @@ test("season schedule has 7 sequential cycles with 49-day windows and short gaps
   )
   assert.equal(cycles[0].startsAt, "2027-01-01T00:00:00.000Z")
   assert.equal(cycles[0].endsAt, "2027-02-19T00:00:00.000Z")
+  assert.deepEqual(
+    cycles.map((c) => c.title),
+    ["Cycle 1 Gi", "Cycle 2 Yu", "Cycle 3 Jin", "Cycle 4 Rei", "Cycle 5 Makoto", "Cycle 6 Meiyo", "Cycle 7 Chugi"],
+  )
+  assert.equal(cycleDisplayName(1), "Cycle 1 Gi")
+  assert.equal(cycleVirtue(1).meaning, "Integrity / Rectitude")
+  assert.equal(cycleTitleFromStored(1, "Cycle 1"), "Cycle 1 Gi")
   for (let i = 0; i < cycles.length; i++) {
     const start = Date.parse(cycles[i].startsAt)
     const end = Date.parse(cycles[i].endsAt)
@@ -144,6 +154,7 @@ test("built-in fallback never throws and still describes Cycle 1", () => {
   const payload = fallbackTournamentPayload(Date.parse("2026-12-28T00:00:00.000Z"))
   assert.equal(payload.source, "builtin-fallback")
   assert.equal(payload.cycle.cycleNumber, 1)
+  assert.equal(payload.cycle.title, "Cycle 1 Gi")
   assert.equal(payload.potDisplay, "TBD")
   assert.equal(payload.payouts[0].sharePct, 50)
   assert.equal(payload.users.length, 0)
@@ -151,25 +162,25 @@ test("built-in fallback never throws and still describes Cycle 1", () => {
 
 test("cycle start, end, and weekly reminder copy uses the drafted Toad God lore", () => {
   const start1 = cycleStartNotification(1)
-  assert.equal(start1.title, "The Mist Parts — Cycle 1 Begins")
+  assert.equal(start1.title, "The Mist Parts — Cycle 1 Gi Begins")
   assert.equal(
     start1.body,
     "The first of seven turns of the pond has awakened. Leap through Super Toby, gather your points, and draw from the rune drips—only three shall rise to claim the Toad Hoard when the waters still.",
   )
   const start3 = cycleStartNotification(3)
-  assert.equal(start3.title, "The Mist Parts — Cycle 3 Begins")
+  assert.equal(start3.title, "The Mist Parts — Cycle 3 Jin Begins")
   assert.match(start3.body, /^Turn 3 of seven/)
   const end = cycleEndNotification(1)
-  assert.equal(end.title, "The Waters Still — Cycle 1 Is Sealed")
+  assert.equal(end.title, "The Waters Still — Cycle 1 Gi Is Sealed")
   assert.equal(
     end.body,
-    "The Toad God has weighed every leap, point, and rune drip. Cycle 1 closes now, and the Toad Hoard divides 50/30/20 among the top three. Rest beneath the willow—the next cycle stirs soon.",
+    "The Toad God has weighed every leap, point, and rune drip. Cycle 1 Gi closes now, and the Toad Hoard divides 50/30/20 among the top three. Rest beneath the willow—the next cycle stirs soon.",
   )
   const reminder = cycleReminderNotification(1)
-  assert.equal(reminder.title, "The Pond Ripples — Cycle 1 Rolls On")
+  assert.equal(reminder.title, "The Pond Ripples — Cycle 1 Gi Rolls On")
   assert.equal(
     reminder.body,
-    "Another week drifts beneath the mist. Keep leaping in Super Toby, stacking points, and claiming rune drips—only the top three will share the Toad Hoard when Cycle 1 seals.",
+    "Another week drifts beneath the mist. Keep leaping in Super Toby, stacking points, and claiming rune drips—only the top three will share the Toad Hoard when Cycle 1 Gi seals.",
   )
   assert.equal(start1.targetPath, "/share/cycle/1?event=start&share=1")
   assert.equal(reminder.targetPath, "/share/cycle/1?event=reminder&share=1")

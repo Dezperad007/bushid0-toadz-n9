@@ -7,6 +7,8 @@ import { LeaderboardRankBadge } from "@/components/leaderboard-rank-badge"
 import { CycleShareButton } from "@/components/cycle-share-button"
 import { authFetch } from "@/lib/auth-fetch"
 import {
+  cycleDisplayName,
+  cycleVirtue,
   defaultCycle1,
   formatCycleDateRange,
   formatPotDisplay,
@@ -86,7 +88,7 @@ export function CycleLeaderboardPanel({
       setError(null)
     } catch (err) {
       if (n !== seq.current) return
-      setError(err instanceof Error ? err.message : "Failed to load Cycle 1")
+      setError(err instanceof Error ? err.message : "Failed to load Cycle 1 Gi")
       setBoard({
         cycle: fallback,
         state: liveCycleState(fallback),
@@ -131,12 +133,13 @@ export function CycleLeaderboardPanel({
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <p className="text-[10px] uppercase tracking-[0.28em] text-[#e0b23a]">Cycle {cycle.cycleNumber} of 7</p>
+              <p className="text-[10px] uppercase tracking-[0.28em] text-[#e0b23a]">{cycleDisplayName(cycle.cycleNumber)} · of 7</p>
               <span className="rounded-full border border-[#e0b23a]/40 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#fff1b8]">
                 {statusLabel}
               </span>
             </div>
-            <h2 className="mt-1 font-serif text-xl font-bold text-white sm:text-2xl">{cycle.title}</h2>
+            <h2 className="mt-1 font-serif text-xl font-bold text-white sm:text-2xl">{cycleDisplayName(cycle.cycleNumber)}</h2>
+            <p className="mt-0.5 text-xs text-sky-100/60">{cycleVirtue(cycle.cycleNumber).name} · {cycleVirtue(cycle.cycleNumber).meaning}</p>
             <p className="mt-1 text-xs text-sky-100/65 sm:text-sm">
               {formatCycleDateRange(cycle)}
               <span className="mx-1.5 text-[#e0b23a]/50">·</span>
@@ -184,7 +187,7 @@ export function CycleLeaderboardPanel({
 
       {own && (
         <div className="glow-pulse rounded-2xl border-2 border-[#e0b23a] bg-[#e0b23a]/10 p-3 sm:p-4">
-          <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-sky-100/60">Your Cycle {cycle.cycleNumber} rank</p>
+          <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-sky-100/60">Your {cycleDisplayName(cycle.cycleNumber)} rank</p>
           <div className="flex items-center justify-between gap-3">
             <div className="flex min-w-0 items-center gap-3">
               <LeaderboardRankBadge rank={own.rank} isSelf />
@@ -208,9 +211,9 @@ export function CycleLeaderboardPanel({
       )}
 
       {loading && !board?.users.length ? (
-        <p className="py-8 text-center text-sky-100/60">Loading Cycle {cycle.cycleNumber} standings…</p>
+        <p className="py-8 text-center text-sky-100/60">Loading {cycleDisplayName(cycle.cycleNumber)} standings…</p>
       ) : board && board.users.length > 0 ? (
-        <ol className="space-y-3" aria-label="Cycle 1 rankings">
+        <ol className="space-y-3" aria-label={`${cycleDisplayName(cycle.cycleNumber)} rankings`}>
           {board.users.map((user) => {
             const isSelf = !!(user.isCurrentUser || (currentFid && user.fid === currentFid) || (own && own.fid === user.fid))
             return (
@@ -263,7 +266,7 @@ export function CycleLeaderboardPanel({
           <div className="text-lg font-semibold">{state === "upcoming" ? "the pond is gathering" : "the pond is quiet"}</div>
           <p className="mt-2 px-4 text-sm text-sky-100/60">
             {state === "upcoming"
-              ? "Cycle 1 standings open when the mist parts."
+              ? `${cycleDisplayName(cycle.cycleNumber)} standings open when the mist parts.`
               : "Play Super Toby, earn points, and claim drips to take a rank."}
           </p>
         </div>

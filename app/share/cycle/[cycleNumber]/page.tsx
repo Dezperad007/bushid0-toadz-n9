@@ -1,6 +1,6 @@
 import type { Metadata } from "next"
 import Link from "next/link"
-import { clampCycleNumber } from "@/lib/tournament-cycles"
+import { clampCycleNumber, cycleDisplayName } from "@/lib/tournament-cycles"
 import {
   CYCLE_SHARE_BASE_URL,
   CYCLE_SHARE_IMAGE_HEIGHT,
@@ -95,7 +95,7 @@ export default async function ShareCyclePage({
   return (
     <main className="agent-clearance flex min-h-dvh flex-col items-center justify-center gap-6 overflow-x-hidden bg-[#001F3F] px-4 py-16 text-white">
       <header className="max-w-xl text-center">
-        <p className="text-xs uppercase tracking-[0.3em] text-[#e0b23a]">Cycle {cycleNumber} of 7</p>
+        <p className="text-xs uppercase tracking-[0.3em] text-[#e0b23a]">{cycleDisplayName(cycleNumber)} · of 7</p>
         <h1 className="mt-2 text-balance text-2xl font-bold sm:text-3xl">{title}</h1>
         <p className="mt-3 text-pretty text-sm leading-relaxed text-sky-100/75">{description}</p>
       </header>
@@ -113,7 +113,7 @@ export default async function ShareCyclePage({
           href="/leaderboard?tab=cycle"
           className="inline-flex min-h-11 items-center justify-center rounded-lg border border-[#e0b23a]/50 px-4 text-sm font-semibold text-[#fff1b8]"
         >
-          View Cycle {cycleNumber} leaderboard
+          View {cycleDisplayName(cycleNumber)} leaderboard
         </Link>
       </div>
     </main>

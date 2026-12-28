@@ -13,7 +13,13 @@ test("SQL migration is idempotent and seeds Cycle 1 plus notification stamps", (
   assert.match(sql, /last_reminder_notified_at/)
   assert.match(sql, /payout_split integer\[] not null default '\{50,30,20\}'/)
   assert.match(sql, /on conflict \(season_year, cycle_number\) do nothing/)
-  assert.match(sql, /Cycle 1/)
+  assert.match(sql, /Cycle 1 Gi/)
+  assert.match(sql, /Cycle 2 Yu/)
+  assert.match(sql, /Cycle 3 Jin/)
+  assert.match(sql, /Cycle 4 Rei/)
+  assert.match(sql, /Cycle 5 Makoto/)
+  assert.match(sql, /Cycle 6 Meiyo/)
+  assert.match(sql, /Cycle 7 Chugi/)
   assert.match(sql, /enable row level security/)
 })
 
@@ -39,7 +45,8 @@ test("cycle notification route stays dry-run unless production live flag is set"
 
 test("Cycle 1 UI keeps approved labels, shared chrome, and client navigation", () => {
   const board = read("app/leaderboard/page.tsx")
-  assert.match(board, /Cycle 1/)
+  assert.match(board, /cycleDisplayName\(1\)/)
+  assert.match(board, /Cycle 1 Gi|cycleDisplayName/)
   assert.match(board, /All-Time/)
   assert.match(board, /CycleLeaderboardPanel/)
   const game = read("app/game/page.tsx")

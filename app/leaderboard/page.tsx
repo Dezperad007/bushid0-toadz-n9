@@ -15,6 +15,7 @@ import { useAppWallet } from "@/components/wallet/app-wallet-provider"
 import { authFetch } from "@/lib/auth-fetch"
 import { formatLastActive, formatPlayTime, liveStreakDays } from "@/lib/leaderboard-format"
 import { CycleLeaderboardPanel } from "@/components/cycle-leaderboard-panel"
+import { cycleDisplayName } from "@/lib/tournament-cycles"
 import { LeaderboardRankBadge } from "@/components/leaderboard-rank-badge"
 
 interface LeaderboardUser {
@@ -347,7 +348,7 @@ function LeaderboardContent() {
 
             <div className="text-sm text-sky-100/60 mb-4 text-pretty">
               {boardTab === "cycle"
-                ? "Cycle 1 of 7. Play Super Toby, stack points, and claim drips before the waters still."
+                ? `${cycleDisplayName(1)} of 7. Play Super Toby, stack points, and claim drips before the waters still.`
                 : "the toadgang, ranked by points. patience is rewarded. 🔺"}
             </div>
 
@@ -367,7 +368,7 @@ function LeaderboardContent() {
                     : "text-[#fff1b8] hover:bg-[#e0b23a]/10"
                 }`}
               >
-                Cycle 1
+                {cycleDisplayName(1)}
               </button>
               <button
                 type="button"
