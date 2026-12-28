@@ -2,7 +2,7 @@
 import { profileFetch } from "@/lib/profile-auth"
 
 import { useState, useEffect, useCallback, useMemo, useRef, Suspense } from "react"
-import { useSearchParams } from "next/navigation"
+import { useRouter, useSearchParams } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import Image from "next/image"
 import { FanNote } from "@/components/fan-note"
@@ -14,6 +14,9 @@ import { useQuickAuth } from "@/hooks/use-quick-auth"
 import { useAppWallet } from "@/components/wallet/app-wallet-provider"
 import { authFetch } from "@/lib/auth-fetch"
 import { formatLastActive, formatPlayTime, liveStreakDays } from "@/lib/leaderboard-format"
+import { CycleLeaderboardPanel } from "@/components/cycle-leaderboard-panel"
+import { cycleDisplayName } from "@/lib/tournament-cycles"
+import { LeaderboardRankBadge } from "@/components/leaderboard-rank-badge"
 
 interface LeaderboardUser {
   fid: number
@@ -67,6 +70,7 @@ export default function LeaderboardPage() {
 
 function LeaderboardContent() {
   const searchParams = useSearchParams()
+  const router = useRouter()
   const { sdk, isFarcasterEnvironment } = useFarcasterSDK()
   const { user: currentUser } = useQuickAuth(sdk)
   const wallet = useAppWallet()
@@ -79,6 +83,14 @@ function LeaderboardContent() {
   const requestSeq = useRef(0)
   const [currentPage, setCurrentPage] = useState(1)
   const [currentUserPosition, setCurrentUserPosition] = useState<LeaderboardUser | null>(null)
+  const tabParam = searchParams.get("tab")
+  const [boardTab, setBoardTab] = useState<"cycle" | "alltime">(tabParam === "alltime" ? "alltime" : "cycle")
+  const selectBoardTab = (next: "cycle" | "alltime") => {
+    setBoardTab(next)
+    const params = new URLSearchParams(searchParams.toString())
+    params.set("tab", next)
+    router.replace(`/leaderboard?${params.toString()}`, { scroll: false })
+  }
 
   // Edit profile state
   const [showEditProfile, setShowEditProfile] = useState(false)
@@ -292,52 +304,8 @@ function LeaderboardContent() {
     return false
   }
 
-  if (isLoading && !leaderboard) {
-    return (
-      <SafeAreaWrapper>
-        <div className="min-h-screen bg-[#000d1a] p-3 sm:p-5" role="status" aria-live="polite">
-          <div className="mx-auto max-w-4xl">
-            <div className="mb-2 h-8 w-48 animate-pulse rounded bg-[#e0b23a]/20" />
-            <div className="mb-6 h-4 w-64 animate-pulse rounded bg-[#e0b23a]/10" />
-            <div className="mb-4 h-10 w-full animate-pulse rounded-lg bg-[#001F3F]" />
-            <div className="space-y-3">
-              {Array.from({ length: 6 }).map((_, i) => (
-                <div key={i} className="flex items-center gap-4 rounded-xl border border-[#e0b23a]/20 bg-[#001F3F] p-4">
-                  <div className="h-8 w-8 animate-pulse rounded bg-[#e0b23a]/20" />
-                  <div className="h-10 w-10 animate-pulse rounded-full bg-[#e0b23a]/20" />
-                  <div className="flex-1 space-y-2">
-                    <div className="h-3 w-1/3 animate-pulse rounded bg-[#e0b23a]/20" />
-                    <div className="h-2.5 w-1/4 animate-pulse rounded bg-[#e0b23a]/10" />
-                  </div>
-                  <div className="h-5 w-16 animate-pulse rounded bg-[#e0b23a]/20" />
-                </div>
-              ))}
-            </div>
-            <span className="sr-only">Loading the bushidØ toadz leaderboard…</span>
-          </div>
-        </div>
-      </SafeAreaWrapper>
-    )
-  }
-
   if (error && !leaderboard) {
-    return (
-      <SafeAreaWrapper>
-        <div className="min-h-screen bg-[#000d1a] flex justify-center items-center p-4" role="alert">
-          <div className="bg-[#001F3F] border border-red-500/60 rounded-xl p-8 text-white text-center max-w-md">
-            <div className="text-red-300 font-semibold mb-2">🌫️ the mist drifted in</div>
-            <div className="text-white mb-3">The leaderboard could not load.</div>
-            <div className="text-sm text-gray-400 mb-4">{error}</div>
-            <Button
-              onClick={() => fetchLeaderboard(currentPage, searchTerm)}
-              className="min-h-11 bg-[#e0b23a] text-[#001F3F] hover:bg-[#f0c75a]"
-            >
-              Try Again
-            </Button>
-          </div>
-        </div>
-      </SafeAreaWrapper>
-    )
+    // Inline on the All-Time tab so the Cycle 1 toggle stays available.
   }
 
   return (
@@ -379,10 +347,50 @@ function LeaderboardContent() {
             </div>
 
             <div className="text-sm text-sky-100/60 mb-4 text-pretty">
-              the toadgang, ranked by points. patience is rewarded. 🔺
+              {boardTab === "cycle"
+                ? `${cycleDisplayName(1)} of 7. Play Super Toby, stack points, and claim drips before the waters still.`
+                : "the toadgang, ranked by points. patience is rewarded. 🔺"}
             </div>
 
+            <div
+              className="mb-4 grid grid-cols-2 rounded-full border border-[#e0b23a]/35 bg-[#001126] p-1"
+              role="tablist"
+              aria-label="Leaderboard view"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={boardTab === "cycle"}
+                onClick={() => selectBoardTab("cycle")}
+                className={`min-h-11 rounded-full px-3 text-sm font-semibold transition-colors ${
+                  boardTab === "cycle"
+                    ? "bg-[#e0b23a] text-[#001F3F] shadow-[0_0_16px_rgba(224,178,58,0.25)]"
+                    : "text-[#fff1b8] hover:bg-[#e0b23a]/10"
+                }`}
+              >
+                {cycleDisplayName(1)}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={boardTab === "alltime"}
+                onClick={() => selectBoardTab("alltime")}
+                className={`min-h-11 rounded-full px-3 text-sm font-semibold transition-colors ${
+                  boardTab === "alltime"
+                    ? "bg-[#e0b23a] text-[#001F3F] shadow-[0_0_16px_rgba(224,178,58,0.25)]"
+                    : "text-[#fff1b8] hover:bg-[#e0b23a]/10"
+                }`}
+              >
+                All-Time
+              </button>
+            </div>
+
+            {boardTab === "cycle" && (
+              <CycleLeaderboardPanel sdk={sdk} isLoggedIn={isLoggedIn} currentFid={currentFid} />
+            )}
+
             {/* Search */}
+            {boardTab === "alltime" && (
             <div className="mb-4">
               <input
                 type="search"
@@ -396,8 +404,39 @@ function LeaderboardContent() {
                 className="w-full rounded-lg border border-[#e0b23a]/40 bg-[#001F3F] px-4 py-2.5 text-white placeholder:text-sky-100/40 focus:border-[#e0b23a] focus:outline-none focus:ring-2 focus:ring-[#e0b23a]/30"
               />
             </div>
+            )}
 
-            {error && leaderboard && (
+            {boardTab === "alltime" && isLoading && !leaderboard && (
+              <div className="space-y-3" role="status" aria-live="polite">
+                {Array.from({ length: 4 }).map((_, i) => (
+                  <div key={i} className="flex items-center gap-4 rounded-2xl border border-[#e0b23a]/20 bg-[#001F3F] p-4">
+                    <div className="h-11 w-11 animate-pulse rounded-full bg-[#e0b23a]/20" />
+                    <div className="h-10 w-10 animate-pulse rounded-full bg-[#e0b23a]/20" />
+                    <div className="flex-1 space-y-2">
+                      <div className="h-3 w-1/3 animate-pulse rounded bg-[#e0b23a]/20" />
+                      <div className="h-2.5 w-1/4 animate-pulse rounded bg-[#e0b23a]/10" />
+                    </div>
+                  </div>
+                ))}
+                <span className="sr-only">Loading the bushidØ toadz leaderboard…</span>
+              </div>
+            )}
+
+            {error && !leaderboard && boardTab === "alltime" && (
+              <div role="alert" className="rounded-2xl border border-red-500/60 bg-[#001F3F] p-6 text-center">
+                <div className="mb-2 font-semibold text-red-300">🌫️ the mist drifted in</div>
+                <div className="mb-3 text-white">The leaderboard could not load.</div>
+                <div className="mb-4 text-sm text-gray-400">{error}</div>
+                <Button
+                  onClick={() => fetchLeaderboard(currentPage, searchTerm)}
+                  className="min-h-11 bg-[#e0b23a] text-[#001F3F] hover:bg-[#f0c75a]"
+                >
+                  Try Again
+                </Button>
+              </div>
+            )}
+
+            {boardTab === "alltime" && error && leaderboard && (
               <div role="alert" className="mb-4 flex items-center justify-between gap-3 rounded-lg border border-red-400/50 bg-[#001F3F] px-3 py-2 text-sm">
                 <span className="text-red-200">🌫️ the mist drifted in. The board could not refresh.</span>
                 <button
@@ -411,7 +450,7 @@ function LeaderboardContent() {
             )}
 
             {/* Stats: three board-wide numbers */}
-            {leaderboard && (
+            {boardTab === "alltime" && leaderboard && (
               <div className="mb-4 rounded-xl border border-[#e0b23a]/30 bg-[#001F3F]/80 px-2 py-4">
                 <div className="grid grid-cols-3 divide-x divide-[#e0b23a]/20 text-center">
                   <div className="px-1">
@@ -531,7 +570,7 @@ function LeaderboardContent() {
           )}
 
           {/* Your Position - Always visible if logged in and not in top 50 */}
-          {currentUserPosition && isLoggedIn && (
+          {boardTab === "alltime" && currentUserPosition && isLoggedIn && (
             <div className="mb-6">
               <h2 className="mb-2 text-sm font-semibold text-sky-100/60">Your position</h2>
               <div className="glow-pulse bg-[#e0b23a]/10 border-2 border-[#e0b23a] rounded-xl p-3 sm:p-4">
@@ -558,7 +597,7 @@ function LeaderboardContent() {
           )}
 
           {/* Leaderboard */}
-          {leaderboard && leaderboard.users.length > 0 ? (
+          {boardTab === "alltime" && leaderboard && leaderboard.users.length > 0 ? (
             <ol className="space-y-3" aria-label="Leaderboard rankings">
               {leaderboard.users.map((user) => {
                 const isSelf = isCurrentUser(user)
@@ -566,7 +605,7 @@ function LeaderboardContent() {
                   <li
                     key={`${user.fid}-${user.rank}`}
                     aria-current={isSelf ? "true" : undefined}
-                    className={`rounded-xl border bg-[#001F3F]/90 p-3 sm:p-4 transition-colors duration-200 hover:bg-[#0a2a52] ${
+                    className={`rounded-2xl border bg-[#001F3F]/90 p-3 sm:p-4 transition-colors duration-200 hover:bg-[#0a2a52] ${
                       user.rank > 8 ? "[contain-intrinsic-size:auto_260px] [content-visibility:auto]" : ""
                     } ${
                       isSelf
@@ -580,31 +619,11 @@ function LeaderboardContent() {
                           : "border-[#e0b23a]/25"
                     }`}
                   >
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-3">
                       <div className="flex min-w-0 flex-1 items-center gap-3 sm:gap-4">
-                        {/* Rank */}
-                        <div className="text-center min-w-[40px]">
-                          <div
-                            className={`text-xl sm:text-2xl font-bold tabular-nums ${
-                              isSelf
-                                ? "text-[#e0b23a]"
-                                : user.rank === 1
-                                  ? "text-[#e0b23a]"
-                                  : user.rank === 2
-                                    ? "text-slate-200"
-                                    : user.rank === 3
-                                      ? "text-amber-500"
-                                      : "text-sky-300"
-                            }`}
-                          >
-                            #{user.rank}
-                          </div>
-                          {user.rank <= 3 && !isSelf && (
-                            <div className="text-lg">{user.rank === 1 ? "🥇" : user.rank === 2 ? "🥈" : "🥉"}</div>
-                          )}
-                          {isSelf && (
-                            <div className="text-[10px] text-[#e0b23a] font-semibold mt-0.5">YOU</div>
-                          )}
+                        <div className="flex flex-col items-center gap-1">
+                          <LeaderboardRankBadge rank={user.rank} isSelf={isSelf} />
+                          {isSelf && <div className="text-[10px] font-semibold text-[#e0b23a]">YOU</div>}
                         </div>
 
                         {/* User Identity */}
@@ -670,7 +689,7 @@ function LeaderboardContent() {
                 )
               })}
             </ol>
-          ) : (
+          ) : boardTab === "alltime" ? (
             <div className="rounded-xl border border-dashed border-[#e0b23a]/40 py-12 text-center">
               <div className="text-5xl mb-3" aria-hidden="true">{"🌀"}</div>
               <div className="text-xl font-semibold mb-2">{searchTerm ? "no toad by that name" : "the pond is quiet"}</div>
@@ -683,10 +702,10 @@ function LeaderboardContent() {
                 </div>
               )}
             </div>
-          )}
+          ) : null}
 
           {/* Pagination */}
-          {leaderboard && totalMatches > 50 && (
+          {boardTab === "alltime" && leaderboard && totalMatches > 50 && (
             <nav className="mt-8 flex items-center justify-center gap-2" aria-label="Leaderboard pages">
               <Button
                 onClick={() => goToPage(Math.max(1, currentPage - 1))}

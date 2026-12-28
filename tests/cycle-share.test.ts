@@ -1,0 +1,79 @@
+import assert from "node:assert/strict"
+import test from "node:test"
+import {
+  cycleReminderArtVariant,
+  cycleShareDescription,
+  cycleShareImageAlt,
+  cycleShareImagePath,
+  cycleShareImageUrl,
+  cycleShareTitle,
+  cycleShareUrl,
+  cycleXIntentUrl,
+  defaultCycle1,
+  parseCycleShareArtVariant,
+  parseCycleShareEvent,
+} from "../lib/tournament-cycles.ts"
+
+const BASE = "https://bushidotoadz.world"
+
+test("cycle share events parse and fall back to start", () => {
+  assert.equal(parseCycleShareEvent("start"), "start")
+  assert.equal(parseCycleShareEvent("reminder"), "reminder")
+  assert.equal(parseCycleShareEvent("end"), "end")
+  assert.equal(parseCycleShareEvent("daily"), "start")
+})
+
+test("X intent URLs and share metadata exist for start, reminder, and end", () => {
+  for (const event of ["start", "reminder", "end"] as const) {
+    const art = event === "reminder" ? 1 : undefined
+    const shareUrl = cycleShareUrl(1, event, BASE, art)
+    const intent = cycleXIntentUrl(1, event, BASE, art)
+    const title = cycleShareTitle(1, event)
+    const description = cycleShareDescription(1, event)
+    const image = cycleShareImageUrl(1, event, BASE, art)
+
+    assert.equal(shareUrl, event === "reminder" ? `${BASE}/share/cycle/1?event=reminder&art=1` : `${BASE}/share/cycle/1?event=${event}`)
+    assert.match(intent, /^https:\/\/x\.com\/intent\/tweet\?/)
+    assert.equal(new URL(intent).searchParams.get("url"), shareUrl)
+    assert.match(decodeURIComponent(new URL(intent).searchParams.get("text") || ""), new RegExp(title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))
+    assert.ok(title.length > 0)
+    assert.ok(description.length > 0)
+    assert.match(title, /Cycle 1 Gi/)
+    assert.match(description, /Toad Hoard/)
+    assert.match(decodeURIComponent(new URL(intent).searchParams.get("text") || ""), /Toad Hoard/)
+    assert.match(decodeURIComponent(new URL(intent).searchParams.get("text") || ""), /Cycle 1 Gi/)
+    assert.doesNotMatch(description, /\bpot\b/i)
+    assert.equal(cycleShareImagePath(1, event, art), `/images/cycles/cycle-1-${event}.jpg`)
+    assert.equal(image, `${BASE}/images/cycles/cycle-1-${event}.jpg`)
+    assert.doesNotMatch(image, /\/api\//)
+  }
+
+  assert.equal(cycleShareTitle(1, "start"), "The Mist Parts — Cycle 1 Gi Begins")
+  assert.equal(cycleShareTitle(1, "reminder"), "The Pond Ripples — Cycle 1 Gi Rolls On")
+  assert.equal(cycleShareTitle(1, "end"), "The Waters Still — Cycle 1 Gi Is Sealed")
+  assert.match(cycleShareImageAlt(1, "start"), /Shrine Bridge Charge/)
+  assert.match(cycleShareImageAlt(1, "reminder", 1), /Sumi-e ink and gold-leaf shinobi/)
+  assert.match(cycleShareImageAlt(1, "reminder", 2), /War Drums and Banners/)
+  assert.match(cycleShareImageAlt(1, "end"), /Kano-school gold-leaf samurai folding screen/)
+  assert.doesNotMatch(cycleShareImageAlt(1, "start"), /indigo scroll|koi pond|stone lantern|Kano-school/i)
+  assert.doesNotMatch(cycleShareImageAlt(1, "reminder", 1), /indigo scroll|koi pond|stone lantern/i)
+  assert.doesNotMatch(cycleShareImageAlt(1, "end"), /indigo scroll|koi pond|stone lantern/i)
+})
+
+test("Cycle 1 Gi weekly reminder art alternates by cycle week and honors art/variant params", () => {
+  const cycle1 = defaultCycle1(2027)
+  const start = Date.parse(cycle1.startsAt)
+  const week = 7 * 24 * 60 * 60 * 1000
+
+  assert.equal(parseCycleShareArtVariant("2"), 2)
+  assert.equal(parseCycleShareArtVariant("1"), 1)
+  assert.equal(cycleReminderArtVariant(1, { now: start, startsAt: cycle1.startsAt }), 1)
+  assert.equal(cycleReminderArtVariant(1, { now: start + week, startsAt: cycle1.startsAt }), 2)
+  assert.equal(cycleReminderArtVariant(1, { now: start + 2 * week, startsAt: cycle1.startsAt }), 1)
+  assert.equal(cycleReminderArtVariant(1, { variant: "2", now: start, startsAt: cycle1.startsAt }), 2)
+  assert.equal(cycleShareImagePath(1, "reminder", 1), "/images/cycles/cycle-1-reminder.jpg")
+  assert.equal(cycleShareImagePath(1, "reminder", 2), "/images/cycles/cycle-1-reminder-2.jpg")
+  assert.equal(cycleShareImagePath(1, "start"), "/images/cycles/cycle-1-start.jpg")
+  assert.equal(cycleShareUrl(1, "reminder", BASE, 2), `${BASE}/share/cycle/1?event=reminder&art=2`)
+  assert.equal(new URL(cycleXIntentUrl(1, "reminder", BASE, 2)).searchParams.get("url"), `${BASE}/share/cycle/1?event=reminder&art=2`)
+})

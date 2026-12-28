@@ -38,6 +38,7 @@ import { TokenClaimReveal } from "@/components/token-claim-reveal"
 import { ClaimTradeSuggestion } from "@/components/claim-trade-suggestion"
 import { NotifyReminderCard } from "@/components/notify-reminder-card"
 import { BackgroundArt } from "@/components/background-art"
+import { CycleBanner } from "@/components/cycle-banner"
 import { formatUsd } from "@/lib/token-visuals"
 import { TOKEN_TEXT_CLASS } from "@/lib/token-colors"
 import {
@@ -2621,6 +2622,9 @@ ${loreShareUrl}`
               aria-label="Pathways"
               className="grid grid-cols-1 gap-2 rounded-lg border border-[#3B82F6]/60 bg-[#001F3F]/70 p-4 backdrop-blur-sm sm:gap-3 sm:p-5 lg:grid-cols-2 lg:items-start lg:[grid-area:paths]"
             >
+                <div className="lg:col-span-2">
+                  <CycleBanner href="/leaderboard?tab=cycle" />
+                </div>
                 {/* ENHANCED REVEAL BUTTON - With REAL LIVE data indicator */}
                 <Button
                   onClick={() => handleReveal()}

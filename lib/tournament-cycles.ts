@@ -1,0 +1,672 @@
+/**
+ * Tournament Cycles: 7 sequential windows per season, Cycle 1 scoring, 50/30/20
+ * top-3 pots, and dedicated Toad God notification copy + trigger selection.
+ * Pure helpers only so tests can load this file with Node type stripping.
+ */
+
+export const CYCLES_PER_SEASON = 7
+export const CYCLE_DURATION_DAYS = 49
+export const CYCLE_GAP_DAYS = 3
+export const DEFAULT_PAYOUT_SPLIT = [50, 30, 20] as const
+export const DEFAULT_SEASON_YEAR = 2027
+export const CYCLE_LEADERBOARD_PATH = "/leaderboard?tab=cycle"
+
+/** Seven Bushidō principles, one per Tournament Cycle. */
+export const CYCLE_VIRTUES = [
+  { cycleNumber: 1, name: "Gi", meaning: "Integrity / Rectitude" },
+  { cycleNumber: 2, name: "Yu", meaning: "Courage" },
+  { cycleNumber: 3, name: "Jin", meaning: "Benevolence" },
+  { cycleNumber: 4, name: "Rei", meaning: "Respect" },
+  { cycleNumber: 5, name: "Makoto", meaning: "Honesty" },
+  { cycleNumber: 6, name: "Meiyo", meaning: "Honor" },
+  { cycleNumber: 7, name: "Chugi", meaning: "Loyalty" },
+] as const
+
+export function cycleVirtue(cycleNumber: number) {
+  return CYCLE_VIRTUES[clampCycleNumber(cycleNumber) - 1]
+}
+
+/** User-facing cycle name, e.g. "Cycle 1 Gi". */
+export function cycleDisplayName(cycleNumber: number): string {
+  const n = clampCycleNumber(cycleNumber)
+  return `Cycle ${n} ${cycleVirtue(n).name}`
+}
+
+export function cycleTitleFromStored(cycleNumber: number, stored?: unknown): string {
+  const named = cycleDisplayName(cycleNumber)
+  const title = String(stored ?? "").trim()
+  if (!title || /^Cycle \d+$/i.test(title)) return named
+  return title
+}
+
+export type CycleShareArtVariant = 1 | 2
+
+export function parseCycleShareArtVariant(value: unknown): CycleShareArtVariant | null {
+  if (value === 2 || value === "2") return 2
+  if (value === 1 || value === "1") return 1
+  return null
+}
+
+export function cycleWeekIndex(startsAt: string, now = Date.now()): number {
+  const starts = utcMs(startsAt)
+  if (!Number.isFinite(starts) || now < starts) return 0
+  return Math.floor((now - starts) / WEEKLY_REMINDER_MS)
+}
+
+/** Cycle 1 Gi reminders alternate Sumi-e (week 1, 3, …) and War Drums (week 2, 4, …). */
+export function cycleReminderArtVariant(
+  cycleNumber: number,
+  opts: { variant?: unknown; now?: number; startsAt?: string } = {},
+): CycleShareArtVariant {
+  const explicit = parseCycleShareArtVariant(opts.variant)
+  if (explicit) return explicit
+  if (clampCycleNumber(cycleNumber) !== 1) return 1
+  const startsAt = opts.startsAt || defaultCycle1().startsAt
+  return cycleWeekIndex(startsAt, opts.now ?? Date.now()) % 2 === 0 ? 1 : 2
+}
+
+export function cycleNotificationTargetPath(
+  cycleNumber: number,
+  kind: CycleNotifyKind,
+  art?: CycleShareArtVariant,
+): string {
+  const n = clampCycleNumber(cycleNumber)
+  const variant = kind === "reminder" && n === 1 && art ? `&art=${art}` : ""
+  return `/share/cycle/${n}?event=${kind}&share=1${variant}`
+}
+export const WEEKLY_REMINDER_MS = 7 * 24 * 60 * 60 * 1000
+export const END_COLLISION_GUARD_MS = 24 * 60 * 60 * 1000
+
+export type CycleDbStatus = "upcoming" | "active" | "finalized"
+export type CycleLiveState = "upcoming" | "active" | "ended" | "finalized"
+export type CycleNotifyKind = "start" | "end" | "reminder"
+
+export interface TournamentCycle {
+  id?: number
+  cycleNumber: number
+  seasonYear: number
+  title: string
+  status: CycleDbStatus
+  startsAt: string
+  endsAt: string
+  potLabel: string
+  potAmount: number | null
+  potToken: string | null
+  payoutSplit: number[]
+  startNotifiedAt: string | null
+  endNotifiedAt: string | null
+  lastReminderNotifiedAt: string | null
+}
+
+export interface CycleActivityRow {
+  fid: number
+  activity_type?: string | null
+  points_earned?: number | null
+  created_at: string
+  metadata?: Record<string, unknown> | null
+}
+
+export interface CycleClaimRow {
+  fid: number
+  claimed_at?: string | null
+  created_at?: string | null
+}
+
+export interface CycleProfileRow {
+  fid: number
+  is_primary?: boolean | null
+  linked_fid?: number | null
+  wallet_address?: string | null
+  username?: string | null
+  display_name?: string | null
+  custom_display_name?: string | null
+  pfp_url?: string | null
+  custom_pfp_url?: string | null
+}
+
+export interface CycleStanding {
+  fid: number
+  username: string
+  displayName: string
+  pfpUrl?: string
+  walletAddress?: string | null
+  cyclePoints: number
+  dripCount: number
+  highScore: number
+  gamesPlayed: number
+  firstEventAt: string
+  lastEventAt: string
+  rank: number
+}
+
+export interface CyclePayoutShare {
+  rank: 1 | 2 | 3
+  sharePct: number
+  fid: number | null
+  displayName: string | null
+  cyclePoints: number
+  dripCount: number
+  payoutAmount: number | null
+  payoutLabel: string
+}
+
+export interface CycleNotificationCopy {
+  kind: CycleNotifyKind
+  cycleNumber: number
+  title: string
+  body: string
+  targetPath: string
+}
+
+const MS_PER_DAY = 24 * 60 * 60 * 1000
+
+function utcMs(iso: string): number {
+  return new Date(iso).getTime()
+}
+
+function iso(ms: number): string {
+  return new Date(ms).toISOString()
+}
+
+export function clampCycleNumber(value: unknown): number {
+  const n = Number(value)
+  if (!Number.isInteger(n) || n < 1) return 1
+  if (n > CYCLES_PER_SEASON) return CYCLES_PER_SEASON
+  return n
+}
+
+export function normalizePayoutSplit(split: unknown): number[] {
+  if (Array.isArray(split) && split.length >= 3) {
+    const next = split.slice(0, 3).map((v) => Math.max(0, Number(v) || 0))
+    if (next[0] + next[1] + next[2] === 100) return next
+  }
+  return [...DEFAULT_PAYOUT_SPLIT]
+}
+
+/** Seven sequential windows: 49 days on, 3-day gap, starting 1 Jan of `seasonYear`. */
+export function seasonSchedule(seasonYear = DEFAULT_SEASON_YEAR): TournamentCycle[] {
+  const start0 = Date.UTC(seasonYear, 0, 1, 0, 0, 0, 0)
+  const slotDays = CYCLE_DURATION_DAYS + CYCLE_GAP_DAYS
+  return Array.from({ length: CYCLES_PER_SEASON }, (_, i) => {
+    const cycleNumber = i + 1
+    const starts = start0 + i * slotDays * MS_PER_DAY
+    const ends = starts + CYCLE_DURATION_DAYS * MS_PER_DAY
+    return {
+      cycleNumber,
+      seasonYear,
+      title: cycleDisplayName(cycleNumber),
+      status: "upcoming" as const,
+      startsAt: iso(starts),
+      endsAt: iso(ends),
+      potLabel: "TBD",
+      potAmount: null,
+      potToken: null,
+      payoutSplit: [...DEFAULT_PAYOUT_SPLIT],
+      startNotifiedAt: null,
+      endNotifiedAt: null,
+      lastReminderNotifiedAt: null,
+    }
+  })
+}
+
+export function defaultCycle1(seasonYear = DEFAULT_SEASON_YEAR): TournamentCycle {
+  return seasonSchedule(seasonYear)[0]
+}
+
+export function cycleFromRow(row: Record<string, unknown> | null | undefined): TournamentCycle | null {
+  if (!row) return null
+  const cycleNumber = clampCycleNumber(row.cycle_number ?? row.cycleNumber)
+  const seasonYear = Number(row.season_year ?? row.seasonYear) || DEFAULT_SEASON_YEAR
+  const startsAt = String(row.starts_at ?? row.startsAt ?? "")
+  const endsAt = String(row.ends_at ?? row.endsAt ?? "")
+  if (!startsAt || !endsAt) return null
+  const statusRaw = String(row.status ?? "upcoming")
+  const status: CycleDbStatus =
+    statusRaw === "active" || statusRaw === "finalized" ? statusRaw : "upcoming"
+  return {
+    id: row.id != null ? Number(row.id) : undefined,
+    cycleNumber,
+    seasonYear,
+    title: cycleTitleFromStored(cycleNumber, row.title),
+    status,
+    startsAt,
+    endsAt,
+    potLabel: String(row.pot_label ?? row.potLabel ?? "TBD") || "TBD",
+    potAmount: row.pot_amount == null && row.potAmount == null ? null : Number(row.pot_amount ?? row.potAmount),
+    potToken: (row.pot_token ?? row.potToken ?? null) as string | null,
+    payoutSplit: normalizePayoutSplit(row.payout_split ?? row.payoutSplit),
+    startNotifiedAt: (row.start_notified_at ?? row.startNotifiedAt ?? null) as string | null,
+    endNotifiedAt: (row.end_notified_at ?? row.endNotifiedAt ?? null) as string | null,
+    lastReminderNotifiedAt: (row.last_reminder_notified_at ?? row.lastReminderNotifiedAt ?? null) as string | null,
+  }
+}
+
+export function liveCycleState(cycle: TournamentCycle, now = Date.now()): CycleLiveState {
+  if (cycle.status === "finalized") return "finalized"
+  const t = typeof now === "number" ? now : Date.now()
+  if (t < utcMs(cycle.startsAt)) return "upcoming"
+  if (t < utcMs(cycle.endsAt)) return "active"
+  return "ended"
+}
+
+export function pickCurrentCycle(cycles: TournamentCycle[], now = Date.now()): TournamentCycle {
+  const list = cycles.length ? cycles : seasonSchedule()
+  const active = list.find((c) => liveCycleState(c, now) === "active")
+  if (active) return active
+  const upcoming = list
+    .filter((c) => liveCycleState(c, now) === "upcoming")
+    .sort((a, b) => utcMs(a.startsAt) - utcMs(b.startsAt))[0]
+  if (upcoming) return upcoming
+  return [...list].sort((a, b) => utcMs(b.endsAt) - utcMs(a.endsAt))[0] || defaultCycle1()
+}
+
+export function timeRemaining(cycle: TournamentCycle, now = Date.now()): {
+  state: CycleLiveState
+  totalMs: number
+  days: number
+  hours: number
+  minutes: number
+  seconds: number
+  display: string
+} {
+  const state = liveCycleState(cycle, now)
+  const target = state === "upcoming" ? utcMs(cycle.startsAt) : utcMs(cycle.endsAt)
+  const totalMs = Math.max(0, target - now)
+  const totalSeconds = Math.floor(totalMs / 1000)
+  const days = Math.floor(totalSeconds / 86400)
+  const hours = Math.floor((totalSeconds % 86400) / 3600)
+  const minutes = Math.floor((totalSeconds % 3600) / 60)
+  const seconds = totalSeconds % 60
+  const display =
+    state === "ended" || state === "finalized"
+      ? "Cycle sealed"
+      : `${days}d ${hours}h ${minutes}m ${seconds}s`
+  return { state, totalMs, days, hours, minutes, seconds, display }
+}
+
+export function inCycleWindow(timestamp: string | null | undefined, cycle: TournamentCycle): boolean {
+  if (!timestamp) return false
+  const t = utcMs(timestamp)
+  if (!Number.isFinite(t)) return false
+  return t >= utcMs(cycle.startsAt) && t < utcMs(cycle.endsAt)
+}
+
+export function canonicalCycleFid(fid: number, profiles: Map<number, CycleProfileRow>): number {
+  const row = profiles.get(fid)
+  if (row && row.is_primary === false && row.linked_fid) return Number(row.linked_fid)
+  return fid
+}
+
+function profileFor(fid: number, profiles: Map<number, CycleProfileRow>): CycleProfileRow | undefined {
+  return profiles.get(fid)
+}
+
+function emptyStanding(fid: number, profile?: CycleProfileRow): CycleStanding {
+  return {
+    fid,
+    username: profile?.username || `user${fid}`,
+    displayName: profile?.custom_display_name || profile?.display_name || `Toad ${fid}`,
+    pfpUrl: profile?.custom_pfp_url || profile?.pfp_url || undefined,
+    walletAddress: profile?.wallet_address ?? null,
+    cyclePoints: 0,
+    dripCount: 0,
+    highScore: 0,
+    gamesPlayed: 0,
+    firstEventAt: "",
+    lastEventAt: "",
+    rank: 0,
+  }
+}
+
+function touch(standing: CycleStanding, at: string) {
+  if (!standing.firstEventAt || at < standing.firstEventAt) standing.firstEventAt = at
+  if (!standing.lastEventAt || at > standing.lastEventAt) standing.lastEventAt = at
+}
+
+/**
+ * Combine Super Toby / app points and drip claims inside the cycle window,
+ * folding linked wallet + Farcaster fids onto the primary profile.
+ */
+export function aggregateCycleStandings(
+  activities: CycleActivityRow[],
+  claims: CycleClaimRow[],
+  profiles: CycleProfileRow[],
+  cycle: TournamentCycle,
+): CycleStanding[] {
+  const byFid = new Map<number, CycleProfileRow>()
+  for (const p of profiles) byFid.set(Number(p.fid), p)
+
+  const standings = new Map<number, CycleStanding>()
+  const ensure = (rawFid: number) => {
+    const fid = canonicalCycleFid(rawFid, byFid)
+    let row = standings.get(fid)
+    if (!row) {
+      row = emptyStanding(fid, profileFor(fid, byFid) || profileFor(rawFid, byFid))
+      standings.set(fid, row)
+    }
+    return row
+  }
+
+  for (const activity of activities) {
+    if (!inCycleWindow(activity.created_at, cycle)) continue
+    const type = String(activity.activity_type || "")
+    if (type === "weekly_reset" || type === "game_session" || type === "wallet_auth") continue
+    const row = ensure(Number(activity.fid))
+    const pts = Math.max(0, Number(activity.points_earned) || 0)
+    row.cyclePoints += pts
+    if (type === "game_score") {
+      row.gamesPlayed += 1
+      const score = Number(activity.metadata?.score) || 0
+      if (score > row.highScore) row.highScore = score
+    }
+    touch(row, activity.created_at)
+  }
+
+  for (const claim of claims) {
+    const at = claim.claimed_at || claim.created_at
+    if (!inCycleWindow(at, cycle)) continue
+    const row = ensure(Number(claim.fid))
+    row.dripCount += 1
+    touch(row, at as string)
+  }
+
+  return rankCycleStandings([...standings.values()].filter((s) => s.cyclePoints > 0 || s.dripCount > 0 || s.gamesPlayed > 0))
+}
+
+/** cycle points desc, drips desc, Super Toby high score desc, earliest event, then fid. */
+export function compareCycleStandings(a: CycleStanding, b: CycleStanding): number {
+  if (b.cyclePoints !== a.cyclePoints) return b.cyclePoints - a.cyclePoints
+  if (b.dripCount !== a.dripCount) return b.dripCount - a.dripCount
+  if (b.highScore !== a.highScore) return b.highScore - a.highScore
+  const aFirst = a.firstEventAt || "9999"
+  const bFirst = b.firstEventAt || "9999"
+  if (aFirst !== bFirst) return aFirst < bFirst ? -1 : 1
+  return a.fid - b.fid
+}
+
+export function rankCycleStandings(rows: CycleStanding[]): CycleStanding[] {
+  return [...rows].sort(compareCycleStandings).map((row, i) => ({ ...row, rank: i + 1 }))
+}
+
+export function formatCycleDateRange(cycle: TournamentCycle): string {
+  const start = new Date(cycle.startsAt)
+  const end = new Date(Math.max(Date.parse(cycle.startsAt), Date.parse(cycle.endsAt) - 1))
+  const opts: Intl.DateTimeFormatOptions = { month: "short", day: "numeric", timeZone: "UTC" }
+  return `${start.toLocaleDateString("en-US", opts)} – ${end.toLocaleDateString("en-US", opts)} UTC`
+}
+
+export function formatPotDisplay(cycle: TournamentCycle): string {
+  const label = (cycle.potLabel || "").trim()
+  if (label && label.toUpperCase() !== "TBD") return label
+  if (cycle.potAmount != null && Number.isFinite(cycle.potAmount) && cycle.potToken) {
+    return `${cycle.potAmount.toLocaleString()} ${cycle.potToken}`
+  }
+  if (cycle.potAmount != null && Number.isFinite(cycle.potAmount)) {
+    return cycle.potAmount.toLocaleString()
+  }
+  return label || "TBD"
+}
+
+export function formatPotShare(sharePct: number, potAmount: number | null, potToken: string | null): string {
+  if (potAmount != null && Number.isFinite(potAmount)) {
+    const amount = (potAmount * sharePct) / 100
+    const pretty = Number.isInteger(amount) ? amount.toLocaleString() : amount.toLocaleString(undefined, { maximumFractionDigits: 4 })
+    return potToken ? `${pretty} ${potToken} (${sharePct}%)` : `${pretty} (${sharePct}%)`
+  }
+  return `${sharePct}% of the Toad Hoard`
+}
+
+export function computeTop3Payouts(
+  standings: CycleStanding[],
+  cycle: TournamentCycle,
+): CyclePayoutShare[] {
+  const split = normalizePayoutSplit(cycle.payoutSplit)
+  return ([1, 2, 3] as const).map((rank, i) => {
+    const row = standings[i]
+    const sharePct = split[i] ?? DEFAULT_PAYOUT_SPLIT[i]
+    return {
+      rank,
+      sharePct,
+      fid: row?.fid ?? null,
+      displayName: row?.displayName ?? null,
+      cyclePoints: row?.cyclePoints ?? 0,
+      dripCount: row?.dripCount ?? 0,
+      payoutAmount:
+        cycle.potAmount != null && Number.isFinite(cycle.potAmount)
+          ? (cycle.potAmount * sharePct) / 100
+          : null,
+      payoutLabel: formatPotShare(sharePct, cycle.potAmount, cycle.potToken),
+    }
+  })
+}
+
+export function cycleStartNotification(cycleNumber: number, _opts: { potLabel?: string; split?: number[] } = {}): CycleNotificationCopy {
+  const n = clampCycleNumber(cycleNumber)
+  const body =
+    n === 1
+      ? "The first of seven turns of the pond has awakened. Leap through Super Toby, gather your points, and draw from the rune drips—only three shall rise to claim the Toad Hoard when the waters still."
+      : `Turn ${n} of seven across the pond has awakened. Leap through Super Toby, gather your points, and draw from the rune drips—only three shall rise to claim the Toad Hoard when the waters still.`
+  return {
+    kind: "start",
+    cycleNumber: n,
+    title: `The Mist Parts — ${cycleDisplayName(n)} Begins`,
+    body,
+    targetPath: cycleNotificationTargetPath(n, "start"),
+  }
+}
+
+export function cycleEndNotification(cycleNumber: number, opts: { split?: number[] } = {}): CycleNotificationCopy {
+  const n = clampCycleNumber(cycleNumber)
+  const split = normalizePayoutSplit(opts.split)
+  const splitLabel = `${split[0]}/${split[1]}/${split[2]}`
+  return {
+    kind: "end",
+    cycleNumber: n,
+    title: `The Waters Still — ${cycleDisplayName(n)} Is Sealed`,
+    body: `The Toad God has weighed every leap, point, and rune drip. ${cycleDisplayName(n)} closes now, and the Toad Hoard divides ${splitLabel} among the top three. Rest beneath the willow—the next cycle stirs soon.`,
+    targetPath: cycleNotificationTargetPath(n, "end"),
+  }
+}
+
+export function cycleReminderNotification(
+  cycleNumber: number,
+  opts: { daysRemaining?: number | null; now?: number; startsAt?: string; art?: unknown } = {},
+): CycleNotificationCopy {
+  const n = clampCycleNumber(cycleNumber)
+  const days = opts.daysRemaining
+  const remain =
+    days != null && Number.isFinite(days) && days >= 0
+      ? ` ${Math.floor(days)} day${Math.floor(days) === 1 ? "" : "s"} remain.`
+      : ""
+  const art = cycleReminderArtVariant(n, { variant: opts.art, now: opts.now, startsAt: opts.startsAt })
+  return {
+    kind: "reminder",
+    cycleNumber: n,
+    title: `The Pond Ripples — ${cycleDisplayName(n)} Rolls On`,
+    body: `Another week drifts beneath the mist.${remain} Keep leaping in Super Toby, stacking points, and claiming rune drips—only the top three will share the Toad Hoard when ${cycleDisplayName(n)} seals.`,
+    targetPath: cycleNotificationTargetPath(n, "reminder", art),
+  }
+}
+
+export function cycleNotificationCopy(
+  kind: CycleNotifyKind,
+  cycle: TournamentCycle,
+  now = Date.now(),
+): CycleNotificationCopy {
+  if (kind === "start") return cycleStartNotification(cycle.cycleNumber, { potLabel: cycle.potLabel, split: cycle.payoutSplit })
+  if (kind === "end") return cycleEndNotification(cycle.cycleNumber, { split: cycle.payoutSplit })
+  const remaining = timeRemaining(cycle, now)
+  return cycleReminderNotification(cycle.cycleNumber, {
+    daysRemaining: remaining.days,
+    now,
+    startsAt: cycle.startsAt,
+  })
+}
+
+/**
+ * Pick at most one cycle notification. Start and end win over the weekly
+ * reminder; the reminder never fires in the last 24h of a cycle.
+ */
+export function selectCycleNotificationJob(
+  cycle: TournamentCycle,
+  now = Date.now(),
+): CycleNotifyKind | null {
+  const starts = utcMs(cycle.startsAt)
+  const ends = utcMs(cycle.endsAt)
+  if (now >= starts && !cycle.startNotifiedAt) return "start"
+  if (now >= ends && !cycle.endNotifiedAt) return "end"
+
+  const active = now >= starts && now < ends
+  if (!active || !cycle.startNotifiedAt) return null
+  if (ends - now <= END_COLLISION_GUARD_MS) return null
+
+  const anchor = cycle.lastReminderNotifiedAt || cycle.startNotifiedAt
+  if (!anchor) return null
+  if (now - utcMs(anchor) < WEEKLY_REMINDER_MS) return null
+  return "reminder"
+}
+
+export function clipNotificationText(text: string, max: number): string {
+  const chars = Array.from(text)
+  return chars.length <= max ? text : chars.slice(0, max - 1).join("") + "…"
+}
+
+export function fallbackTournamentPayload(now = Date.now()) {
+  const cycle = pickCurrentCycle(seasonSchedule(), now)
+  return {
+    source: "builtin-fallback" as const,
+    cycle,
+    state: liveCycleState(cycle, now),
+    countdown: timeRemaining(cycle, now),
+    potDisplay: formatPotDisplay(cycle),
+    payouts: computeTop3Payouts([], cycle),
+    users: [] as CycleStanding[],
+    totalUsers: 0,
+  }
+}
+
+export const CYCLE_SHARE_BASE_URL = process.env.NEXT_PUBLIC_BASE_URL || "https://bushidotoadz.world"
+export const CYCLE_SHARE_STATIC_IMAGE_PATH = "/images/cycle-share.jpg"
+export const CYCLE_SHARE_OG_PATH = "/share/cycle/og"
+export const CYCLE_1_SHARE_IMAGES = {
+  start: "/images/cycles/cycle-1-start.jpg",
+  reminder: "/images/cycles/cycle-1-reminder.jpg",
+  reminder2: "/images/cycles/cycle-1-reminder-2.jpg",
+  end: "/images/cycles/cycle-1-end.jpg",
+} as const
+export const CYCLE_SHARE_IMAGE_WIDTH = 1280
+export const CYCLE_SHARE_IMAGE_HEIGHT = 720
+
+export function parseCycleShareEvent(value: unknown): CycleNotifyKind {
+  return value === "reminder" || value === "end" || value === "start" ? value : "start"
+}
+
+export function cycleShareCopy(cycleNumber: number, event: CycleNotifyKind) {
+  const n = clampCycleNumber(cycleNumber)
+  if (event === "end") return cycleEndNotification(n)
+  if (event === "reminder") return cycleReminderNotification(n)
+  return cycleStartNotification(n)
+}
+
+export function cycleSharePath(
+  cycleNumber: number,
+  event: CycleNotifyKind = "start",
+  art?: CycleShareArtVariant,
+): string {
+  const n = clampCycleNumber(cycleNumber)
+  const variant = event === "reminder" && n === 1 && art ? `&art=${art}` : ""
+  return `/share/cycle/${n}?event=${event}${variant}`
+}
+
+export function cycleShareUrl(
+  cycleNumber: number,
+  event: CycleNotifyKind = "start",
+  baseUrl = CYCLE_SHARE_BASE_URL,
+  art?: CycleShareArtVariant,
+): string {
+  const resolved =
+    event === "reminder"
+      ? cycleReminderArtVariant(cycleNumber, { variant: art })
+      : undefined
+  return `${baseUrl.replace(/\/$/, "")}${cycleSharePath(cycleNumber, event, resolved)}`
+}
+
+export function cycleShareImagePath(
+  cycleNumber: number,
+  event: CycleNotifyKind = "start",
+  art?: unknown,
+  now = Date.now(),
+): string {
+  const n = clampCycleNumber(cycleNumber)
+  if (n === 1 && event === "reminder") {
+    const variant = cycleReminderArtVariant(n, { variant: art, now })
+    return variant === 2 ? CYCLE_1_SHARE_IMAGES.reminder2 : CYCLE_1_SHARE_IMAGES.reminder
+  }
+  if (n === 1) return event === "end" ? CYCLE_1_SHARE_IMAGES.end : CYCLE_1_SHARE_IMAGES.start
+  const variant = event === "reminder" ? `&art=${cycleReminderArtVariant(n, { variant: art, now })}` : ""
+  return `${CYCLE_SHARE_OG_PATH}?cycle=${n}&event=${event}${variant}`
+}
+
+export function cycleShareImageAlt(
+  cycleNumber: number,
+  event: CycleNotifyKind,
+  art?: unknown,
+  now = Date.now(),
+): string {
+  const title = cycleShareTitle(cycleNumber, event)
+  if (cycleNumber === 1 && event === "start") {
+    return `${title} · Shrine Bridge Charge with samurai Tobys racing an arched indigo shrine bridge toward a glowing golden circuit Taboshi leaf`
+  }
+  if (cycleNumber === 1 && event === "reminder") {
+    const variant = cycleReminderArtVariant(cycleNumber, { variant: art, now })
+    return variant === 2
+      ? `${title} · War Drums and Banners with armored samurai Tobys around a golden Taboshi circuit-leaf sigil`
+      : `${title} · Sumi-e ink and gold-leaf shinobi`
+  }
+  if (cycleNumber === 1 && event === "end") {
+    return `${title} · Kano-school gold-leaf samurai folding screen`
+  }
+  return `${title} · BushidØ Toadz Tournament Cycles`
+}
+
+export function cycleShareImageUrl(
+  cycleNumber: number,
+  event: CycleNotifyKind = "start",
+  baseUrl = CYCLE_SHARE_BASE_URL,
+  art?: unknown,
+  now = Date.now(),
+): string {
+  return `${baseUrl.replace(/\/$/, "")}${cycleShareImagePath(cycleNumber, event, art, now)}`
+}
+
+export function cycleShareTitle(cycleNumber: number, event: CycleNotifyKind): string {
+  return cycleShareCopy(cycleNumber, event).title
+}
+
+export function cycleShareDescription(cycleNumber: number, event: CycleNotifyKind): string {
+  return cycleShareCopy(cycleNumber, event).body
+}
+
+export function cycleShareText(cycleNumber: number, event: CycleNotifyKind, shareUrl?: string): string {
+  const copy = cycleShareCopy(cycleNumber, event)
+  const text = `${copy.title}\n\n${copy.body}`
+  return shareUrl ? `${text}\n\n${shareUrl}` : text
+}
+
+/** Pre-filled X composer for Cycle start, reminder, and end cards. */
+export function cycleXIntentUrl(
+  cycleNumber: number,
+  event: CycleNotifyKind,
+  baseUrl = CYCLE_SHARE_BASE_URL,
+  art?: CycleShareArtVariant,
+): string {
+  const shareUrl = cycleShareUrl(cycleNumber, event, baseUrl, art)
+  const text = cycleShareText(cycleNumber, event)
+  return `https://x.com/intent/tweet?text=${encodeURIComponent(text)}&url=${encodeURIComponent(shareUrl)}`
+}
+
+export function cycleShareEventForState(state: string): CycleNotifyKind {
+  if (state === "ended" || state === "finalized") return "end"
+  if (state === "active") return "reminder"
+  return "start"
+}
