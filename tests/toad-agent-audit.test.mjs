@@ -128,9 +128,11 @@ test("route and chat wire the audit security and polish items", async () => {
   assert.match(vault, /liveWallet: wallet\?\.address/)
 
   const home = await read("app/page.tsx")
-  assert.match(home, /Leaderboard/)
+  assert.match(home, /Bushid0 Toadz/)
+  assert.match(home, /Shinsei Fukashin/)
   assert.match(home, /All unclaimed points/)
-  assert.match(home, /aria-label="Vault"/)
+  assert.doesNotMatch(home, /aria-label="Vault"/)
+  assert.doesNotMatch(home, />\s*Vault\s*</)
   assert.doesNotMatch(home, /https:\/\/x.com\/toadgod1017/)
   assert.doesNotMatch(home, /Available Points/)
   assert.match(home, /aria-expanded=\{showCommunityDropdown\}/)

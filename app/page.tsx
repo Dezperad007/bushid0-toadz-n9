@@ -2650,12 +2650,11 @@ ${loreShareUrl}`
                   onClick={() => navigateToPage("/leaderboard")}
                   className="w-full metal-gold font-semibold transform hover:scale-[1.02] active:scale-95 min-h-11 py-2 sm:py-3 px-2 text-sm sm:text-base"
                 >
-                    <span className="truncate font-serif tracking-wide">Leaderboard</span>
+                    <span className="truncate font-serif tracking-wide">Bushid0 Toadz</span>
                 </Button>
 
                 <Button
                   onClick={() => navigateToPage("/vault")}
-                  aria-label="Vault"
                   className="group relative isolate w-full h-auto overflow-hidden bg-[#001F3F] border border-[#3B82F6] hover:bg-[#001F3F] text-white transition-all duration-200 transform hover:scale-[1.02] active:scale-95 py-2.5 sm:py-3 px-2 text-sm sm:text-base lg:col-span-2 lg:py-4"
                 >
                   <Image
@@ -2671,15 +2670,10 @@ ${loreShareUrl}`
                     aria-hidden="true"
                     className="pointer-events-none absolute inset-0 -z-10 bg-[#001F3F]/35 transition-colors duration-300 group-hover:bg-[#001F3F]/20"
                   />
-                  <span className="relative z-10 flex flex-col items-center gap-1">
-                    <span className="font-serif text-sm tracking-[0.28em] text-[#e0b23a] [text-shadow:0_1px_2px_rgba(0,0,0,0.9)]">
-                      Vault
-                    </span>
-                    <TobyWorldWordmark
-                      subtitle="Shinsei Fukashin"
-                      className="[text-shadow:0_1px_2px_rgba(0,0,0,0.85),0_0_14px_rgba(0,0,0,0.6)] drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]"
-                    />
-                  </span>
+                  <TobyWorldWordmark
+                    subtitle="Shinsei Fukashin"
+                    className="[text-shadow:0_1px_2px_rgba(0,0,0,0.85),0_0_14px_rgba(0,0,0,0.6)] drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]"
+                  />
                 </Button>
 
                 {/* Study This Dropdown */}
