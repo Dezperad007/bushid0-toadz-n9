@@ -1,11 +1,25 @@
 import "server-only"
 import webpush from "web-push"
 import { createClient } from "@supabase/supabase-js"
-import { buildPushPayload, isGoneStatus, mapWithConcurrency, type WebPushPayload } from "@/lib/web-push-shared"
+import {
+  buildPushPayload,
+  isGoneStatus,
+  isMissingOriginColumn,
+  isPreviewPushOrigin,
+  mapWithConcurrency,
+  type WebPushPayload,
+} from "@/lib/web-push-shared"
 
 export const WEB_PUSH_TABLE = "web_push_subscriptions"
 
-export type WebPushRow = { id: number; endpoint: string; p256dh: string; auth: string; failure_count: number }
+export type WebPushRow = {
+  id: number
+  endpoint: string
+  p256dh: string
+  auth: string
+  failure_count: number
+  origin?: string | null
+}
 
 export type WebPushSendResult = {
   configured: boolean
@@ -85,18 +99,27 @@ export async function sendToRow(
   }
 }
 
+const SELECT_WITH_ORIGIN = "id, endpoint, p256dh, auth, failure_count, origin" as const
+const SELECT_WITHOUT_ORIGIN = "id, endpoint, p256dh, auth, failure_count" as const
+
 /** Every subscription, paged (PostgREST caps a single select at 1000 rows). */
 async function loadAll(db: ReturnType<typeof pushDb>): Promise<WebPushRow[]> {
   const rows: WebPushRow[] = []
   const PAGE = 1000
+  let columns: typeof SELECT_WITH_ORIGIN | typeof SELECT_WITHOUT_ORIGIN = SELECT_WITH_ORIGIN
   for (let from = 0; ; from += PAGE) {
     const { data, error } = await db
       .from(WEB_PUSH_TABLE)
-      .select("id, endpoint, p256dh, auth, failure_count")
+      .select(columns)
       .order("id", { ascending: true })
       .range(from, from + PAGE - 1)
+    if (error && columns === SELECT_WITH_ORIGIN && isMissingOriginColumn(error)) {
+      columns = SELECT_WITHOUT_ORIGIN
+      from -= PAGE
+      continue
+    }
     if (error) throw new Error(`load subscriptions: ${error.message}`)
-    rows.push(...((data as WebPushRow[]) || []))
+    rows.push(...(((data ?? []) as unknown) as WebPushRow[]))
     if (!data || data.length < PAGE) break
   }
   return rows
@@ -111,7 +134,9 @@ export async function sendDailyWebPush(p: WebPushPayload, deadline: number, conc
   if (!ensureVapid()) return { ...result, error: "VAPID keys not set" }
   result.configured = true
   const db = pushDb()
-  const rows = await loadAll(db)
+  const loaded = await loadAll(db)
+  // Legacy rows have origin=null and still send. Skip any future row tagged with a preview host.
+  const rows = loaded.filter((row) => !isPreviewPushOrigin(row.origin))
   result.audience = rows.length
   if (!rows.length) return result
   const payload = buildPushPayload(p)

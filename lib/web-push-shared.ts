@@ -5,6 +5,140 @@
 
 export type PushSubscriptionInput = { endpoint: string; p256dh: string; auth: string }
 
+/** Canonical production hosts that may register Web Push. Preview `*.vercel.app` hosts never qualify. */
+export const PUSH_PRODUCTION_HOSTS = ["bushidotoadz.world", "www.bushidotoadz.world"] as const
+
+export type PushHostOptions = {
+  allowLocalhost?: boolean
+  /** Extra canonical host from env (NEXT_PUBLIC_BASE_URL / NEXT_PUBLIC_SITE_URL). Ignored when it is a preview host. */
+  extraHost?: string | null
+}
+
+/** Lowercase hostname with port and trailing dot stripped. */
+export function normalizePushHost(host: string): string {
+  return host.trim().toLowerCase().replace(/\.$/, "").replace(/:\d+$/, "")
+}
+
+/** True for Vercel preview / deployment hosts (`*.vercel.app`). */
+export function isPreviewPushHost(host: string): boolean {
+  const h = normalizePushHost(host)
+  return h === "vercel.app" || h.endsWith(".vercel.app")
+}
+
+function hostnameFromEnvUrl(raw: string | undefined): string | null {
+  if (!raw) return null
+  try {
+    const u = new URL(raw.startsWith("http") ? raw : `https://${raw}`)
+    const host = normalizePushHost(u.hostname)
+    if (!host || isPreviewPushHost(host) || host === "localhost" || host === "127.0.0.1") return null
+    return host
+  } catch {
+    return null
+  }
+}
+
+/** Canonical extra host from env, never a preview URL. */
+export function envCanonicalPushHost(
+  base = process.env.NEXT_PUBLIC_BASE_URL,
+  site = process.env.NEXT_PUBLIC_SITE_URL,
+): string | null {
+  return hostnameFromEnvUrl(base) || hostnameFromEnvUrl(site)
+}
+
+export function allowedPushHosts(opts: PushHostOptions = {}): Set<string> {
+  const hosts = new Set<string>(PUSH_PRODUCTION_HOSTS)
+  const extra = opts.extraHost === undefined ? envCanonicalPushHost() : opts.extraHost
+  if (extra) {
+    const h = normalizePushHost(extra)
+    if (h && !isPreviewPushHost(h) && h !== "localhost" && h !== "127.0.0.1") hosts.add(h)
+  }
+  if (opts.allowLocalhost) {
+    hosts.add("localhost")
+    hosts.add("127.0.0.1")
+  }
+  return hosts
+}
+
+/** Production hosts (and localhost only when explicitly allowed for local `next dev`). */
+export function isAllowedPushHost(host: string, opts: PushHostOptions = {}): boolean {
+  const h = normalizePushHost(host)
+  if (!h || isPreviewPushHost(h)) return false
+  return allowedPushHosts(opts).has(h)
+}
+
+/** Hostname from an Origin, Referer, Host header, or origin URL. */
+export function hostnameFromOriginish(value: string | null | undefined): string | null {
+  if (typeof value !== "string") return null
+  const v = value.trim()
+  if (!v) return null
+  try {
+    if (v.includes("://")) return normalizePushHost(new URL(v).hostname)
+    const host = v.split(",")[0].trim().split("/")[0]
+    return host ? normalizePushHost(host) : null
+  } catch {
+    return null
+  }
+}
+
+/** Stored origin is a preview host (`https://….vercel.app`). Empty/legacy rows are not preview. */
+export function isPreviewPushOrigin(origin: unknown): boolean {
+  const host = typeof origin === "string" ? hostnameFromOriginish(origin) : null
+  return !!host && isPreviewPushHost(host)
+}
+
+export type PushSubscribeOriginInput = {
+  originHeader?: string | null
+  referer?: string | null
+  host?: string | null
+  forwardedHost?: string | null
+  bodyOrigin?: unknown
+  allowLocalhost?: boolean
+  extraHost?: string | null
+}
+
+/**
+ * Resolve the subscribing origin for `/api/web-push/subscribe`.
+ * Any preview host on Origin, Referer, Host, or body.origin is rejected so a
+ * preview page cannot write a production row by forging a production Origin.
+ */
+export function resolvePushSubscribeOrigin(
+  input: PushSubscribeOriginInput,
+): { ok: true; origin: string; host: string } | { ok: false; error: string } {
+  const opts: PushHostOptions = { allowLocalhost: input.allowLocalhost, extraHost: input.extraHost }
+  const candidates: Array<string | null> = [
+    hostnameFromOriginish(input.originHeader),
+    hostnameFromOriginish(input.referer),
+    hostnameFromOriginish(input.forwardedHost),
+    hostnameFromOriginish(input.host),
+    typeof input.bodyOrigin === "string" ? hostnameFromOriginish(input.bodyOrigin) : null,
+  ]
+  const hosts = candidates.filter((h): h is string => !!h)
+  if (!hosts.length) return { ok: false, error: "Missing origin" }
+  if (hosts.some((h) => isPreviewPushHost(h) || !isAllowedPushHost(h, opts))) {
+    return { ok: false, error: "Push is only available on the production site" }
+  }
+  const chosen =
+    hostnameFromOriginish(input.originHeader) ||
+    hostnameFromOriginish(input.referer) ||
+    hostnameFromOriginish(input.forwardedHost) ||
+    hostnameFromOriginish(input.host) ||
+    (typeof input.bodyOrigin === "string" ? hostnameFromOriginish(input.bodyOrigin) : null)
+  if (!chosen || !isAllowedPushHost(chosen, opts)) {
+    return { ok: false, error: "Push is only available on the production site" }
+  }
+  const proto = chosen === "localhost" || chosen === "127.0.0.1" ? "http" : "https"
+  return { ok: true, origin: `${proto}://${chosen}`, host: chosen }
+}
+
+/** PostgREST / Postgres error when `origin` has not been migrated yet. */
+export function isMissingOriginColumn(error: { code?: string; message?: string } | null | undefined): boolean {
+  if (!error) return false
+  const code = error.code || ""
+  const msg = (error.message || "").toLowerCase()
+  if ((code === "PGRST204" || code === "42703") && msg.includes("origin")) return true
+  return msg.includes("origin") && (msg.includes("column") || msg.includes("schema cache"))
+}
+
 /** Push services run by the browser vendors. Anything else is rejected (no SSRF via endpoint). */
 const PUSH_HOST_SUFFIXES = [
   "fcm.googleapis.com", // Chrome, Edge (Chromium), Android, ChromeOS, Opera, Brave

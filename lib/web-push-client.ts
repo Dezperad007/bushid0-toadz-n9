@@ -2,8 +2,16 @@
 
 /** Browser side of Web Push. Every function is a no-op outside a capable browser. */
 
+import { isAllowedPushHost } from "@/lib/web-push-shared"
+
 export const PUSH_PROMPT_DISMISSED_KEY = "bt:web-push-prompt-dismissed"
 export const PUSH_CHANGED_EVENT = "bt:web-push-changed"
+
+/** Push opt-in is production-only. Preview `*.vercel.app` hosts and (in production builds) localhost cannot subscribe. */
+export function isPushHostAllowed(): boolean {
+  if (typeof window === "undefined") return false
+  return isAllowedPushHost(window.location.hostname, { allowLocalhost: process.env.NODE_ENV !== "production" })
+}
 
 export type PushStatus = {
   supported: boolean
@@ -19,7 +27,8 @@ export function isPushCapable(): boolean {
     window.isSecureContext &&
     "serviceWorker" in navigator &&
     "PushManager" in window &&
-    "Notification" in window
+    "Notification" in window &&
+    isPushHostAllowed()
   )
 }
 
@@ -100,6 +109,7 @@ function announce() {
 
 /** Must be called from a user gesture (Safari requires it for the permission prompt). */
 export async function enablePush(): Promise<{ ok: boolean; reason?: string }> {
+  if (!isPushHostAllowed()) return { ok: false, reason: "host" }
   if (!isPushCapable()) return { ok: false, reason: "unsupported" }
   if (await detectMiniApp()) return { ok: false, reason: "mini-app" }
   const permission = await Notification.requestPermission()
@@ -120,7 +130,7 @@ export async function enablePush(): Promise<{ ok: boolean; reason?: string }> {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     credentials: "same-origin",
-    body: JSON.stringify({ subscription: sub.toJSON() }),
+    body: JSON.stringify({ subscription: sub.toJSON(), origin: window.location.origin }),
   })
   announce()
   return res.ok ? { ok: true } : { ok: false, reason: `server ${res.status}` }

@@ -1,9 +1,15 @@
 import { type NextRequest, NextResponse } from "next/server"
 import { parseJsonBody, badJsonResponse } from "@/lib/json-body"
-import { parsePushSubscription, platformFromUserAgent } from "@/lib/web-push-shared"
+import {
+  isMissingOriginColumn,
+  parsePushSubscription,
+  platformFromUserAgent,
+  resolvePushSubscribeOrigin,
+} from "@/lib/web-push-shared"
 import { pushDb, WEB_PUSH_TABLE } from "@/lib/web-push-server"
 import { getVerifiedIdentity } from "@/lib/verified-identity"
 import { clientIp, rateLimit, sharedRateLimit } from "@/lib/rate-limit"
+import { requestHost } from "@/lib/app-domains"
 
 export const dynamic = "force-dynamic"
 
@@ -23,6 +29,16 @@ export async function POST(request: NextRequest) {
   if (!body.ok) return badJsonResponse()
   const parsed = parsePushSubscription(body.data?.subscription)
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 })
+
+  const resolved = resolvePushSubscribeOrigin({
+    originHeader: request.headers.get("origin"),
+    referer: request.headers.get("referer"),
+    host: request.headers.get("host") || requestHost(request),
+    forwardedHost: request.headers.get("x-forwarded-host"),
+    bodyOrigin: body.data?.origin,
+    allowLocalhost: process.env.NODE_ENV !== "production",
+  })
+  if (!resolved.ok) return NextResponse.json({ error: resolved.error }, { status: 403 })
 
   const ua = (request.headers.get("user-agent") || "").slice(0, 300)
   let fid: number | null = null
@@ -45,12 +61,20 @@ export async function POST(request: NextRequest) {
     user_agent: ua || null,
     updated_at: new Date().toISOString(),
     failure_count: 0,
+    origin: resolved.origin,
   }
   // Never wipe a known identity with null on a later anonymous re-subscribe.
   if (fid) row.fid = fid
   if (wallet) row.wallet = wallet
 
-  const { error } = await pushDb().from(WEB_PUSH_TABLE).upsert(row, { onConflict: "endpoint" })
+  const db = pushDb()
+  let { error } = await db.from(WEB_PUSH_TABLE).upsert(row, { onConflict: "endpoint" })
+  // Column may not exist until the origin migration is applied; keep subscribe working.
+  if (error && isMissingOriginColumn(error)) {
+    const withoutOrigin = { ...row }
+    delete withoutOrigin.origin
+    ;({ error } = await db.from(WEB_PUSH_TABLE).upsert(withoutOrigin, { onConflict: "endpoint" }))
+  }
   if (error) {
     console.error("[web-push] subscribe failed:", error.message)
     return NextResponse.json({ error: "Could not save subscription" }, { status: 500 })
