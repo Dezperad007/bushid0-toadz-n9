@@ -125,7 +125,7 @@ export function VaultGallery({ addresses, focus, walletNames, onOpenExternal }: 
         <button
           type="button"
           onClick={() => mutate()}
-          className="mt-3 rounded bg-[#e0b23a] px-4 py-1.5 text-sm text-[#001F3F] hover:bg-[#f0c75a]"
+          className="mt-3 inline-flex min-h-11 items-center justify-center rounded bg-[#e0b23a] px-4 py-2 text-sm text-[#001F3F] hover:bg-[#f0c75a]"
         >
           Try again
         </button>
@@ -154,7 +154,7 @@ export function VaultGallery({ addresses, focus, walletNames, onOpenExternal }: 
             Could not read {[...unavailable].map((k) => TOBYWORLD_NFT_COLLECTIONS[k].shortName).join(", ")} right now.
             Those counts are unknown, not zero.
           </span>
-          <button type="button" onClick={() => mutate()} className="shrink-0 underline underline-offset-2">
+          <button type="button" onClick={() => mutate()} className="inline-flex min-h-11 shrink-0 items-center underline underline-offset-2">
             Retry
           </button>
         </div>
@@ -195,7 +195,7 @@ export function VaultGallery({ addresses, focus, walletNames, onOpenExternal }: 
               <button
                 type="button"
                 onClick={() => setFilter("ALL")}
-                className="ml-2 text-[#e0b23a] underline-offset-2 hover:underline"
+                className="ml-2 inline-flex min-h-11 items-center text-[#e0b23a] underline-offset-2 hover:underline"
               >
                 show all
               </button>
@@ -208,7 +208,7 @@ export function VaultGallery({ addresses, focus, walletNames, onOpenExternal }: 
               type="button"
               onClick={() => setSort((s) => (s === "id" ? "rarity" : "id"))}
               aria-pressed={sort === "rarity"}
-              className={`inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] transition-colors ${
+              className={`inline-flex min-h-11 items-center gap-1 rounded px-3 py-2 text-[11px] transition-colors ${
                 sort === "rarity" ? "bg-[#e0b23a]/20 text-[#fff1b8]" : "text-gray-400 hover:text-white"
               }`}
             >
@@ -221,7 +221,7 @@ export function VaultGallery({ addresses, focus, walletNames, onOpenExternal }: 
             onClick={() => mutate()}
             disabled={isValidating}
             aria-label="Refresh holdings"
-            className="rounded p-1.5 text-gray-400 transition-colors hover:text-white disabled:opacity-50"
+            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded p-2 text-gray-400 transition-colors hover:text-white disabled:opacity-50"
           >
             <RefreshCw className={`h-4 w-4 ${isValidating ? "animate-spin" : ""}`} aria-hidden="true" />
           </button>

@@ -562,7 +562,7 @@ export default function GamePage() {
 
   return (
     <SafeAreaWrapper>
-      <main className="agent-clearance min-h-dvh overflow-x-hidden bg-[radial-gradient(ellipse_at_top,#0a2a52_0%,#001126_45%,#000d1a_100%)] px-3 pb-8 pt-16 text-white sm:px-5">
+      <main className="agent-clearance min-h-dvh overflow-x-hidden bg-[radial-gradient(ellipse_at_top,#0a2a52_0%,#001126_45%,#000d1a_100%)] px-3 pb-8 pt-20 text-white sm:px-5">
         <div className="mx-auto max-w-5xl space-y-5">
           <header className="flex items-start justify-between gap-3 pr-24 sm:pr-36">
             <div className="min-w-0">
@@ -627,14 +627,14 @@ export default function GamePage() {
                         </video>
                       )}
                       <div className="absolute inset-0 bg-gradient-to-t from-[#000d1a] via-[#001126]/25 to-transparent" />
-                      <div className="absolute inset-x-0 bottom-0 flex flex-col items-center gap-1.5 px-4 pb-3 pt-4">
+                      <div className="absolute inset-x-0 bottom-0 flex flex-col items-center gap-1.5 px-4 pb-20 pt-4 sm:pb-4">
                         <span className="flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-b from-[#f0c75a] via-[#e0b23a] to-[#b8891f] text-[#001F3F] shadow-[0_0_28px_rgba(224,178,58,0.45)] transition-transform group-hover:scale-105">
                           <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
                             <path d="M8 5.5v13l11-6.5-11-6.5Z" fill="currentColor" />
                           </svg>
                         </span>
                         <span className="font-serif text-lg tracking-wide text-[#fff1b8]">Play SuperToby</span>
-                        <span className="text-xs uppercase tracking-[0.22em] text-[#e0b23a]">preview · tap to start</span>
+                        <span className="text-xs uppercase tracking-[0.22em] text-[#e0b23a]">Tap to start the full game</span>
                       </div>
                     </div>
                   </button>
@@ -677,15 +677,6 @@ export default function GamePage() {
                   </div>
                 )}
               </div>
-
-              {!showGame && (
-                <Button
-                  onClick={() => void beginPlay()}
-                  className="metal-gold min-h-12 w-full py-6 font-serif text-lg font-semibold tracking-wide"
-                >
-                  Play SuperToby Now
-                </Button>
-              )}
 
               {lastReceivedScore !== null && (
                 <div className="rounded-xl border border-[#e0b23a]/40 bg-[#001F3F]/90 px-4 py-3 text-sm text-[#fff1b8]">

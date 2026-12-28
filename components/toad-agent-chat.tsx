@@ -4,7 +4,6 @@ import { vaultOwnerHeaders } from "@/lib/vault-owner-client"
 import { authFetch } from "@/lib/auth-fetch"
 import { ensureWalletSession } from "@/lib/siwe-message"
 import { useState, useRef, useEffect, useContext } from "react"
-import { usePathname } from "next/navigation"
 import Image from "next/image"
 import { useChat } from "@ai-sdk/react"
 import { DefaultChatTransport } from "ai"
@@ -38,6 +37,7 @@ import { useDraggableBubble } from "@/hooks/use-draggable-bubble"
 import { PrivyRoutingModeContext } from "@/lib/privy/routing-mode"
 import { isGamePlaying, subscribeGamePlaying } from "@/lib/game-play-presence"
 import { isShareModalOpen, subscribeShareModal } from "@/lib/share-modal-presence"
+import { SafeMarkdown } from "@/components/agent/safe-markdown"
 
 type TabType = "wallet" | "chat" | "trade" | "army"
 
@@ -84,7 +84,8 @@ export function ToadAgentChat() {
   const bubble = useDraggableBubble()
   const bubbleHigh = typeof window !== "undefined" && bubble.pos.bottom > window.innerHeight / 2
   const [isExpanded, setIsExpanded] = useState(false)
-  const [activeTab, setActiveTab] = useState<TabType>("wallet")
+  const [activeTab, setActiveTab] = useState<TabType>("chat")
+  const [viewportBox, setViewportBox] = useState<{ height: number; offsetTop: number; keyboard: boolean } | null>(null)
   const bridge = useContext(PrivyBridgeContext)
   const [input, setInput] = useState("")
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -100,8 +101,6 @@ export function ToadAgentChat() {
   const [scrolling, setScrolling] = useState(false)
   const [gamePlaying, setGamePlayingState] = useState(false)
   const [shareModalOpen, setShareModalOpen] = useState(false)
-  const pathname = usePathname()
-  const onGamePage = pathname === "/game" || pathname?.startsWith("/game/")
   useEffect(() => {
     const sync = () => setGamePlayingState(isGamePlaying())
     sync()
@@ -158,6 +157,7 @@ export function ToadAgentChat() {
       // Lets the agent see the same saved-wallet list as the vault.
       headers: () => vaultOwnerHeaders(),
       fetch: agentFetch as typeof fetch,
+      body: () => ({ walletAddress: authRef.current.address }),
     }),
     onError: (err) => {
       console.error("[v0] Chat onError:", err)
@@ -203,6 +203,25 @@ export function ToadAgentChat() {
     }
   }, [isOpen, activeTab])
 
+  // Keep the mobile drawer inside the visual viewport when the keyboard opens.
+  useEffect(() => {
+    const vv = window.visualViewport
+    if (!vv) return
+    const sync = () =>
+      setViewportBox({
+        height: vv.height,
+        offsetTop: vv.offsetTop,
+        keyboard: window.innerHeight - vv.height > 80,
+      })
+    sync()
+    vv.addEventListener("resize", sync)
+    vv.addEventListener("scroll", sync)
+    return () => {
+      vv.removeEventListener("resize", sync)
+      vv.removeEventListener("scroll", sync)
+    }
+  }, [])
+
   const ask = (text: string) => {
     if (!text.trim() || isLoading || !userAddress) return
     sendMessage({ text }, { body: { walletAddress: userAddress } })
@@ -231,8 +250,9 @@ export function ToadAgentChat() {
 
   const shortAddress = userAddress ? `${userAddress.slice(0, 6)}…${userAddress.slice(-4)}` : null
 
-  // Keep the floating badge off /game controls and claim/share modals.
-  if (gamePlaying || onGamePage || shareModalOpen) return null
+  // Hide only during a live Super Toby run and claim/share modals, so /game
+  // visitors can still ask about scoring rules before or after a run.
+  if (gamePlaying || shareModalOpen) return null
 
   return (
     <>
@@ -307,16 +327,25 @@ export function ToadAgentChat() {
           isExpanded ? "sm:w-[min(760px,calc(100vw-48px))]" : "sm:w-[370px]"
         } ${isOpen ? "pointer-events-auto translate-y-0 scale-100 opacity-100" : "pointer-events-none translate-y-4 scale-95 opacity-0"}`}
         style={
-          bubbleHigh
-            ? { top: `calc(100dvh - ${bubble.pos.bottom}px + 0.75rem)` }
-            : { bottom: `calc(max(${bubble.pos.bottom}px, env(safe-area-inset-bottom)) + 4.5rem)` }
+          viewportBox?.keyboard
+            ? {
+                top: viewportBox.offsetTop + 8,
+                bottom: "auto",
+                maxHeight: Math.max(240, viewportBox.height - 16),
+                height: Math.max(240, viewportBox.height - 16),
+              }
+            : bubbleHigh
+              ? { top: `calc(100dvh - ${bubble.pos.bottom}px + 0.75rem)` }
+              : { bottom: `calc(max(${bubble.pos.bottom}px, env(safe-area-inset-bottom)) + 4.5rem)` }
         }
       >
         <div
           className={`flex flex-col overflow-hidden rounded-2xl border border-[#e0b23a]/25 bg-[#000d1a] shadow-[0_24px_80px_rgba(0,0,0,0.6),0_0_0_1px_rgba(224,178,58,0.08)] transition-all duration-300 ${
-            isExpanded
-              ? "h-[calc(100dvh-7rem)] sm:h-[min(820px,calc(100dvh-140px))]"
-              : "h-[calc(100dvh-8rem)] max-h-[600px] sm:h-[540px] sm:max-h-[72vh]"
+            viewportBox?.keyboard
+              ? "h-full max-h-full"
+              : isExpanded
+                ? "h-[calc(100dvh-7rem)] sm:h-[min(820px,calc(100dvh-140px))]"
+                : "h-[calc(100dvh-8rem)] max-h-[600px] sm:h-[540px] sm:max-h-[72vh]"
           }`}
         >
           {/* Header */}
@@ -455,7 +484,7 @@ export function ToadAgentChat() {
                                   type="button"
                                   onClick={() => ask(prompt)}
                                   disabled={isLoading}
-                                  className="rounded-full border border-[#e0b23a]/30 bg-[#001126]/80 px-2.5 py-1 text-[11px] text-zinc-300 transition-colors hover:border-[#e0b23a]/60 hover:text-[#e0b23a] disabled:cursor-not-allowed disabled:opacity-50"
+                                  className="inline-flex min-h-11 max-w-full items-center rounded-full border border-[#e0b23a]/30 bg-[#001126]/80 px-3 py-2 text-[11px] text-zinc-300 transition-colors hover:border-[#e0b23a]/60 hover:text-[#e0b23a] disabled:cursor-not-allowed disabled:opacity-50"
                                 >
                                   {prompt}
                                 </button>
@@ -492,7 +521,7 @@ export function ToadAgentChat() {
                         <div className="min-w-0 flex-1">
                           {text && (
                             <div className="mb-1 inline-block max-w-full rounded-2xl rounded-tl-md border border-[#e0b23a]/15 bg-[#001126]/90 px-4 py-2.5 text-zinc-100 backdrop-blur-sm">
-                              <p className="whitespace-pre-wrap text-sm leading-relaxed">{text}</p>
+                              <SafeMarkdown text={text} />
                             </div>
                           )}
                           {toolParts.map((p: any, i: number) => (
@@ -529,7 +558,7 @@ export function ToadAgentChat() {
                             : "The mist swallowed that reply. "}
                         <button
                           type="button"
-                          onClick={() => regenerate()}
+                          onClick={() => regenerate({ body: { walletAddress: userAddress } })}
                           className="font-semibold text-amber-300 underline-offset-2 hover:underline"
                         >
                           Ask the toad again
@@ -552,7 +581,7 @@ export function ToadAgentChat() {
                         type="button"
                         onClick={() => ask(prompt)}
                         disabled={isLoading}
-                        className="shrink-0 rounded-full border border-[#e0b23a]/20 bg-[#001126] px-2.5 py-1 text-[11px] text-zinc-400 transition-colors hover:border-[#e0b23a]/50 hover:text-[#e0b23a] disabled:cursor-not-allowed disabled:opacity-50"
+                        className="inline-flex min-h-11 shrink-0 items-center rounded-full border border-[#e0b23a]/20 bg-[#001126] px-3 py-2 text-[11px] text-zinc-400 transition-colors hover:border-[#e0b23a]/50 hover:text-[#e0b23a] disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         {prompt}
                       </button>
@@ -571,7 +600,7 @@ export function ToadAgentChat() {
                       }}
                       placeholder="Ask the toad oracle..."
                       disabled={isLoading}
-                      className="flex-1 rounded-xl border border-[#e0b23a]/20 bg-[#001126] px-4 py-2.5 text-sm text-white placeholder-zinc-500 transition-all focus:border-[#e0b23a]/50 focus:outline-none focus:ring-1 focus:ring-[#e0b23a]/25 disabled:opacity-50"
+                      className="flex-1 rounded-xl border border-[#e0b23a]/20 bg-[#001126] px-4 py-2.5 text-base text-white placeholder-zinc-500 transition-all focus:border-[#e0b23a]/50 focus:outline-none focus:ring-1 focus:ring-[#e0b23a]/25 disabled:opacity-50"
                     />
                     {isLoading ? (
                       <Button

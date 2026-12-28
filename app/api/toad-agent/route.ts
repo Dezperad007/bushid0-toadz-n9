@@ -1,4 +1,9 @@
 import { parseJsonBody, badJsonResponse } from "@/lib/json-body"
+import { sanitizeAgentMessages } from "@/lib/agent-messages"
+import { resolveToadAgentModel } from "@/lib/toad-agent-model"
+import { lookupFarcasterVerifiedWallets, pinFarcasterWallet, normalizeEthAddress } from "@/lib/farcaster-wallet-pin"
+import { GAME_PLAY_RULE_LINES, GAME_PLAY_RULES } from "@/lib/game-play-policy"
+import { buildAppGuide } from "@/lib/app-guide"
 import {
   consumeStream,
   convertToModelMessages,
@@ -368,7 +373,7 @@ function knownToResult(symbol: string, t: { address?: string; decimals: number; 
 }
 
 // Built from the lore canon (lib/lore-canon.ts); see lib/agent-prompt.ts.
-const TOAD_AGENT_SYSTEM_PROMPT = buildAgentPrompt(canonPromptBlock(), EMOJI_RULES)
+const TOAD_AGENT_SYSTEM_PROMPT = buildAgentPrompt(canonPromptBlock(), EMOJI_RULES, buildAppGuide(GAME_PLAY_RULE_LINES))
 
 // ---------------------------------------------------------------------------
 // Swap / token helpers shared by the trading tools.
@@ -540,6 +545,23 @@ async function explainTx(txHash: string): Promise<any> {
 const GREETING_RE =
   /^\s*(?:(?:\*(?:ribbit|croak)\*\s*)|(?:(?:greetings|gm|hello|ah)[^.!?\n]*(?:pond dweller|toadgang|tadpole)[^.!?\n]*[.!?\u2014-]*\s*)|(?:(?:the mist parts|we move not by leaps)[^.!?\n]*[.!?"\u201d]*\s*(?:we move by stillness[.!?"\u201d]*)?\s*)|(?:[\u2014-]\s*)|(?:this humble (?:toad|amphibian)[^.!?\n]*(?:reads|hears|answers)[^.!?\n]*[.!?]\s*))+/i
 
+async function todaysGamePoints(fid: number): Promise<{ todaysGamePoints: number; dailyGameCap: number }> {
+  const d = new Date()
+  const dayStart = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate())).toISOString()
+  try {
+    const { data } = await supabase
+      .from('user_activities')
+      .select('points_earned')
+      .eq('fid', fid)
+      .eq('activity_type', 'game_score')
+      .gte('created_at', dayStart)
+    const todays = (data || []).reduce((sum, row) => sum + (Number(row.points_earned) || 0), 0)
+    return { todaysGamePoints: todays, dailyGameCap: GAME_PLAY_RULES.dailyPointsCap }
+  } catch {
+    return { todaysGamePoints: 0, dailyGameCap: GAME_PLAY_RULES.dailyPointsCap }
+  }
+}
+
 function stripLeadingGreeting() {
   return new TransformStream<any, any>({
     start() {
@@ -576,9 +598,10 @@ function stripLeadingGreeting() {
 export async function POST(req: NextRequest) {
   try {
     const __jb569 = await parseJsonBody(req)
-    if (!__jb569.ok) return badJsonResponse()
+    if (!__jb569.ok) return badJsonResponse(__jb569)
     const body = __jb569.data
-    const { messages, walletAddress: bodyWalletAddress }: { messages: UIMessage[]; walletAddress?: string } = body
+    const { messages: rawMessages, walletAddress: bodyWalletAddress }: { messages: UIMessage[]; walletAddress?: string } = body
+    const messages = sanitizeAgentMessages(rawMessages)
 
 
     // Signed-in visitors only (Farcaster Quick Auth JWT or SIWE wallet session):
@@ -591,9 +614,40 @@ export async function POST(req: NextRequest) {
       )
     }
 
-    // Wallet-session users chat as their signed wallet; Farcaster users may pick any connected wallet.
-    const walletAddress =
-      identity.kind === 'wallet' ? identity.wallet : bodyWalletAddress || req.headers.get('x-wallet-address')
+    // Wallet-session users chat as their signed wallet. Farcaster users are pinned to
+    // wallets verified for that FID (Neynar / primary-address / profile). See
+    // lib/farcaster-wallet-pin.ts for the documented fallback when lookup is not configured.
+    let walletAddress: string | null = identity.kind === 'wallet' ? identity.wallet : null
+    if (identity.kind === 'farcaster') {
+      const requested = bodyWalletAddress || req.headers.get('x-wallet-address')
+      const lookup = await lookupFarcasterVerifiedWallets(identity.fid)
+      let profileWallets: string[] = []
+      try {
+        const { data: profile } = await supabase
+          .from('user_profiles')
+          .select('wallet_address, custody_address')
+          .eq('fid', identity.fid)
+          .maybeSingle()
+        profileWallets = [profile?.wallet_address, profile?.custody_address].filter(Boolean) as string[]
+      } catch (e) {
+        console.warn('[v0] toad-agent profile wallet lookup failed:', e instanceof Error ? e.message : e)
+      }
+      const pinned = pinFarcasterWallet({
+        requested,
+        verified: lookup.addresses,
+        profileWallets,
+        lookupConfigured: lookup.lookupConfigured,
+      })
+      if (!pinned.ok) {
+        return NextResponse.json({ error: pinned.error }, { status: pinned.status })
+      }
+      if (pinned.fallback) {
+        console.warn(
+          '[v0] toad-agent Farcaster wallet lookup is not configured (NEYNAR_API_KEY missing and primary-address lookup failed); accepting the client wallet without pinning.',
+        )
+      }
+      walletAddress = pinned.wallet
+    }
 
     if (!walletAddress) {
       return NextResponse.json({ error: 'Wallet address required' }, { status: 400 })
@@ -604,10 +658,10 @@ export async function POST(req: NextRequest) {
       identity.kind === 'farcaster'
         ? `currentFid=${identity.fid}`
         : `currentWallet=${encodeURIComponent(identity.wallet.toLowerCase())}`
-    if (!/^0x[0-9a-fA-F]{40}$/.test(walletAddress)) {
+    if (!normalizeEthAddress(walletAddress)) {
       return NextResponse.json({ error: 'Invalid wallet address' }, { status: 400 })
     }
-    if (!Array.isArray(messages) || messages.length === 0) {
+    if (messages.length === 0) {
       return NextResponse.json({ error: 'No message to answer' }, { status: 400 })
     }
 
@@ -634,8 +688,7 @@ export async function POST(req: NextRequest) {
         { status: 429, headers: { 'Retry-After': String(retryAfter) } },
       )
     }
-    // Only the recent conversation goes to the model (keeps cost and latency bounded).
-    const recentMessages = messages.slice(-24)
+    // sanitizeAgentMessages already keeps only recent user/assistant text turns.
 
     // toad agent∅07 is free for every connected wallet.
     const actorFid: number | null = identity.kind === 'farcaster' ? identity.fid : null
@@ -660,9 +713,9 @@ THE USER'S WALLETS (connected + saved in their vault): ${userWallets.length}. ge
 CONVERSATION TURN: ${isFirstTurn ? 'FIRST reply. You may open with ONE short mystical greeting.' : 'FOLLOW-UP reply. Do NOT greet ("Greetings", "pond dweller", "the mist parts", *ribbit* openers) and do NOT open with the stillness quote. Start directly with the answer.'}`
 
     const result = streamText({
-      model: 'openai/gpt-5-mini',
+      model: resolveToadAgentModel(),
       system: dynamicSystemPrompt,
-      messages: await convertToModelMessages(recentMessages),
+      messages: await convertToModelMessages(messages as UIMessage[]),
       abortSignal: req.signal,
       // Safety net: on follow-up turns, strip a leading greeting the model adds anyway.
       experimental_transform: isFirstTurn ? undefined : stripLeadingGreeting,
@@ -804,7 +857,7 @@ CONVERSATION TURN: ${isFirstTurn ? 'FIRST reply. You may open with ONE short mys
         // The user's own Bushido Toadz progress + leaderboard rank
         getMyStats: tool({
           description:
-            "Get the user's OWN Bushido Toadz progress: points, available points, claim streak, games played, tokens claimed, high score, and leaderboard rank. Use for 'my points', 'my rank', 'my streak', 'how am I doing'.",
+            "Get the user's OWN Bushido Toadz progress: total points, All unclaimed points, Today's game points, daily game cap, claim streak, games played, tokens claimed, high score, and leaderboard rank. Use for 'my points', 'my rank', 'my streak', 'how am I doing'.",
           inputSchema: z.object({}),
           execute: async () => {
             try {
@@ -832,11 +885,17 @@ CONVERSATION TURN: ${isFirstTurn ? 'FIRST reply. You may open with ONE short mys
                 .eq('fid', fid)
                 .maybeSingle()
 
+              const gameDay = await todaysGamePoints(fid)
+
               if (!profile && lbMe) {
                 return {
                   displayName: lbMe.displayName || lbMe.username || 'Anonymous Toad',
                   totalPoints: lbMe.points ?? 0,
                   availablePoints: lbMe.availablePoints ?? 0,
+                  availablePointsLabel: 'All unclaimed points',
+                  todaysGamePoints: gameDay.todaysGamePoints,
+                  dailyGameCap: gameDay.dailyGameCap,
+                  todaysGamePointsLabel: "Today's game points",
                   streakDays: lbMe.streakDays ?? 0,
                   gamesPlayed: lbMe.gamesPlayed ?? 0,
                   claimedTokens: lbMe.claimedTokens ?? 0,
@@ -861,6 +920,10 @@ CONVERSATION TURN: ${isFirstTurn ? 'FIRST reply. You may open with ONE short mys
                 displayName: profile.custom_display_name || profile.display_name || 'Anonymous Toad',
                 totalPoints: profile.total_points ?? 0,
                 availablePoints: profile.available_points ?? 0,
+                availablePointsLabel: 'All unclaimed points',
+                todaysGamePoints: gameDay.todaysGamePoints,
+                dailyGameCap: gameDay.dailyGameCap,
+                todaysGamePointsLabel: "Today's game points",
                 streakDays: profile.streak_days ?? 0,
                 gamesPlayed: profile.games_played ?? 0,
                 claimedTokens: profile.claimed_tokens ?? 0,
@@ -1010,7 +1073,7 @@ CONVERSATION TURN: ${isFirstTurn ? 'FIRST reply. You may open with ONE short mys
          */
         executeSwap: tool({
           description:
-            "Set up a swap the user actually wants to DO. Validates their on-chain balance and gas, fetches a live route, then returns a confirmation card the user taps to sign in their own wallet. Use this when the user clearly wants to trade (e.g. 'swap 0.01 ETH for TOBY', 'buy $20 of BRETT', 'sell half my DEGEN'). Works with any Base token by symbol or contract address. You do NOT need to send them to the Trade tab — the card appears right in the chat. Never claim the swap is complete; the user must still confirm and sign.",
+            "Set up a swap the user actually wants to DO. Validates their on-chain balance and gas, fetches a live route, then returns a confirmation card the user taps to sign in their own wallet. Use this when the user clearly wants to trade (e.g. 'swap 0.01 ETH for TOBY', 'buy $20 of TOBY', 'sell half my ETH'). Works with any Base token by symbol or contract address. You do NOT need to send them to the Trade tab — the card appears right in the chat. Never claim the swap is complete; the user must still confirm and sign.",
           inputSchema: z.object({
             fromToken: z.string().describe('Token to sell: symbol or 0x contract address.'),
             toToken: z.string().describe('Token to buy: symbol or 0x contract address.'),
