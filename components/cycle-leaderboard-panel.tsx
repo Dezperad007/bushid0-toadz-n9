@@ -4,11 +4,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { UserIdentity } from "@/components/user-identity"
 import { DropletIcon } from "@/components/leaderboard-icons"
 import { LeaderboardRankBadge } from "@/components/leaderboard-rank-badge"
-import { CycleShareButton } from "@/components/cycle-share-button"
+import { CycleShareTrigger } from "@/components/cycle-share-trigger"
 import { authFetch } from "@/lib/auth-fetch"
 import {
   cycleDisplayName,
-  cycleReminderArtVariant,
   cycleVirtue,
   defaultCycle1,
   formatCycleDateRange,
@@ -18,7 +17,6 @@ import {
   type CyclePayoutShare,
   type TournamentCycle,
 } from "@/lib/tournament-cycles"
-import { cycleShareEventForState } from "@/lib/cycle-share"
 
 type CycleUser = {
   fid: number
@@ -150,9 +148,12 @@ export function CycleLeaderboardPanel({
               </span>
             </p>
           </div>
-          <div className="shrink-0 text-right">
-            <p className="text-[10px] uppercase tracking-wide text-sky-100/50">Toad Hoard</p>
-            <p className="text-base font-bold tabular-nums text-[#e0b23a] sm:text-lg">{potDisplay}</p>
+          <div className="flex shrink-0 items-start gap-1">
+            <div className="text-right">
+              <p className="text-[10px] uppercase tracking-wide text-sky-100/50">Toad Hoard</p>
+              <p className="text-base font-bold tabular-nums text-[#e0b23a] sm:text-lg">{potDisplay}</p>
+            </div>
+            <CycleShareTrigger cycle={cycle} state={state} />
           </div>
         </div>
 
@@ -174,21 +175,9 @@ export function CycleLeaderboardPanel({
           ))}
         </div>
 
-        <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <p className="text-xs leading-relaxed text-sky-100/65">
-            Play Super Toby, stack points, claim drips. Top 3 split the Toad Hoard 50% / 30% / 20%.
-          </p>
-          <CycleShareButton
-            cycleNumber={cycle.cycleNumber}
-            event={cycleShareEventForState(state)}
-            art={
-              cycleShareEventForState(state) === "reminder"
-                ? cycleReminderArtVariant(cycle.cycleNumber, { startsAt: cycle.startsAt })
-                : undefined
-            }
-            className="w-full sm:w-auto"
-          />
-        </div>
+        <p className="mt-3 text-xs leading-relaxed text-sky-100/65">
+          Play Super Toby, stack points, claim drips. Top 3 split the Toad Hoard 50% / 30% / 20%.
+        </p>
       </section>
 
       {own && (
