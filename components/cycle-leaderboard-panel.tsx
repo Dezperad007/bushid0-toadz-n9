@@ -43,9 +43,9 @@ type CycleBoard = {
 }
 
 const FALLBACK_PAYOUTS: CyclePayoutShare[] = [
-  { rank: 1, sharePct: 50, payoutLabel: "50% of the pot", displayName: null, cyclePoints: 0, dripCount: 0, fid: null, payoutAmount: null },
-  { rank: 2, sharePct: 30, payoutLabel: "30% of the pot", displayName: null, cyclePoints: 0, dripCount: 0, fid: null, payoutAmount: null },
-  { rank: 3, sharePct: 20, payoutLabel: "20% of the pot", displayName: null, cyclePoints: 0, dripCount: 0, fid: null, payoutAmount: null },
+  { rank: 1, sharePct: 50, payoutLabel: "50% of the Toad Hoard", displayName: null, cyclePoints: 0, dripCount: 0, fid: null, payoutAmount: null },
+  { rank: 2, sharePct: 30, payoutLabel: "30% of the Toad Hoard", displayName: null, cyclePoints: 0, dripCount: 0, fid: null, payoutAmount: null },
+  { rank: 3, sharePct: 20, payoutLabel: "20% of the Toad Hoard", displayName: null, cyclePoints: 0, dripCount: 0, fid: null, payoutAmount: null },
 ]
 
 export function CycleLeaderboardPanel({
@@ -147,7 +147,7 @@ export function CycleLeaderboardPanel({
             </p>
           </div>
           <div className="shrink-0 text-right">
-            <p className="text-[10px] uppercase tracking-wide text-sky-100/50">Pot</p>
+            <p className="text-[10px] uppercase tracking-wide text-sky-100/50">Toad Hoard</p>
             <p className="text-base font-bold tabular-nums text-[#e0b23a] sm:text-lg">{potDisplay}</p>
           </div>
         </div>
@@ -172,7 +172,7 @@ export function CycleLeaderboardPanel({
 
         <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-xs leading-relaxed text-sky-100/65">
-            Play Super Toby, stack points, claim drips. Top 3 split 50% / 30% / 20%.
+            Play Super Toby, stack points, claim drips. Top 3 split the Toad Hoard 50% / 30% / 20%.
           </p>
           <CycleShareButton
             cycleNumber={cycle.cycleNumber}

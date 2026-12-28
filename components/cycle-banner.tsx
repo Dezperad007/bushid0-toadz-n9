@@ -56,7 +56,7 @@ export function CycleBanner({ href = "/leaderboard?tab=cycle" }: { href?: string
           <p className="text-[10px] uppercase tracking-[0.28em] text-[#e0b23a]">Cycle {meta.cycle.cycleNumber} of 7</p>
           <p className="truncate font-serif text-base font-semibold text-white">Tournament Cycles</p>
           <p className="mt-0.5 text-xs text-sky-100/70">
-            Play Super Toby, stack points, claim drips. Top 3 split the pot 50/30/20.
+            Play Super Toby, stack points, claim drips. Top 3 split the Toad Hoard 50/30/20.
           </p>
         </div>
         <div className="shrink-0 text-right">
@@ -66,7 +66,7 @@ export function CycleBanner({ href = "/leaderboard?tab=cycle" }: { href?: string
           <p className="mt-1 text-[11px] tabular-nums text-sky-100/70" suppressHydrationWarning>
             {meta.countdown.display}
           </p>
-          <p className="text-[11px] text-[#e0b23a]">Pot {meta.potDisplay}</p>
+          <p className="text-[11px] text-[#e0b23a]">Toad Hoard {meta.potDisplay}</p>
         </div>
       </div>
     </Link>

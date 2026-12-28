@@ -354,7 +354,7 @@ export function formatPotShare(sharePct: number, potAmount: number | null, potTo
     const pretty = Number.isInteger(amount) ? amount.toLocaleString() : amount.toLocaleString(undefined, { maximumFractionDigits: 4 })
     return potToken ? `${pretty} ${potToken} (${sharePct}%)` : `${pretty} (${sharePct}%)`
   }
-  return `${sharePct}% of the pot`
+  return `${sharePct}% of the Toad Hoard`
 }
 
 export function computeTop3Payouts(
@@ -385,8 +385,8 @@ export function cycleStartNotification(cycleNumber: number, _opts: { potLabel?: 
   const n = clampCycleNumber(cycleNumber)
   const body =
     n === 1
-      ? "The first of seven turns of the pond has awakened. Leap through Super Toby, gather your points, and draw from the rune drips—only three shall rise to claim the pot when the waters still."
-      : `Turn ${n} of seven across the pond has awakened. Leap through Super Toby, gather your points, and draw from the rune drips—only three shall rise to claim the pot when the waters still.`
+      ? "The first of seven turns of the pond has awakened. Leap through Super Toby, gather your points, and draw from the rune drips—only three shall rise to claim the Toad Hoard when the waters still."
+      : `Turn ${n} of seven across the pond has awakened. Leap through Super Toby, gather your points, and draw from the rune drips—only three shall rise to claim the Toad Hoard when the waters still.`
   return {
     kind: "start",
     cycleNumber: n,
@@ -404,7 +404,7 @@ export function cycleEndNotification(cycleNumber: number, opts: { split?: number
     kind: "end",
     cycleNumber: n,
     title: `The Waters Still — Cycle ${n} Is Sealed`,
-    body: `The Toad God has weighed every leap, point, and rune drip. Cycle ${n} closes now, and the pot divides ${splitLabel} among the top three. Rest beneath the willow—the next cycle stirs soon.`,
+    body: `The Toad God has weighed every leap, point, and rune drip. Cycle ${n} closes now, and the Toad Hoard divides ${splitLabel} among the top three. Rest beneath the willow—the next cycle stirs soon.`,
     targetPath: cycleNotificationTargetPath(n, "end"),
   }
 }
@@ -423,7 +423,7 @@ export function cycleReminderNotification(
     kind: "reminder",
     cycleNumber: n,
     title: `The Pond Ripples — Cycle ${n} Rolls On`,
-    body: `Another week drifts beneath the mist.${remain} Keep leaping in Super Toby, stacking points, and claiming rune drips—only the top three will share the pot when Cycle ${n} seals.`,
+    body: `Another week drifts beneath the mist.${remain} Keep leaping in Super Toby, stacking points, and claiming rune drips—only the top three will share the Toad Hoard when Cycle ${n} seals.`,
     targetPath: cycleNotificationTargetPath(n, "reminder"),
   }
 }

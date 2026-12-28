@@ -135,6 +135,7 @@ test("top 3 payout math is 50/30/20 and pot display falls back to TBD", () => {
     ],
   )
   assert.equal(formatPotShare(50, 1000, "TOBY"), "500 TOBY (50%)")
+  assert.equal(formatPotShare(50, null, null), "50% of the Toad Hoard")
   assert.equal(formatPotDisplay(cycle1), "TBD")
   assert.equal(formatPotDisplay(withPot), "1000 TOBY")
 })
@@ -153,7 +154,7 @@ test("cycle start, end, and weekly reminder copy uses the drafted Toad God lore"
   assert.equal(start1.title, "The Mist Parts — Cycle 1 Begins")
   assert.equal(
     start1.body,
-    "The first of seven turns of the pond has awakened. Leap through Super Toby, gather your points, and draw from the rune drips—only three shall rise to claim the pot when the waters still.",
+    "The first of seven turns of the pond has awakened. Leap through Super Toby, gather your points, and draw from the rune drips—only three shall rise to claim the Toad Hoard when the waters still.",
   )
   const start3 = cycleStartNotification(3)
   assert.equal(start3.title, "The Mist Parts — Cycle 3 Begins")
@@ -162,13 +163,13 @@ test("cycle start, end, and weekly reminder copy uses the drafted Toad God lore"
   assert.equal(end.title, "The Waters Still — Cycle 1 Is Sealed")
   assert.equal(
     end.body,
-    "The Toad God has weighed every leap, point, and rune drip. Cycle 1 closes now, and the pot divides 50/30/20 among the top three. Rest beneath the willow—the next cycle stirs soon.",
+    "The Toad God has weighed every leap, point, and rune drip. Cycle 1 closes now, and the Toad Hoard divides 50/30/20 among the top three. Rest beneath the willow—the next cycle stirs soon.",
   )
   const reminder = cycleReminderNotification(1)
   assert.equal(reminder.title, "The Pond Ripples — Cycle 1 Rolls On")
   assert.equal(
     reminder.body,
-    "Another week drifts beneath the mist. Keep leaping in Super Toby, stacking points, and claiming rune drips—only the top three will share the pot when Cycle 1 seals.",
+    "Another week drifts beneath the mist. Keep leaping in Super Toby, stacking points, and claiming rune drips—only the top three will share the Toad Hoard when Cycle 1 seals.",
   )
   assert.equal(start1.targetPath, "/share/cycle/1?event=start&share=1")
   assert.equal(reminder.targetPath, "/share/cycle/1?event=reminder&share=1")
