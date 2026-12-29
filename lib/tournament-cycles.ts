@@ -77,12 +77,13 @@ export function cycleNotificationTargetPath(
 }
 /**
  * Cycle leaderboard weights only. All-Time points and claimable points stay unweighted.
- * Super Toby game scores count 5x. Daily reveals and share rewards count 0.25x.
+ * Super Toby game scores count 5x. Share rewards count 0.5x. Daily reveals count 0.25x.
  * Every other positive activity, including logins, counts 1x.
  */
 export const CYCLE_SCORE_WEIGHTS = {
   game: 5,
-  revealAndShare: 0.25,
+  share: 0.5,
+  reveal: 0.25,
   default: 1,
 } as const
 
@@ -95,12 +96,8 @@ export function cycleActivityWeight(activityType: string | null | undefined): nu
   const type = String(activityType || "")
   if ((CYCLE_SCORE_EXCLUDED_TYPES as readonly string[]).includes(type)) return 0
   if ((CYCLE_SCORE_GAME_TYPES as readonly string[]).includes(type)) return CYCLE_SCORE_WEIGHTS.game
-  if (
-    (CYCLE_SCORE_REVEAL_TYPES as readonly string[]).includes(type) ||
-    (CYCLE_SCORE_SHARE_TYPES as readonly string[]).includes(type)
-  ) {
-    return CYCLE_SCORE_WEIGHTS.revealAndShare
-  }
+  if ((CYCLE_SCORE_SHARE_TYPES as readonly string[]).includes(type)) return CYCLE_SCORE_WEIGHTS.share
+  if ((CYCLE_SCORE_REVEAL_TYPES as readonly string[]).includes(type)) return CYCLE_SCORE_WEIGHTS.reveal
   return CYCLE_SCORE_WEIGHTS.default
 }
 
