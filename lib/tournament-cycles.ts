@@ -544,7 +544,7 @@ export function cycleCountdown1Notification(cycleNumber: number, startsAt?: stri
     kind: "countdown1",
     cycleNumber: n,
     title: `One Moon Remains — ${cycleDisplayName(n)} Opens Tomorrow`,
-    body: `A single 1 burns in the sun above the rope-sealed torii. Only one moon remains in the sky, and the rope is about to fall. ${cycleDisplayName(n)} opens tomorrow, at ${startLabel}. Keep your leap righteous—the last night of waiting is almost spent.`,
+    body: `A cracked golden 1 glows on the sealed stone doors, and light leaks through the seam. One crescent moon hangs over the night stairs while the fraying shimenawa holds. ${cycleDisplayName(n)} opens tomorrow, at ${startLabel}. Keep your leap righteous—the last watch before the gate is almost done.`,
     targetPath: cycleNotificationTargetPath(n, "countdown1"),
   }
 }
@@ -748,7 +748,7 @@ export function cycleShareImageAlt(
     return `${title} · Vintage Japanese risograph travel poster with a giant 3 in a golden sun above a rope-sealed torii, two moons, mountains, glowing rune stones, Taboshi leaf, hourglass, patience triangle, three Tobys, and CYCLE 1 · GI and 3 DAYS plaques`
   }
   if (cycleNumber === 1 && event === "countdown1") {
-    return `${title} · Vintage Japanese risograph travel poster with a giant 1 in the sun above a rope-sealed torii, a single moon, mountains, glowing rune stones, Taboshi leaf, hourglass, patience triangle, three Tobys, and CYCLE 1 · GI and 1 DAY plaques`
+    return `${title} · 16-bit pixel boss gate: a dark stone torii at night with a cracked golden 1 glowing on sealed doors, a fraying shimenawa, one crescent moon, a stone hand holding the patience triangle, a Taboshi-leaf rune pillar, a CYCLE 1 · GI / 1 DAY plaque, and blue and gray Tobys climbing the stairs`
   }
   if (cycleNumber === 1 && event === "gate") {
     return `${title} · Papercut diorama with a CYCLE 1 · GI BEGINS banner, torii bursting open under 義, and four Tobys including one pink charging toward the arena`

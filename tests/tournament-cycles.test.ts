@@ -264,7 +264,7 @@ test("Cycle 1 Gi countdown and gate copy is distinct Toad God lore with the star
   assert.equal(countdown1.title, "One Moon Remains — Cycle 1 Gi Opens Tomorrow")
   assert.equal(
     countdown1.body,
-    "A single 1 burns in the sun above the rope-sealed torii. Only one moon remains in the sky, and the rope is about to fall. Cycle 1 Gi opens tomorrow, at Dec 31, 7 PM ET (00:00 UTC). Keep your leap righteous—the last night of waiting is almost spent.",
+    "A cracked golden 1 glows on the sealed stone doors, and light leaks through the seam. One crescent moon hangs over the night stairs while the fraying shimenawa holds. Cycle 1 Gi opens tomorrow, at Dec 31, 7 PM ET (00:00 UTC). Keep your leap righteous—the last watch before the gate is almost done.",
   )
   assert.equal(countdown1.targetPath, "/share/cycle/1?event=countdown1&share=1")
   assert.notEqual(countdown1.body, countdown.body)
