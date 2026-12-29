@@ -7,6 +7,7 @@ import {
   cycleNotificationCopy,
   cycleReminderNotification,
   cycleCountdownNotification,
+  cycleCountdown1Notification,
   cycleGateNotification,
   cycleStartAlreadyAnnounced,
   cycleStartNotification,
@@ -16,6 +17,7 @@ import {
   defaultCycle1,
   fallbackTournamentPayload,
   formatCycleDateRange,
+  formatCycleStartLabel,
   formatPotDisplay,
   formatPotShare,
   inCycleWindow,
@@ -74,6 +76,7 @@ test("Cycle 1 live state, countdown, and window filtering", () => {
   assert.equal(inCycleWindow("2027-02-19T00:00:00.000Z", cycle1), false)
   assert.equal(pickCurrentCycle(seasonSchedule(2027), Date.parse("2027-01-10T00:00:00.000Z")).cycleNumber, 1)
   assert.equal(formatCycleDateRange(cycle1), "Jan 1 – Feb 18 UTC")
+  assert.equal(formatCycleStartLabel(cycle1.startsAt), "Dec 31, 7 PM ET (00:00 UTC)")
 })
 
 test("cycle standings sum windowed points and drips and fold linked fids", () => {
@@ -239,9 +242,11 @@ test("Cycle 1 Gi countdown and gate copy is distinct Toad God lore with the star
   assert.equal(countdown.title, "3 Days Remain — Cycle 1 Gi Draws Near")
   assert.equal(
     countdown.body,
-    "The golden 3 still seals the torii. Cycle 1 Gi opens in 3 days, at 2027-01-01 00:00 UTC. The hourglass is turning—keep your leap righteous, for the gate of 義 waits.",
+    "The third sun rises over the rope-sealed torii. Two moons keep watch while three Tobys wait by the pond. Cycle 1 Gi opens in 3 days, at Dec 31, 7 PM ET (00:00 UTC). The hourglass turns—keep your leap righteous, for the gate of 義 is near.",
   )
   assert.match(countdown.body, /3 days/)
+  assert.match(countdown.body, /Dec 31, 7 PM ET \(00:00 UTC\)/)
+  assert.doesNotMatch(countdown.body, /2027-01-01|T00:00:00/)
   assert.equal(countdown.targetPath, "/share/cycle/1?event=countdown&share=1")
   assert.doesNotMatch(countdown.title, /Mist Parts|Pond Ripples|Waters Still/)
 
@@ -254,6 +259,17 @@ test("Cycle 1 Gi countdown and gate copy is distinct Toad God lore with the star
   assert.equal(gate.targetPath, "/share/cycle/1?event=gate&share=1")
   assert.notEqual(gate.title, cycleStartNotification(1).title)
   assert.notEqual(gate.body, countdown.body)
+
+  const countdown1 = cycleCountdown1Notification(1, cycle1.startsAt)
+  assert.equal(countdown1.title, "One Moon Remains — Cycle 1 Gi Opens Tomorrow")
+  assert.equal(
+    countdown1.body,
+    "A single 1 burns in the sun above the rope-sealed torii. Only one moon remains in the sky, and the rope is about to fall. Cycle 1 Gi opens tomorrow, at Dec 31, 7 PM ET (00:00 UTC). Keep your leap righteous—the last night of waiting is almost spent.",
+  )
+  assert.equal(countdown1.targetPath, "/share/cycle/1?event=countdown1&share=1")
+  assert.notEqual(countdown1.body, countdown.body)
+  assert.notEqual(countdown1.body, gate.body)
+  assert.doesNotMatch(countdown1.body, /2027-01-01|T00:00:00/)
 })
 
 test("one-off countdown and gate sends are idempotent, and gate satisfies the Cycle 1 start ping", () => {
@@ -262,11 +278,17 @@ test("one-off countdown and gate sends are idempotent, and gate satisfies the Cy
   const nextMorning = Date.parse("2027-01-01T15:00:00.000Z")
 
   assert.equal(selectCycleOneOffJob(cycle1, "countdown", tonight), "countdown")
+  assert.equal(selectCycleOneOffJob(cycle1, "countdown1", tonight), "countdown1")
   assert.equal(selectCycleOneOffJob(cycle1, "gate", tonight), null)
   assert.equal(selectCycleNotificationJob(cycle1, tonight), null)
 
   const counted: TournamentCycle = { ...cycle1, countdownNotifiedAt: new Date(tonight).toISOString() }
   assert.equal(selectCycleOneOffJob(counted, "countdown", tonight + 1000), null)
+  const oneDay = Date.parse("2026-12-31T00:00:00.000Z")
+  assert.equal(selectCycleOneOffJob(counted, "countdown1", oneDay), "countdown1")
+  const counted1: TournamentCycle = { ...counted, countdown1NotifiedAt: new Date(oneDay).toISOString() }
+  assert.equal(selectCycleOneOffJob(counted1, "countdown1", oneDay + 1000), null)
+  assert.equal(selectCycleOneOffJob(counted1, "countdown1", start), null)
   assert.equal(selectCycleOneOffJob(counted, "gate", start), "gate")
 
   const gated: TournamentCycle = {

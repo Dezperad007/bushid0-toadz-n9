@@ -77,7 +77,7 @@ async function handle(request: NextRequest) {
   const input = await readTriggerInput(request)
   const event = parseCycleOneOffEvent(input.event)
   if (!event) {
-    return NextResponse.json({ error: "event must be countdown or gate" }, { status: 400 })
+    return NextResponse.json({ error: "event must be countdown, countdown1, or gate" }, { status: 400 })
   }
 
   const now = Date.now()
@@ -99,11 +99,13 @@ async function handle(request: NextRequest) {
       sent: false,
       reason: event === "countdown" && cycle.countdownNotifiedAt
         ? "countdown already sent"
-        : event === "gate" && cycle.gateNotifiedAt
-          ? "gate already sent"
-          : event === "countdown"
-            ? "countdown is only available before Cycle 1 Gi starts"
-            : "gate opens only at or after Cycle 1 Gi start",
+        : event === "countdown1" && cycle.countdown1NotifiedAt
+          ? "countdown1 already sent"
+          : event === "gate" && cycle.gateNotifiedAt
+            ? "gate already sent"
+            : event === "countdown" || event === "countdown1"
+              ? `${event} is only available before Cycle 1 Gi starts`
+              : "gate opens only at or after Cycle 1 Gi start",
       event,
       cycleNumber: cycle.cycleNumber,
       title: copy.title,

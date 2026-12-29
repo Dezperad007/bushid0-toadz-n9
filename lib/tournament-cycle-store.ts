@@ -117,9 +117,11 @@ export async function stampCycleNotification(
         ? "end_notified_at"
         : kind === "countdown"
           ? "countdown_notified_at"
-          : kind === "gate"
-            ? "gate_notified_at"
-            : "last_reminder_notified_at"
+          : kind === "countdown1"
+            ? "countdown1_notified_at"
+            : kind === "gate"
+              ? "gate_notified_at"
+              : "last_reminder_notified_at"
   const patch: Record<string, string> = { [column]: at, updated_at: at }
   // Gate-opens also marks the start ping so the next daily cron does not send start again.
   if (kind === "gate" && !cycle.startNotifiedAt) patch.start_notified_at = at

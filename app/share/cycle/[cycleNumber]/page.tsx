@@ -129,6 +129,7 @@ export default async function ShareCyclePage({
           [
             ["start", "Start"],
             ["countdown", "Countdown"],
+            ["countdown1", "1 day"],
             ["gate", "Gate opens"],
             ["reminder", "Reminder"],
             ["end", "End"],

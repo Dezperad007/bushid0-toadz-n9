@@ -80,7 +80,7 @@ export const END_COLLISION_GUARD_MS = 24 * 60 * 60 * 1000
 export type CycleDbStatus = "upcoming" | "active" | "finalized"
 export type CycleLiveState = "upcoming" | "active" | "ended" | "finalized"
 export type CycleNotifyKind = "start" | "end" | "reminder"
-export type CycleOneOffKind = "countdown" | "gate"
+export type CycleOneOffKind = "countdown" | "countdown1" | "gate"
 export type CycleShareEvent = CycleNotifyKind | CycleOneOffKind
 export type CycleStampKind = CycleNotifyKind | CycleOneOffKind
 
@@ -100,6 +100,7 @@ export interface TournamentCycle {
   endNotifiedAt: string | null
   lastReminderNotifiedAt: string | null
   countdownNotifiedAt: string | null
+  countdown1NotifiedAt: string | null
   gateNotifiedAt: string | null
 }
 
@@ -211,6 +212,7 @@ export function seasonSchedule(seasonYear = DEFAULT_SEASON_YEAR): TournamentCycl
       endNotifiedAt: null,
       lastReminderNotifiedAt: null,
       countdownNotifiedAt: null,
+      countdown1NotifiedAt: null,
       gateNotifiedAt: null,
     }
   })
@@ -246,6 +248,7 @@ export function cycleFromRow(row: Record<string, unknown> | null | undefined): T
     endNotifiedAt: (row.end_notified_at ?? row.endNotifiedAt ?? null) as string | null,
     lastReminderNotifiedAt: (row.last_reminder_notified_at ?? row.lastReminderNotifiedAt ?? null) as string | null,
     countdownNotifiedAt: (row.countdown_notified_at ?? row.countdownNotifiedAt ?? null) as string | null,
+    countdown1NotifiedAt: (row.countdown1_notified_at ?? row.countdown1NotifiedAt ?? null) as string | null,
     gateNotifiedAt: (row.gate_notified_at ?? row.gateNotifiedAt ?? null) as string | null,
   }
 }
@@ -404,6 +407,31 @@ export function formatCycleDateRange(cycle: TournamentCycle): string {
   return `${start.toLocaleDateString("en-US", opts)} – ${end.toLocaleDateString("en-US", opts)} UTC`
 }
 
+/** Readable Cycle start for notification and share copy, e.g. Dec 31, 7 PM ET (00:00 UTC). */
+export function formatCycleStartLabel(startsAt: string): string {
+  const ms = Date.parse(startsAt)
+  if (!Number.isFinite(ms)) return "Dec 31, 7 PM ET (00:00 UTC)"
+  const date = new Date(ms)
+  const etParts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/New_York",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  }).formatToParts(date)
+  const pick = (type: Intl.DateTimeFormatPartTypes) => etParts.find((part) => part.type === type)?.value || ""
+  const minute = pick("minute")
+  const etTime = minute === "00" ? `${pick("hour")} ${pick("dayPeriod")}` : `${pick("hour")}:${minute} ${pick("dayPeriod")}`
+  const utc = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "UTC",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(date)
+  return `${pick("month")} ${pick("day")}, ${etTime} ET (${utc} UTC)`
+}
+
 export function formatPotDisplay(cycle: TournamentCycle): string {
   const label = (cycle.potLabel || "").trim()
   if (label && label.toUpperCase() !== "TBD") return label
@@ -499,15 +527,25 @@ export function cycleReminderNotification(
 
 export function cycleCountdownNotification(cycleNumber: number, startsAt?: string): CycleNotificationCopy {
   const n = clampCycleNumber(cycleNumber)
-  const startLabel = startsAt
-    ? startsAt.replace(/\.000Z$/, " UTC").replace("T", " ").replace(/:00 UTC$/, " UTC")
-    : "2027-01-01 00:00 UTC"
+  const startLabel = formatCycleStartLabel(startsAt || defaultCycle1().startsAt)
   return {
     kind: "countdown",
     cycleNumber: n,
     title: `3 Days Remain — ${cycleDisplayName(n)} Draws Near`,
-    body: `The golden 3 still seals the torii. ${cycleDisplayName(n)} opens in 3 days, at ${startLabel}. The hourglass is turning—keep your leap righteous, for the gate of 義 waits.`,
+    body: `The third sun rises over the rope-sealed torii. Two moons keep watch while three Tobys wait by the pond. ${cycleDisplayName(n)} opens in 3 days, at ${startLabel}. The hourglass turns—keep your leap righteous, for the gate of 義 is near.`,
     targetPath: cycleNotificationTargetPath(n, "countdown"),
+  }
+}
+
+export function cycleCountdown1Notification(cycleNumber: number, startsAt?: string): CycleNotificationCopy {
+  const n = clampCycleNumber(cycleNumber)
+  const startLabel = formatCycleStartLabel(startsAt || defaultCycle1().startsAt)
+  return {
+    kind: "countdown1",
+    cycleNumber: n,
+    title: `One Moon Remains — ${cycleDisplayName(n)} Opens Tomorrow`,
+    body: `A single 1 burns in the sun above the rope-sealed torii. Only one moon remains in the sky, and the rope is about to fall. ${cycleDisplayName(n)} opens tomorrow, at ${startLabel}. Keep your leap righteous—the last night of waiting is almost spent.`,
+    targetPath: cycleNotificationTargetPath(n, "countdown1"),
   }
 }
 
@@ -530,6 +568,7 @@ export function cycleNotificationCopy(
   if (kind === "start") return cycleStartNotification(cycle.cycleNumber, { potLabel: cycle.potLabel, split: cycle.payoutSplit })
   if (kind === "end") return cycleEndNotification(cycle.cycleNumber, { split: cycle.payoutSplit })
   if (kind === "countdown") return cycleCountdownNotification(cycle.cycleNumber, cycle.startsAt)
+  if (kind === "countdown1") return cycleCountdown1Notification(cycle.cycleNumber, cycle.startsAt)
   if (kind === "gate") return cycleGateNotification(cycle.cycleNumber)
   const remaining = timeRemaining(cycle, now)
   return cycleReminderNotification(cycle.cycleNumber, {
@@ -540,7 +579,7 @@ export function cycleNotificationCopy(
 }
 
 export function parseCycleOneOffEvent(value: unknown): CycleOneOffKind | null {
-  return value === "countdown" || value === "gate" ? value : null
+  return value === "countdown" || value === "countdown1" || value === "gate" ? value : null
 }
 
 /** Gate-opens satisfies the Cycle 1 start ping so the next daily cron does not send start again. */
@@ -558,6 +597,11 @@ export function selectCycleOneOffJob(
     if (cycle.countdownNotifiedAt) return null
     if (now >= utcMs(cycle.startsAt)) return null
     return "countdown"
+  }
+  if (event === "countdown1") {
+    if (cycle.countdown1NotifiedAt) return null
+    if (now >= utcMs(cycle.startsAt)) return null
+    return "countdown1"
   }
   if (cycle.gateNotifiedAt) return null
   if (now < utcMs(cycle.startsAt)) return null
@@ -615,6 +659,7 @@ export const CYCLE_1_SHARE_IMAGES = {
   reminder2: "/images/cycles/cycle-1-reminder-2.jpg",
   end: "/images/cycles/cycle-1-end.jpg",
   countdown: "/images/cycles/cycle-1-countdown.jpg",
+  countdown1: "/images/cycles/cycle-1-countdown-1day.jpg",
   gate: "/images/cycles/cycle-1-gate-opens.jpg",
 } as const
 export const CYCLE_SHARE_IMAGE_WIDTH = 1280
@@ -623,14 +668,19 @@ export const CYCLE_1_ONE_OFF_IMAGE_WIDTH = 1200
 export const CYCLE_1_ONE_OFF_IMAGE_HEIGHT = 630
 
 export function cycleShareImageSize(cycleNumber: number, event: CycleShareEvent): { width: number; height: number } {
-  if (clampCycleNumber(cycleNumber) === 1 && (event === "countdown" || event === "gate")) {
+  if (clampCycleNumber(cycleNumber) === 1 && (event === "countdown" || event === "countdown1" || event === "gate")) {
     return { width: CYCLE_1_ONE_OFF_IMAGE_WIDTH, height: CYCLE_1_ONE_OFF_IMAGE_HEIGHT }
   }
   return { width: CYCLE_SHARE_IMAGE_WIDTH, height: CYCLE_SHARE_IMAGE_HEIGHT }
 }
 
 export function parseCycleShareEvent(value: unknown): CycleShareEvent {
-  return value === "reminder" || value === "end" || value === "start" || value === "countdown" || value === "gate"
+  return value === "reminder" ||
+    value === "end" ||
+    value === "start" ||
+    value === "countdown" ||
+    value === "countdown1" ||
+    value === "gate"
     ? value
     : "start"
 }
@@ -640,6 +690,7 @@ export function cycleShareCopy(cycleNumber: number, event: CycleShareEvent) {
   if (event === "end") return cycleEndNotification(n)
   if (event === "reminder") return cycleReminderNotification(n)
   if (event === "countdown") return cycleCountdownNotification(n, defaultCycle1().startsAt)
+  if (event === "countdown1") return cycleCountdown1Notification(n, defaultCycle1().startsAt)
   if (event === "gate") return cycleGateNotification(n)
   return cycleStartNotification(n)
 }
@@ -679,6 +730,7 @@ export function cycleShareImagePath(
     return variant === 2 ? CYCLE_1_SHARE_IMAGES.reminder2 : CYCLE_1_SHARE_IMAGES.reminder
   }
   if (n === 1 && event === "countdown") return CYCLE_1_SHARE_IMAGES.countdown
+  if (n === 1 && event === "countdown1") return CYCLE_1_SHARE_IMAGES.countdown1
   if (n === 1 && event === "gate") return CYCLE_1_SHARE_IMAGES.gate
   if (n === 1) return event === "end" ? CYCLE_1_SHARE_IMAGES.end : CYCLE_1_SHARE_IMAGES.start
   const variant = event === "reminder" ? `&art=${cycleReminderArtVariant(n, { variant: art, now })}` : ""
@@ -693,7 +745,10 @@ export function cycleShareImageAlt(
 ): string {
   const title = cycleShareTitle(cycleNumber, event)
   if (cycleNumber === 1 && event === "countdown") {
-    return `${title} · Stained-glass torii sealed by a huge golden 3, with CYCLE 1 · GI and 3 DAYS plaques, three Tobys, and an hourglass`
+    return `${title} · Vintage Japanese risograph travel poster with a giant 3 in a golden sun above a rope-sealed torii, two moons, mountains, glowing rune stones, Taboshi leaf, hourglass, patience triangle, three Tobys, and CYCLE 1 · GI and 3 DAYS plaques`
+  }
+  if (cycleNumber === 1 && event === "countdown1") {
+    return `${title} · Vintage Japanese risograph travel poster with a giant 1 in the sun above a rope-sealed torii, a single moon, mountains, glowing rune stones, Taboshi leaf, hourglass, patience triangle, three Tobys, and CYCLE 1 · GI and 1 DAY plaques`
   }
   if (cycleNumber === 1 && event === "gate") {
     return `${title} · Papercut diorama with a CYCLE 1 · GI BEGINS banner, torii bursting open under 義, and four Tobys including one pink charging toward the arena`

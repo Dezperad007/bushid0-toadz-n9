@@ -7,6 +7,7 @@ begin;
 
 alter table public.tournament_cycles
   add column if not exists countdown_notified_at timestamptz,
+  add column if not exists countdown1_notified_at timestamptz,
   add column if not exists gate_notified_at timestamptz;
 
 commit;
