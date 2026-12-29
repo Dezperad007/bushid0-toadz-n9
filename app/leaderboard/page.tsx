@@ -15,7 +15,7 @@ import { useAppWallet } from "@/components/wallet/app-wallet-provider"
 import { authFetch } from "@/lib/auth-fetch"
 import { formatLastActive, formatPlayTime, liveStreakDays } from "@/lib/leaderboard-format"
 import { CycleLeaderboardPanel } from "@/components/cycle-leaderboard-panel"
-import { cycleDisplayName } from "@/lib/tournament-cycles"
+import { cycleDisplayName, defaultCycle1, pickCurrentCycle, seasonSchedule } from "@/lib/tournament-cycles"
 import { LeaderboardRankBadge } from "@/components/leaderboard-rank-badge"
 
 interface LeaderboardUser {
@@ -85,12 +85,22 @@ function LeaderboardContent() {
   const [currentUserPosition, setCurrentUserPosition] = useState<LeaderboardUser | null>(null)
   const tabParam = searchParams.get("tab")
   const [boardTab, setBoardTab] = useState<"cycle" | "alltime">(tabParam === "alltime" ? "alltime" : "cycle")
+  const [cycleLabel, setCycleLabel] = useState(() => cycleDisplayName(pickCurrentCycle(seasonSchedule()).cycleNumber || defaultCycle1().cycleNumber))
   const selectBoardTab = (next: "cycle" | "alltime") => {
     setBoardTab(next)
     const params = new URLSearchParams(searchParams.toString())
     params.set("tab", next)
     router.replace(`/leaderboard?${params.toString()}`, { scroll: false })
   }
+
+  useEffect(() => {
+    void fetch("/api/tournament?meta=1")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data?.cycle?.cycleNumber) setCycleLabel(cycleDisplayName(data.cycle.cycleNumber))
+      })
+      .catch(() => {})
+  }, [])
 
   // Edit profile state
   const [showEditProfile, setShowEditProfile] = useState(false)
@@ -348,7 +358,7 @@ function LeaderboardContent() {
 
             <div className="text-sm text-sky-100/60 mb-4 text-pretty">
               {boardTab === "cycle"
-                ? `${cycleDisplayName(1)} of 7. Play Super Toby, stack points, and claim drips before the waters still.`
+                ? `${cycleLabel} of 7. Play Super Toby, stack points, and claim drips before the waters still.`
                 : "the toadgang, ranked by points. patience is rewarded. 🔺"}
             </div>
 
@@ -368,7 +378,7 @@ function LeaderboardContent() {
                     : "text-[#fff1b8] hover:bg-[#e0b23a]/10"
                 }`}
               >
-                {cycleDisplayName(1)}
+                {cycleLabel}
               </button>
               <button
                 type="button"

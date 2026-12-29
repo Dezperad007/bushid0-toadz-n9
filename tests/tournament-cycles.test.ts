@@ -2,6 +2,8 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import {
   aggregateCycleStandings,
+  CYCLE_SCORE_WEIGHTS,
+  cycleActivityWeight,
   computeTop3Payouts,
   cycleEndNotification,
   cycleNotificationCopy,
@@ -23,6 +25,12 @@ import {
   inCycleWindow,
   liveCycleState,
   pickCurrentCycle,
+  cycleReminderArtVariant,
+  cycleShareEventReleased,
+  cycleXIntentLength,
+  latestReleasedCycleShareEvent,
+  resolvePublicCycleShareEvent,
+  cycleReviewHost,
   seasonSchedule,
   selectCycleNotificationJob,
   selectCycleOneOffJob,
@@ -99,13 +107,46 @@ test("cycle standings sum windowed points and drips and fold linked fids", () =>
   const rows = aggregateCycleStandings(activities, claims, profiles, cycle1)
   assert.equal(rows.length, 2)
   assert.equal(rows[0].fid, 10)
-  assert.equal(rows[0].cyclePoints, 50)
+  assert.equal(rows[0].cyclePoints, 210)
   assert.equal(rows[0].dripCount, 1)
   assert.equal(rows[0].highScore, 800)
   assert.equal(rows[0].gamesPlayed, 1)
   assert.equal(rows[1].fid, 20)
-  assert.equal(rows[1].cyclePoints, 25)
+  assert.equal(rows[1].cyclePoints, 6)
   assert.equal(rows[1].dripCount, 0)
+})
+
+test("cycle score weights Super Toby, reveals, and shares without changing tie-break inputs", () => {
+  assert.equal(CYCLE_SCORE_WEIGHTS.game, 5)
+  assert.equal(CYCLE_SCORE_WEIGHTS.revealAndShare, 0.25)
+  assert.equal(CYCLE_SCORE_WEIGHTS.default, 1)
+  assert.equal(cycleActivityWeight("game_score"), 5)
+  assert.equal(cycleActivityWeight("market_refresh"), 0.25)
+  assert.equal(cycleActivityWeight("app_share"), 0.25)
+  assert.equal(cycleActivityWeight("claim_share"), 0.25)
+  assert.equal(cycleActivityWeight("daily_login"), 1)
+  assert.equal(cycleActivityWeight("make_good"), 1)
+  assert.equal(cycleActivityWeight("weekly_reset"), 0)
+  assert.equal(cycleActivityWeight("game_session"), 0)
+  assert.equal(cycleActivityWeight("wallet_auth"), 0)
+
+  const profiles: CycleProfileRow[] = [{ fid: 7, is_primary: true, display_name: "Weighed" }]
+  const rows = aggregateCycleStandings(
+    [
+      { fid: 7, activity_type: "game_score", points_earned: 10, created_at: "2027-01-02T00:00:00.000Z", metadata: { score: 50 } },
+      { fid: 7, activity_type: "market_refresh", points_earned: 100, created_at: "2027-01-02T01:00:00.000Z" },
+      { fid: 7, activity_type: "app_share", points_earned: 100, created_at: "2027-01-02T02:00:00.000Z" },
+      { fid: 7, activity_type: "claim_share", points_earned: 75, created_at: "2027-01-02T03:00:00.000Z" },
+      { fid: 7, activity_type: "daily_login", points_earned: 25, created_at: "2027-01-02T04:00:00.000Z" },
+      { fid: 7, activity_type: "game_session", points_earned: 0, created_at: "2027-01-02T05:00:00.000Z" },
+    ],
+    [],
+    profiles,
+    cycle1,
+  )
+  // 10*5 + 100*0.25 + 100*0.25 + 75*0.25 + 25 = 50 + 25 + 25 + 18.75 + 25 = 143.75 -> 144
+  assert.equal(rows[0].cyclePoints, 144)
+  assert.equal(rows[0].highScore, 50)
 })
 
 test("tie-break uses drips, then Super Toby high score, then earliest event", () => {
@@ -204,11 +245,11 @@ test("cycle start, end, and weekly reminder copy uses the drafted Toad God lore"
   const week = 7 * 24 * 60 * 60 * 1000
   assert.equal(
     cycleNotificationCopy("reminder", cycle1, startMs + week).targetPath,
-    "/share/cycle/1?event=reminder&share=1&art=2",
+    "/share/cycle/1?event=reminder&share=1&art=1",
   )
   assert.equal(
     cycleNotificationCopy("reminder", cycle1, startMs + 2 * week).targetPath,
-    "/share/cycle/1?event=reminder&share=1&art=1",
+    "/share/cycle/1?event=reminder&share=1&art=2",
   )
 })
 
@@ -308,4 +349,59 @@ test("one-off countdown and gate sends are idempotent, and gate satisfies the Cy
   assert.equal(selectCycleNotificationJob(gated, nextMorning), null)
   assert.equal(selectCycleNotificationJob({ ...cycle1, gateNotifiedAt: cycle1.startsAt }, nextMorning), null)
   assert.equal(selectCycleNotificationJob(cycle1, nextMorning), "start")
+})
+
+test("weekly reminders anchor to cycle start, use week-1 Sumi-e, and keep singular day wording", () => {
+  const start = Date.parse(cycle1.startsAt)
+  const day = 24 * 60 * 60 * 1000
+  const started: TournamentCycle = { ...cycle1, startNotifiedAt: cycle1.startsAt }
+  const lateStamp: TournamentCycle = {
+    ...started,
+    lastReminderNotifiedAt: new Date(start + 7 * day + 15 * 60 * 60 * 1000).toISOString(),
+  }
+  assert.equal(selectCycleNotificationJob(lateStamp, start + 14 * day), "reminder")
+  assert.equal(cycleReminderArtVariant(1, { now: start + 7 * day, startsAt: cycle1.startsAt }), 1)
+  assert.equal(cycleReminderArtVariant(1, { now: start + 14 * day, startsAt: cycle1.startsAt }), 2)
+  assert.match(cycleReminderNotification(1, { daysRemaining: 1 }).body, /1 day remains/)
+  assert.doesNotMatch(cycleReminderNotification(1, { daysRemaining: 1 }).body, /1 day remain\./)
+  assert.match(cycleReminderNotification(1, { daysRemaining: 2 }).body, /2 days remain/)
+  const end = Date.parse(cycle1.endsAt)
+  assert.equal(selectCycleNotificationJob(started, end - day + 1000), null)
+})
+
+test("production share events stay hidden until stamped or their natural time", () => {
+  const tonight = Date.parse("2026-12-29T04:00:00.000Z")
+  const releasedCountdown: TournamentCycle = { ...cycle1, countdownNotifiedAt: new Date(tonight).toISOString() }
+  assert.equal(cycleShareEventReleased(cycle1, "countdown", tonight), false)
+  assert.equal(cycleShareEventReleased(releasedCountdown, "countdown", tonight), true)
+  assert.equal(cycleShareEventReleased(releasedCountdown, "countdown1", tonight), false)
+  assert.equal(resolvePublicCycleShareEvent("countdown1", releasedCountdown, tonight, false), "countdown")
+  assert.equal(resolvePublicCycleShareEvent("countdown1", releasedCountdown, tonight, true), "countdown1")
+  assert.equal(latestReleasedCycleShareEvent(releasedCountdown, tonight), "countdown")
+  assert.equal(cycleShareEventReleased(cycle1, "gate", Date.parse(cycle1.startsAt)), true)
+  assert.equal(cycleShareEventReleased(cycle1, "end", Date.parse(cycle1.endsAt)), true)
+  assert.equal(cycleShareEventReleased(cycle1, "reminder", Date.parse(cycle1.startsAt) + 8 * 24 * 60 * 60 * 1000), false)
+  assert.equal(cycleReviewHost("bushidotoadz.world"), false)
+  assert.equal(cycleReviewHost("bushido.vercel.app"), true)
+  assert.equal(cycleReviewHost("localhost:3000"), true)
+})
+
+test("gap after a cycle ends keeps that cycle current until the next start", () => {
+  const cycles = seasonSchedule(2027)
+  const gap = Date.parse(cycles[0].endsAt) + 24 * 60 * 60 * 1000
+  assert.equal(pickCurrentCycle(cycles, gap).cycleNumber, 1)
+  assert.equal(pickCurrentCycle(cycles, Date.parse(cycles[1].startsAt)).cycleNumber, 2)
+})
+
+test("short Farcaster and X copy stays inside channel limits", () => {
+  for (const event of ["start", "countdown", "countdown1", "gate", "reminder", "end"] as const) {
+    const copy = cycleNotificationCopy(event, cycle1, Date.parse(cycle1.startsAt) + 7 * 24 * 60 * 60 * 1000)
+    assert.ok(copy.shortTitle.length <= 32, copy.shortTitle)
+    assert.ok(copy.shortBody.length <= 128, copy.shortBody)
+    assert.doesNotMatch(copy.shortTitle, /…/)
+    assert.doesNotMatch(copy.shortBody, /…/)
+    assert.ok(cycleXIntentLength(copy.xText) <= 280, `${event} ${cycleXIntentLength(copy.xText)}`)
+    assert.ok(copy.castText.length <= 320, copy.castText)
+  }
+  assert.match(cycleCountdown1Notification(1, cycle1.startsAt).shortBody, /Dec 31, 7 PM ET/)
 })

@@ -8,7 +8,7 @@ import {
   timeRemaining,
   type CycleStanding,
 } from "@/lib/tournament-cycles"
-import { loadCycleStandings, resolveCurrentCycle } from "@/lib/tournament-cycle-store"
+import { loadCyclePayouts, loadCycleStandings, resolveCurrentCycle } from "@/lib/tournament-cycle-store"
 
 export const dynamic = "force-dynamic"
 
@@ -62,8 +62,23 @@ export async function GET(request: NextRequest) {
       )
     }
 
-    const standings = state === "upcoming" ? [] : await loadCycleStandings(cycle)
-    const payouts = computeTop3Payouts(standings, cycle)
+    let standings: CycleStanding[] = []
+    if (state !== "upcoming") {
+      try {
+        standings = await loadCycleStandings(cycle)
+      } catch (err) {
+        const message = err instanceof Error ? err.message : "Cycle standings failed"
+        return NextResponse.json(
+          { error: "The Cycle board could not load. Try again.", detail: message },
+          { status: 503, headers: { "Cache-Control": "no-store" } },
+        )
+      }
+    }
+    const recorded = state === "ended" || state === "finalized" ? await loadCyclePayouts(cycle) : []
+    const payouts = recorded.length ? recorded : computeTop3Payouts(standings, cycle)
+    const pastCycles = loaded.cycles
+      .filter((row) => Date.parse(row.endsAt) <= now)
+      .map((row) => row.cycleNumber)
 
     let currentUser: ReturnType<typeof publicStanding> | (CycleStanding & { points: number }) | null = null
     if (meOnly) {
@@ -102,6 +117,7 @@ export async function GET(request: NextRequest) {
         countdown,
         potDisplay,
         payouts,
+        pastCycles,
         users,
         totalUsers: standings.length,
         totalMatches: filtered.length,

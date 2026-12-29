@@ -9,9 +9,14 @@ import {
   type CycleActivityRow,
   type CycleClaimRow,
   type CycleProfileRow,
+  type CyclePayoutShare,
+  type CycleShareEvent,
   type CycleStampKind,
   type CycleStanding,
   type TournamentCycle,
+  computeTop3Payouts,
+  cycleReminderWeekDueAt,
+  formatPotShare,
 } from "@/lib/tournament-cycles"
 
 const PAGE = 1000
@@ -68,71 +73,191 @@ export async function loadTournamentCycles(): Promise<{ cycles: TournamentCycle[
 
 export async function loadCycleStandings(cycle: TournamentCycle): Promise<CycleStanding[]> {
   const client = db()
-  if (!client) return []
-  try {
-    const [activities, claims, profiles] = await Promise.all([
-      pageAll<CycleActivityRow>((from, to) =>
-        client
-          .from("user_activities")
-          .select("fid, activity_type, points_earned, created_at, metadata")
-          .gte("created_at", cycle.startsAt)
-          .lt("created_at", cycle.endsAt)
-          .order("created_at", { ascending: true })
-          .range(from, to),
-      ),
-      pageAll<CycleClaimRow>((from, to) =>
-        client
-          .from("token_claims")
-          .select("fid, claimed_at, created_at")
-          .gte("claimed_at", cycle.startsAt)
-          .lt("claimed_at", cycle.endsAt)
-          .order("claimed_at", { ascending: true })
-          .range(from, to),
-      ),
-      pageAll<CycleProfileRow>((from, to) =>
-        client
-          .from("user_profiles")
-          .select("fid, is_primary, linked_fid, wallet_address, username, display_name, custom_display_name, pfp_url, custom_pfp_url")
-          .range(from, to),
-      ),
-    ])
-    return aggregateCycleStandings(activities, claims, profiles, cycle)
-  } catch (err) {
-    console.warn("[cycles] standings fallback:", err instanceof Error ? err.message : err)
-    return []
-  }
+  if (!client) throw new Error("Cycle standings are unavailable")
+  const timed = Promise.all([
+    pageAll<CycleActivityRow>((from, to) =>
+      client
+        .from("user_activities")
+        .select("fid, activity_type, points_earned, created_at, metadata")
+        .gte("created_at", cycle.startsAt)
+        .lt("created_at", cycle.endsAt)
+        .order("created_at", { ascending: true })
+        .range(from, to),
+    ),
+    pageAll<CycleClaimRow>((from, to) =>
+      client
+        .from("token_claims")
+        .select("fid, claimed_at, created_at")
+        .gte("claimed_at", cycle.startsAt)
+        .lt("claimed_at", cycle.endsAt)
+        .order("claimed_at", { ascending: true })
+        .range(from, to),
+    ),
+    pageAll<CycleProfileRow>((from, to) =>
+      client
+        .from("user_profiles")
+        .select("fid, is_primary, linked_fid, wallet_address, username, display_name, custom_display_name, pfp_url, custom_pfp_url")
+        .range(from, to),
+    ),
+  ])
+  const result = await Promise.race([
+    timed,
+    new Promise<never>((_, reject) => setTimeout(() => reject(new Error("Cycle standings timed out")), 8000)),
+  ])
+  const [activities, claims, profiles] = result
+  return aggregateCycleStandings(activities, claims, profiles, cycle)
+}
+
+function stampColumn(kind: CycleStampKind): string {
+  if (kind === "start") return "start_notified_at"
+  if (kind === "end") return "end_notified_at"
+  if (kind === "countdown") return "countdown_notified_at"
+  if (kind === "countdown1") return "countdown1_notified_at"
+  if (kind === "gate") return "gate_notified_at"
+  return "last_reminder_notified_at"
+}
+
+function telegramColumn(kind: CycleShareEvent): string {
+  if (kind === "start") return "start_telegram_at"
+  if (kind === "end") return "end_telegram_at"
+  if (kind === "countdown") return "countdown_telegram_at"
+  if (kind === "countdown1") return "countdown1_telegram_at"
+  if (kind === "gate") return "gate_telegram_at"
+  return "reminder_telegram_at"
 }
 
 export async function stampCycleNotification(
   cycle: TournamentCycle,
   kind: CycleStampKind,
   at = new Date().toISOString(),
+  now = Date.now(),
 ): Promise<boolean> {
   const client = db()
   if (!client || cycle.id == null) return false
-  const column =
-    kind === "start"
-      ? "start_notified_at"
-      : kind === "end"
-        ? "end_notified_at"
-        : kind === "countdown"
-          ? "countdown_notified_at"
-          : kind === "countdown1"
-            ? "countdown1_notified_at"
-            : kind === "gate"
-              ? "gate_notified_at"
-              : "last_reminder_notified_at"
+  const column = stampColumn(kind)
   const patch: Record<string, string> = { [column]: at, updated_at: at }
-  // Gate-opens also marks the start ping so the next daily cron does not send start again.
   if (kind === "gate" && !cycle.startNotifiedAt) patch.start_notified_at = at
   let query = client.from("tournament_cycles").update(patch).eq("id", cycle.id)
-  if (kind !== "reminder") query = query.is(column, null)
+  if (kind === "reminder") {
+    const dueAt = cycleReminderWeekDueAt(cycle, now)
+    if (dueAt == null) return false
+    query = query.or(`${column}.is.null,${column}.lt.${new Date(dueAt).toISOString()}`)
+  } else {
+    query = query.is(column, null)
+  }
   const { data, error } = await query.select("id")
   if (error) {
     console.warn("[cycles] stamp failed:", error.message)
     return false
   }
   return !!(data && data.length)
+}
+
+export async function releaseCycleNotification(cycle: TournamentCycle, kind: CycleStampKind): Promise<void> {
+  const client = db()
+  if (!client || cycle.id == null) return
+  const column = stampColumn(kind)
+  const patch: Record<string, string | null> = { [column]: null, updated_at: new Date().toISOString() }
+  if (kind === "gate") patch.start_notified_at = cycle.startNotifiedAt
+  const { error } = await client.from("tournament_cycles").update(patch).eq("id", cycle.id)
+  if (error) console.warn("[cycles] release failed:", error.message)
+}
+
+export async function stampCycleTelegram(
+  cycle: TournamentCycle,
+  kind: CycleShareEvent,
+  at = new Date().toISOString(),
+): Promise<boolean> {
+  const client = db()
+  if (!client || cycle.id == null) return false
+  const column = telegramColumn(kind)
+  const { data, error } = await client
+    .from("tournament_cycles")
+    .update({ [column]: at, updated_at: at })
+    .eq("id", cycle.id)
+    .is(column, null)
+    .select("id")
+  if (error) {
+    console.warn("[cycles] telegram stamp failed:", error.message)
+    return false
+  }
+  return !!(data && data.length)
+}
+
+export async function releaseCycleTelegram(cycle: TournamentCycle, kind: CycleShareEvent): Promise<void> {
+  const client = db()
+  if (!client || cycle.id == null) return
+  const column = telegramColumn(kind)
+  const { error } = await client
+    .from("tournament_cycles")
+    .update({ [column]: null, updated_at: new Date().toISOString() })
+    .eq("id", cycle.id)
+  if (error) console.warn("[cycles] telegram release failed:", error.message)
+}
+
+export async function loadCyclePayouts(cycle: TournamentCycle): Promise<CyclePayoutShare[]> {
+  const client = db()
+  if (!client || cycle.id == null) return []
+  const { data, error } = await client
+    .from("tournament_cycle_payouts")
+    .select("rank, fid, cycle_points, share_pct, payout_amount, display_name")
+    .eq("cycle_id", cycle.id)
+    .order("rank")
+  if (error || !data?.length) return []
+  return data.map((row) => {
+    const rank = (row.rank === 2 || row.rank === 3 ? row.rank : 1) as 1 | 2 | 3
+    const sharePct = Number(row.share_pct) || 0
+    return {
+      rank,
+      sharePct,
+      fid: row.fid == null ? null : Number(row.fid),
+      displayName: (row.display_name as string | null) ?? null,
+      cyclePoints: Number(row.cycle_points) || 0,
+      dripCount: 0,
+      payoutAmount: row.payout_amount == null ? null : Number(row.payout_amount),
+      payoutLabel: formatPotShareSafe(sharePct, cycle),
+    }
+  })
+}
+
+function formatPotShareSafe(sharePct: number, cycle: TournamentCycle): string {
+  return formatPotShare(sharePct, cycle.potAmount, cycle.potToken)
+}
+
+/** Record the final top 3. Idempotent. Does not send funds. */
+export async function recordCycleFinalResults(cycle: TournamentCycle): Promise<{ recorded: boolean; winners: CyclePayoutShare[] }> {
+  const client = db()
+  if (!client || cycle.id == null) return { recorded: false, winners: [] }
+  const existing = await loadCyclePayouts(cycle)
+  if (existing.length >= 3) {
+    await client.from("tournament_cycles").update({ status: "ended", updated_at: new Date().toISOString() }).eq("id", cycle.id)
+    return { recorded: true, winners: existing }
+  }
+  const standings = await loadCycleStandings(cycle)
+  const winners = computeTop3Payouts(standings, cycle)
+  const rows = winners
+    .filter((row) => row.fid != null)
+    .map((row) => ({
+      cycle_id: cycle.id,
+      rank: row.rank,
+      fid: row.fid,
+      display_name: row.displayName,
+      cycle_points: row.cyclePoints,
+      share_pct: row.sharePct,
+      payout_amount: row.payoutAmount,
+      pot_token: cycle.potToken,
+      status: "pending",
+      updated_at: new Date().toISOString(),
+    }))
+  if (rows.length) {
+    const { error } = await client.from("tournament_cycle_payouts").upsert(rows, { onConflict: "cycle_id,rank" })
+    if (error) {
+      console.warn("[cycles] payout record failed:", error.message)
+      return { recorded: false, winners }
+    }
+  }
+  await client.from("tournament_cycles").update({ status: "ended", updated_at: new Date().toISOString() }).eq("id", cycle.id)
+  return { recorded: true, winners }
 }
 
 export async function resolveCurrentCycle(now = Date.now()): Promise<{

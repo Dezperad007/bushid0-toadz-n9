@@ -62,7 +62,8 @@ export function cycleReminderArtVariant(
   if (explicit) return explicit
   if (clampCycleNumber(cycleNumber) !== 1) return 1
   const startsAt = opts.startsAt || defaultCycle1().startsAt
-  return cycleWeekIndex(startsAt, opts.now ?? Date.now()) % 2 === 0 ? 1 : 2
+  const week = Math.max(1, cycleWeekIndex(startsAt, opts.now ?? Date.now()))
+  return week % 2 === 1 ? 1 : 2
 }
 
 export function cycleNotificationTargetPath(
@@ -74,10 +75,44 @@ export function cycleNotificationTargetPath(
   const variant = kind === "reminder" && n === 1 && art ? `&art=${art}` : ""
   return `/share/cycle/${n}?event=${kind}&share=1${variant}`
 }
+/**
+ * Cycle leaderboard weights only. All-Time points and claimable points stay unweighted.
+ * Super Toby game scores count 5x. Daily reveals and share rewards count 0.25x.
+ * Every other positive activity, including logins, counts 1x.
+ */
+export const CYCLE_SCORE_WEIGHTS = {
+  game: 5,
+  revealAndShare: 0.25,
+  default: 1,
+} as const
+
+export const CYCLE_SCORE_GAME_TYPES = ["game_score"] as const
+export const CYCLE_SCORE_REVEAL_TYPES = ["market_refresh"] as const
+export const CYCLE_SCORE_SHARE_TYPES = ["app_share", "claim_share"] as const
+export const CYCLE_SCORE_EXCLUDED_TYPES = ["weekly_reset", "game_session", "wallet_auth"] as const
+
+export function cycleActivityWeight(activityType: string | null | undefined): number {
+  const type = String(activityType || "")
+  if ((CYCLE_SCORE_EXCLUDED_TYPES as readonly string[]).includes(type)) return 0
+  if ((CYCLE_SCORE_GAME_TYPES as readonly string[]).includes(type)) return CYCLE_SCORE_WEIGHTS.game
+  if (
+    (CYCLE_SCORE_REVEAL_TYPES as readonly string[]).includes(type) ||
+    (CYCLE_SCORE_SHARE_TYPES as readonly string[]).includes(type)
+  ) {
+    return CYCLE_SCORE_WEIGHTS.revealAndShare
+  }
+  return CYCLE_SCORE_WEIGHTS.default
+}
+
+export function weightedCyclePoints(activityType: string | null | undefined, pointsEarned: number | null | undefined): number {
+  const pts = Math.max(0, Number(pointsEarned) || 0)
+  return pts * cycleActivityWeight(activityType)
+}
+
 export const WEEKLY_REMINDER_MS = 7 * 24 * 60 * 60 * 1000
 export const END_COLLISION_GUARD_MS = 24 * 60 * 60 * 1000
 
-export type CycleDbStatus = "upcoming" | "active" | "finalized"
+export type CycleDbStatus = "upcoming" | "active" | "ended" | "finalized"
 export type CycleLiveState = "upcoming" | "active" | "ended" | "finalized"
 export type CycleNotifyKind = "start" | "end" | "reminder"
 export type CycleOneOffKind = "countdown" | "countdown1" | "gate"
@@ -102,6 +137,12 @@ export interface TournamentCycle {
   countdownNotifiedAt: string | null
   countdown1NotifiedAt: string | null
   gateNotifiedAt: string | null
+  countdownTelegramAt: string | null
+  countdown1TelegramAt: string | null
+  gateTelegramAt: string | null
+  startTelegramAt: string | null
+  reminderTelegramAt: string | null
+  endTelegramAt: string | null
 }
 
 export interface CycleActivityRow {
@@ -161,7 +202,68 @@ export interface CycleNotificationCopy {
   cycleNumber: number
   title: string
   body: string
+  shortTitle: string
+  shortBody: string
+  xText: string
+  castText: string
   targetPath: string
+}
+
+export const X_INTENT_LIMIT = 280
+export const X_URL_WEIGHT = 23
+export const FARCASTER_CAST_LIMIT = 320
+export const FARCASTER_TITLE_LIMIT = 32
+export const FARCASTER_BODY_LIMIT = 128
+
+export function cycleXIntentLength(text: string): number {
+  return Array.from(text).length + 1 + X_URL_WEIGHT
+}
+
+export function cycleShortCopy(
+  kind: CycleShareEvent,
+  cycleNumber: number,
+  startLabel?: string,
+): { shortTitle: string; shortBody: string; xText: string; castText: string } {
+  const n = clampCycleNumber(cycleNumber)
+  const name = cycleDisplayName(n)
+  const start = startLabel || formatCycleStartLabel(defaultCycle1().startsAt)
+  const copy =
+    kind === "countdown"
+      ? {
+          shortTitle: `3 Days — ${name}`,
+          shortBody: `Opens ${start}. The third sun rises over the sealed torii.`,
+          xText: `3 days. The third sun rises over the sealed torii. ${name} opens ${start}.`,
+        }
+      : kind === "countdown1"
+        ? {
+            shortTitle: `1 Day — ${name}`,
+            shortBody: `Opens tomorrow, ${start}. One moon remains.`,
+            xText: `One moon remains. ${name} opens tomorrow, ${start}.`,
+          }
+        : kind === "gate"
+          ? {
+              shortTitle: `${name} Gate Opens`,
+              shortBody: "The gate of 義 opens. Leap in Super Toby.",
+              xText: `The gate of 義 is open. ${name} begins. Leap and claim the Toad Hoard.`,
+            }
+          : kind === "end"
+            ? {
+                shortTitle: `${name} Is Sealed`,
+                shortBody: "The waters still. Top three split the Toad Hoard 50/30/20.",
+                xText: `${name} is sealed. The Toad Hoard divides 50/30/20 among the top three.`,
+              }
+            : kind === "reminder"
+              ? {
+                  shortTitle: `${name} Rolls On`,
+                  shortBody: "Another week on the pond. Keep leaping for the Toad Hoard.",
+                  xText: `${name} rolls on. Keep leaping. Only the top three share the Toad Hoard.`,
+                }
+              : {
+                  shortTitle: `${name} Begins`,
+                  shortBody: "Leap in Super Toby. The top three share the Toad Hoard.",
+                  xText: `${name} begins. Leap through Super Toby. The top three share the Toad Hoard.`,
+                }
+  return { ...copy, castText: `${copy.shortTitle}. ${copy.shortBody}` }
 }
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000
@@ -214,6 +316,12 @@ export function seasonSchedule(seasonYear = DEFAULT_SEASON_YEAR): TournamentCycl
       countdownNotifiedAt: null,
       countdown1NotifiedAt: null,
       gateNotifiedAt: null,
+      countdownTelegramAt: null,
+      countdown1TelegramAt: null,
+      gateTelegramAt: null,
+      startTelegramAt: null,
+      reminderTelegramAt: null,
+      endTelegramAt: null,
     }
   })
 }
@@ -231,7 +339,7 @@ export function cycleFromRow(row: Record<string, unknown> | null | undefined): T
   if (!startsAt || !endsAt) return null
   const statusRaw = String(row.status ?? "upcoming")
   const status: CycleDbStatus =
-    statusRaw === "active" || statusRaw === "finalized" ? statusRaw : "upcoming"
+    statusRaw === "active" || statusRaw === "ended" || statusRaw === "finalized" ? statusRaw : "upcoming"
   return {
     id: row.id != null ? Number(row.id) : undefined,
     cycleNumber,
@@ -250,6 +358,12 @@ export function cycleFromRow(row: Record<string, unknown> | null | undefined): T
     countdownNotifiedAt: (row.countdown_notified_at ?? row.countdownNotifiedAt ?? null) as string | null,
     countdown1NotifiedAt: (row.countdown1_notified_at ?? row.countdown1NotifiedAt ?? null) as string | null,
     gateNotifiedAt: (row.gate_notified_at ?? row.gateNotifiedAt ?? null) as string | null,
+    countdownTelegramAt: (row.countdown_telegram_at ?? row.countdownTelegramAt ?? null) as string | null,
+    countdown1TelegramAt: (row.countdown1_telegram_at ?? row.countdown1TelegramAt ?? null) as string | null,
+    gateTelegramAt: (row.gate_telegram_at ?? row.gateTelegramAt ?? null) as string | null,
+    startTelegramAt: (row.start_telegram_at ?? row.startTelegramAt ?? null) as string | null,
+    reminderTelegramAt: (row.reminder_telegram_at ?? row.reminderTelegramAt ?? null) as string | null,
+    endTelegramAt: (row.end_telegram_at ?? row.endTelegramAt ?? null) as string | null,
   }
 }
 
@@ -268,8 +382,13 @@ export function pickCurrentCycle(cycles: TournamentCycle[], now = Date.now()): T
   const upcoming = list
     .filter((c) => liveCycleState(c, now) === "upcoming")
     .sort((a, b) => utcMs(a.startsAt) - utcMs(b.startsAt))[0]
+  const justEnded = list
+    .filter((c) => now >= utcMs(c.endsAt))
+    .sort((a, b) => utcMs(b.endsAt) - utcMs(a.endsAt))[0]
+  // During the gap, keep the just-ended cycle on the board until the next one starts.
+  if (justEnded && upcoming && now < utcMs(upcoming.startsAt)) return justEnded
   if (upcoming) return upcoming
-  return [...list].sort((a, b) => utcMs(b.endsAt) - utcMs(a.endsAt))[0] || defaultCycle1()
+  return justEnded || defaultCycle1()
 }
 
 export function timeRemaining(cycle: TournamentCycle, now = Date.now()): {
@@ -359,19 +478,23 @@ export function aggregateCycleStandings(
     return row
   }
 
+  const weighted = new Map<number, number>()
   for (const activity of activities) {
     if (!inCycleWindow(activity.created_at, cycle)) continue
     const type = String(activity.activity_type || "")
-    if (type === "weekly_reset" || type === "game_session" || type === "wallet_auth") continue
+    if (cycleActivityWeight(type) === 0) continue
     const row = ensure(Number(activity.fid))
-    const pts = Math.max(0, Number(activity.points_earned) || 0)
-    row.cyclePoints += pts
+    weighted.set(row.fid, (weighted.get(row.fid) || 0) + weightedCyclePoints(type, activity.points_earned))
     if (type === "game_score") {
       row.gamesPlayed += 1
       const score = Number(activity.metadata?.score) || 0
       if (score > row.highScore) row.highScore = score
     }
     touch(row, activity.created_at)
+  }
+  for (const [fid, points] of weighted) {
+    const row = standings.get(fid)
+    if (row) row.cyclePoints = Math.round(points)
   }
 
   for (const claim of claims) {
@@ -527,6 +650,7 @@ export function cycleStartNotification(cycleNumber: number, _opts: { potLabel?: 
     title: `The Mist Parts — ${cycleDisplayName(n)} Begins`,
     body,
     targetPath: cycleNotificationTargetPath(n, "start"),
+    ...cycleShortCopy("start", n),
   }
 }
 
@@ -540,6 +664,7 @@ export function cycleEndNotification(cycleNumber: number, opts: { split?: number
     title: `The Waters Still — ${cycleDisplayName(n)} Is Sealed`,
     body: `The Toad God has weighed every leap, point, and rune drip. ${cycleDisplayName(n)} closes now, and the Toad Hoard divides ${splitLabel} among the top three. Rest beneath the willow—the next cycle stirs soon.`,
     targetPath: cycleNotificationTargetPath(n, "end"),
+    ...cycleShortCopy("end", n),
   }
 }
 
@@ -551,7 +676,7 @@ export function cycleReminderNotification(
   const days = opts.daysRemaining
   const remain =
     days != null && Number.isFinite(days) && days >= 0
-      ? ` ${Math.floor(days)} day${Math.floor(days) === 1 ? "" : "s"} remain.`
+      ? ` ${Math.floor(days)} day${Math.floor(days) === 1 ? " remains" : "s remain"}.`
       : ""
   const art = cycleReminderArtVariant(n, { variant: opts.art, now: opts.now, startsAt: opts.startsAt })
   return {
@@ -560,6 +685,7 @@ export function cycleReminderNotification(
     title: `The Pond Ripples — ${cycleDisplayName(n)} Rolls On`,
     body: `Another week drifts beneath the mist.${remain} Keep leaping in Super Toby, stacking points, and claiming rune drips—only the top three will share the Toad Hoard when ${cycleDisplayName(n)} seals.`,
     targetPath: cycleNotificationTargetPath(n, "reminder", art),
+    ...cycleShortCopy("reminder", n),
   }
 }
 
@@ -572,6 +698,7 @@ export function cycleCountdownNotification(cycleNumber: number, startsAt?: strin
     title: `3 Days Remain — ${cycleDisplayName(n)} Draws Near`,
     body: `The third sun rises over the rope-sealed torii. Two moons keep watch while three Tobys wait by the pond. ${cycleDisplayName(n)} opens in 3 days, at ${startLabel}. The hourglass turns—keep your leap righteous, for the gate of 義 is near.`,
     targetPath: cycleNotificationTargetPath(n, "countdown"),
+    ...cycleShortCopy("countdown", n, startLabel),
   }
 }
 
@@ -584,6 +711,7 @@ export function cycleCountdown1Notification(cycleNumber: number, startsAt?: stri
     title: `One Moon Remains — ${cycleDisplayName(n)} Opens Tomorrow`,
     body: `A cracked golden 1 glows on the sealed stone doors, and light leaks through the seam. One crescent moon hangs over the night stairs while the fraying shimenawa holds. ${cycleDisplayName(n)} opens tomorrow, at ${startLabel}. Keep your leap righteous—the last watch before the gate is almost done.`,
     targetPath: cycleNotificationTargetPath(n, "countdown1"),
+    ...cycleShortCopy("countdown1", n, startLabel),
   }
 }
 
@@ -595,6 +723,7 @@ export function cycleGateNotification(cycleNumber: number): CycleNotificationCop
     title: `${cycleDisplayName(n)} Begins — The Gate of 義 Opens`,
     body: `The torii bursts open under the glowing 義. ${cycleDisplayName(n)} begins, and the Tobys charge toward the arena. Leap in Super Toby, gather true points, and claim the rune drips. Only the upright three shall share the Toad Hoard when these waters still.`,
     targetPath: cycleNotificationTargetPath(n, "gate"),
+    ...cycleShortCopy("gate", n),
   }
 }
 
@@ -663,10 +792,58 @@ export function selectCycleNotificationJob(
   if (!active || !cycleStartAlreadyAnnounced(cycle)) return null
   if (ends - now <= END_COLLISION_GUARD_MS) return null
 
-  const anchor = cycle.lastReminderNotifiedAt || cycle.startNotifiedAt || cycle.gateNotifiedAt
-  if (!anchor) return null
-  if (now - utcMs(anchor) < WEEKLY_REMINDER_MS) return null
+  const week = Math.floor((now - starts) / WEEKLY_REMINDER_MS)
+  if (week < 1) return null
+  const dueAt = starts + week * WEEKLY_REMINDER_MS
+  if (now < dueAt) return null
+  const last = cycle.lastReminderNotifiedAt ? utcMs(cycle.lastReminderNotifiedAt) : 0
+  if (last >= dueAt) return null
   return "reminder"
+}
+
+export function cycleReminderWeekDueAt(cycle: TournamentCycle, now = Date.now()): number | null {
+  const starts = utcMs(cycle.startsAt)
+  const week = Math.floor((now - starts) / WEEKLY_REMINDER_MS)
+  if (week < 1) return null
+  return starts + week * WEEKLY_REMINDER_MS
+}
+
+export function cycleShareEventReleased(cycle: TournamentCycle, event: CycleShareEvent, now = Date.now()): boolean {
+  const starts = utcMs(cycle.startsAt)
+  const ends = utcMs(cycle.endsAt)
+  if (event === "countdown") return Boolean(cycle.countdownNotifiedAt)
+  if (event === "countdown1") return Boolean(cycle.countdown1NotifiedAt)
+  if (event === "gate") return Boolean(cycle.gateNotifiedAt) || now >= starts
+  if (event === "start") return Boolean(cycle.startNotifiedAt) || Boolean(cycle.gateNotifiedAt) || now >= starts
+  if (event === "reminder") return Boolean(cycle.lastReminderNotifiedAt)
+  if (event === "end") return Boolean(cycle.endNotifiedAt) || now >= ends
+  return false
+}
+
+export function latestReleasedCycleShareEvent(cycle: TournamentCycle, now = Date.now()): CycleShareEvent | null {
+  const order: CycleShareEvent[] = ["countdown", "countdown1", "gate", "start", "reminder", "end"]
+  let latest: CycleShareEvent | null = null
+  for (const event of order) {
+    if (cycleShareEventReleased(cycle, event, now)) latest = event
+  }
+  return latest
+}
+
+export function resolvePublicCycleShareEvent(
+  requested: CycleShareEvent,
+  cycle: TournamentCycle,
+  now: number,
+  reviewOpen: boolean,
+): CycleShareEvent | null {
+  if (reviewOpen) return requested
+  if (cycleShareEventReleased(cycle, requested, now)) return requested
+  return latestReleasedCycleShareEvent(cycle, now)
+}
+
+export function cycleReviewHost(host: string | null | undefined): boolean {
+  const value = (host || "").split(":")[0]?.toLowerCase() || ""
+  if (value === "localhost" || value === "127.0.0.1") return true
+  return value.endsWith(".vercel.app")
 }
 
 export function clipNotificationText(text: string, max: number): string {
@@ -826,11 +1003,20 @@ export function cycleShareDescription(cycleNumber: number, event: CycleShareEven
 
 export function cycleShareText(cycleNumber: number, event: CycleShareEvent, shareUrl?: string): string {
   const copy = cycleShareCopy(cycleNumber, event)
-  const text = `${copy.title}\n\n${copy.body}`
+  const text = copy.castText
   return shareUrl ? `${text}\n\n${shareUrl}` : text
 }
 
-/** Pre-filled X composer for Cycle start, reminder, and end cards. */
+export function cycleCastText(cycleNumber: number, event: CycleShareEvent): string {
+  return cycleShareCopy(cycleNumber, event).castText
+}
+
+export function cycleCastComposeUrl(cycleNumber: number, event: CycleShareEvent, shareUrl: string): string {
+  const text = cycleCastText(cycleNumber, event)
+  return `https://farcaster.xyz/~/compose?text=${encodeURIComponent(text)}&embeds[]=${encodeURIComponent(shareUrl)}`
+}
+
+/** Pre-filled X composer. The link counts as 23 characters toward the 280 limit. */
 export function cycleXIntentUrl(
   cycleNumber: number,
   event: CycleShareEvent,
@@ -838,12 +1024,28 @@ export function cycleXIntentUrl(
   art?: CycleShareArtVariant,
 ): string {
   const shareUrl = cycleShareUrl(cycleNumber, event, baseUrl, art)
-  const text = cycleShareText(cycleNumber, event)
+  const text = cycleShareCopy(cycleNumber, event).xText
   return `https://x.com/intent/tweet?text=${encodeURIComponent(text)}&url=${encodeURIComponent(shareUrl)}`
 }
 
-export function cycleShareEventForState(state: string): CycleNotifyKind {
+export function cycleShareEventForState(
+  state: string,
+  cycle?: TournamentCycle,
+  now = Date.now(),
+): CycleShareEvent {
+  if (cycle) {
+    const latest = latestReleasedCycleShareEvent(cycle, now)
+    if (latest) return latest
+  }
   if (state === "ended" || state === "finalized") return "end"
   if (state === "active") return "reminder"
   return "start"
+}
+
+export function cycleGenericShareCopy(cycleNumber: number): { title: string; body: string } {
+  const name = cycleDisplayName(cycleNumber)
+  return {
+    title: name,
+    body: `${name} is one of seven turns of the pond. Leap through Super Toby, stack points, and claim rune drips. The top three share the Toad Hoard.`,
+  }
 }

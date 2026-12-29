@@ -64,19 +64,24 @@ export function CycleLeaderboardPanel({
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [clockReady, setClockReady] = useState(false)
+  const [selectedCycle, setSelectedCycle] = useState<number | null>(null)
+  const [pastCycles, setPastCycles] = useState<number[]>([])
   const seq = useRef(0)
+  const prevState = useRef<string | null>(null)
 
   const load = useCallback(async () => {
     const n = ++seq.current
+    const cycleQuery = selectedCycle ? `&cycle=${selectedCycle}` : ""
     try {
       setLoading(true)
       const [pub, me] = await Promise.all([
-        fetch("/api/tournament?cycle=1&limit=50").then(async (r) => {
-          if (!r.ok) throw new Error(`Cycle board failed: ${r.status}`)
-          return r.json()
+        fetch(`/api/tournament?limit=50${cycleQuery}`).then(async (r) => {
+          const data = await r.json().catch(() => null)
+          if (!r.ok || data?.error) throw new Error(data?.error || `Cycle board failed: ${r.status}`)
+          return data
         }),
         isLoggedIn
-          ? authFetch(sdk as any, "/api/tournament?cycle=1&me=1")
+          ? authFetch(sdk as any, `/api/tournament?me=1${cycleQuery}`)
               .then(async (r) => (r.ok ? ((await r.json())?.currentUser as CycleUser | null) : null))
               .catch(() => null)
           : Promise.resolve(null),
@@ -84,24 +89,15 @@ export function CycleLeaderboardPanel({
       if (n !== seq.current) return
       setBoard(pub)
       setOwn(me)
+      setPastCycles(Array.isArray(pub?.pastCycles) ? pub.pastCycles : [])
       setError(null)
     } catch (err) {
       if (n !== seq.current) return
-      setError(err instanceof Error ? err.message : "Failed to load Cycle 1 Gi")
-      setBoard({
-        cycle: fallback,
-        state: liveCycleState(fallback),
-        countdown: timeRemaining(fallback),
-        potDisplay: formatPotDisplay(fallback),
-        payouts: [],
-        users: [],
-        totalUsers: 0,
-        source: "builtin-fallback",
-      })
+      setError(err instanceof Error ? err.message : "The Cycle board could not load. Try again.")
     } finally {
       if (n === seq.current) setLoading(false)
     }
-  }, [fallback, isLoggedIn, sdk])
+  }, [isLoggedIn, sdk, selectedCycle])
 
   useEffect(() => {
     setClockReady(true)
@@ -114,10 +110,16 @@ export function CycleLeaderboardPanel({
   useEffect(() => {
     if (!board?.cycle) return
     const t = window.setInterval(() => {
-      setBoard((prev) => (prev ? { ...prev, countdown: timeRemaining(prev.cycle), state: liveCycleState(prev.cycle) } : prev))
+      setBoard((prev) => {
+        if (!prev) return prev
+        const nextState = liveCycleState(prev.cycle)
+        if (prevState.current === "upcoming" && nextState === "active") void load()
+        prevState.current = nextState
+        return { ...prev, countdown: timeRemaining(prev.cycle), state: nextState }
+      })
     }, 1000)
     return () => window.clearInterval(t)
-  }, [board?.cycle])
+  }, [board?.cycle, load])
 
   const cycle = board?.cycle || fallback
   const state = board?.state || liveCycleState(cycle)
@@ -128,6 +130,24 @@ export function CycleLeaderboardPanel({
 
   return (
     <div className="space-y-4 overflow-x-hidden">
+      {pastCycles.length > 0 ? (
+        <label className="flex items-center gap-2 text-xs text-sky-100/70">
+          Past cycles
+          <select
+            className="min-h-11 rounded-lg border border-[#e0b23a]/40 bg-[#001126] px-2 text-sm text-[#fff1b8]"
+            value={selectedCycle ?? ""}
+            onChange={(ev) => setSelectedCycle(ev.target.value ? Number(ev.target.value) : null)}
+          >
+            <option value="">Current</option>
+            {pastCycles.map((n) => (
+              <option key={n} value={n}>
+                {cycleDisplayName(n)}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
+
       <section className="rounded-2xl border border-[#e0b23a]/35 bg-[#001F3F]/90 p-3 sm:p-4">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
@@ -172,12 +192,16 @@ export function CycleLeaderboardPanel({
               <p className="text-[10px] uppercase tracking-wide text-sky-100/55">{p.rank === 1 ? "1st" : p.rank === 2 ? "2nd" : "3rd"}</p>
               <p className="text-base font-bold tabular-nums text-[#e0b23a]">{p.sharePct}%</p>
               <p className="mt-0.5 text-[10px] leading-tight tabular-nums text-sky-100/75 sm:text-xs">{p.payoutLabel}</p>
+              {p.displayName ? <p className="mt-0.5 truncate text-[10px] text-white">{p.displayName}</p> : null}
             </div>
           ))}
         </div>
 
         <p className="mt-3 text-xs leading-relaxed text-sky-100/65">
           Play Super Toby, stack points, claim drips. Top 3 split the Toad Hoard 50% / 30% / 20%.
+        </p>
+        <p className="mt-1 text-[11px] leading-relaxed text-sky-100/45" title="Cycle score: Super Toby x5 · reveals & shares x0.25">
+          Cycle score: Super Toby x5 · reveals & shares x0.25
         </p>
       </section>
 
@@ -206,7 +230,7 @@ export function CycleLeaderboardPanel({
         </div>
       )}
 
-      {loading && !board?.users.length ? (
+      {error ? null : loading && !board?.users.length ? (
         <p className="py-8 text-center text-sky-100/60">Loading {cycleDisplayName(cycle.cycleNumber)} standings…</p>
       ) : board && board.users.length > 0 ? (
         <ol className="space-y-3" aria-label={`${cycleDisplayName(cycle.cycleNumber)} rankings`}>
@@ -257,7 +281,7 @@ export function CycleLeaderboardPanel({
             )
           })}
         </ol>
-      ) : (
+      ) : error ? null : (
         <div className="rounded-2xl border border-dashed border-[#e0b23a]/40 py-10 pl-16 pr-4 text-center sm:px-4">
           <div className="text-lg font-semibold">{state === "upcoming" ? "the pond is gathering" : "the pond is quiet"}</div>
           <p className="mt-2 text-sm text-sky-100/60">
