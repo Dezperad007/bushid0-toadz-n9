@@ -200,8 +200,8 @@ export function CycleLeaderboardPanel({
         <p className="mt-3 text-xs leading-relaxed text-sky-100/65">
           Play Super Toby, stack points, claim drips. Top 3 split the Toad Hoard 50% / 30% / 20%.
         </p>
-        <p className="mt-1 text-[11px] leading-relaxed text-sky-100/45" title="Cycle score: Super Toby x5 · reveals & shares x0.25">
-          Cycle score: Super Toby x5 · reveals & shares x0.25
+        <p className="mt-1 text-[11px] leading-relaxed text-sky-100/45" title="Cycle score: Super Toby x5 · shares x0.5 · reveals x0.25">
+          Cycle score: Super Toby x5 · shares x0.5 · reveals x0.25
         </p>
       </section>
 

@@ -30,7 +30,8 @@ as $$
   select case
     when p_activity_type in ('weekly_reset', 'game_session', 'wallet_auth') then 0
     when p_activity_type = 'game_score' then 5
-    when p_activity_type in ('market_refresh', 'app_share', 'claim_share') then 0.25
+    when p_activity_type in ('app_share', 'claim_share') then 0.5
+    when p_activity_type = 'market_refresh' then 0.25
     else 1
   end
 $$;

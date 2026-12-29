@@ -118,12 +118,13 @@ test("cycle standings sum windowed points and drips and fold linked fids", () =>
 
 test("cycle score weights Super Toby, reveals, and shares without changing tie-break inputs", () => {
   assert.equal(CYCLE_SCORE_WEIGHTS.game, 5)
-  assert.equal(CYCLE_SCORE_WEIGHTS.revealAndShare, 0.25)
+  assert.equal(CYCLE_SCORE_WEIGHTS.share, 0.5)
+  assert.equal(CYCLE_SCORE_WEIGHTS.reveal, 0.25)
   assert.equal(CYCLE_SCORE_WEIGHTS.default, 1)
   assert.equal(cycleActivityWeight("game_score"), 5)
   assert.equal(cycleActivityWeight("market_refresh"), 0.25)
-  assert.equal(cycleActivityWeight("app_share"), 0.25)
-  assert.equal(cycleActivityWeight("claim_share"), 0.25)
+  assert.equal(cycleActivityWeight("app_share"), 0.5)
+  assert.equal(cycleActivityWeight("claim_share"), 0.5)
   assert.equal(cycleActivityWeight("daily_login"), 1)
   assert.equal(cycleActivityWeight("make_good"), 1)
   assert.equal(cycleActivityWeight("weekly_reset"), 0)
@@ -144,8 +145,8 @@ test("cycle score weights Super Toby, reveals, and shares without changing tie-b
     profiles,
     cycle1,
   )
-  // 10*5 + 100*0.25 + 100*0.25 + 75*0.25 + 25 = 50 + 25 + 25 + 18.75 + 25 = 143.75 -> 144
-  assert.equal(rows[0].cyclePoints, 144)
+  // 10*5 + 100*0.25 + 100*0.5 + 75*0.5 + 25 = 50 + 25 + 50 + 37.5 + 25 = 187.5 -> 188
+  assert.equal(rows[0].cyclePoints, 188)
   assert.equal(rows[0].highScore, 50)
 })
 
