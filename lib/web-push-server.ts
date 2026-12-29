@@ -125,6 +125,17 @@ async function loadAll(db: ReturnType<typeof pushDb>): Promise<WebPushRow[]> {
   return rows
 }
 
+/** Count deliverable subscriptions with the same preview-host filter as a live send. */
+export async function countWebPushAudience(): Promise<number> {
+  try {
+    const rows = await loadAll(pushDb())
+    return rows.filter((row) => !isPreviewPushOrigin(row.origin)).length
+  } catch (err) {
+    console.warn("[web-push] audience count failed:", err instanceof Error ? err.message : err)
+    return 0
+  }
+}
+
 /**
  * The daily broadcast. Bounded concurrency, and no new sends after `deadline`
  * (epoch ms) so the function finishes inside maxDuration.

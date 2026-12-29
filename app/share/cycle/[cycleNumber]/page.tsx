@@ -3,9 +3,8 @@ import Link from "next/link"
 import { clampCycleNumber, cycleDisplayName } from "@/lib/tournament-cycles"
 import {
   CYCLE_SHARE_BASE_URL,
-  CYCLE_SHARE_IMAGE_HEIGHT,
-  CYCLE_SHARE_IMAGE_WIDTH,
   cycleReminderArtVariant,
+  cycleShareImageSize,
   cycleShareDescription,
   cycleShareImageAlt,
   cycleShareImagePath,
@@ -37,6 +36,7 @@ export async function generateMetadata({
   const pageUrl = cycleShareUrl(cycleNumber, event, BASE_URL, art)
   const imageUrl = cycleShareImageUrl(cycleNumber, event, BASE_URL, art)
   const alt = cycleShareImageAlt(cycleNumber, event, art)
+  const imageSize = cycleShareImageSize(cycleNumber, event)
   const launch = {
     version: "1",
     imageUrl,
@@ -60,7 +60,7 @@ export async function generateMetadata({
       title,
       description,
       url: pageUrl,
-      images: [{ url: imageUrl, width: CYCLE_SHARE_IMAGE_WIDTH, height: CYCLE_SHARE_IMAGE_HEIGHT, alt }],
+      images: [{ url: imageUrl, width: imageSize.width, height: imageSize.height, alt }],
     },
     twitter: {
       card: "summary_large_image",
@@ -96,6 +96,7 @@ export default async function ShareCyclePage({
   const description = cycleShareDescription(cycleNumber, event)
   const imageUrl = cycleShareImagePath(cycleNumber, event, art)
   const alt = cycleShareImageAlt(cycleNumber, event, art)
+  const imageSize = cycleShareImageSize(cycleNumber, event)
 
   return (
     <main className="agent-clearance flex min-h-dvh flex-col items-center justify-center gap-6 overflow-x-hidden bg-[#001F3F] px-4 pb-16 pt-20 text-white">
@@ -109,7 +110,8 @@ export default async function ShareCyclePage({
       <img
         src={imageUrl}
         alt={alt}
-        className="aspect-video w-full max-w-xl rounded-2xl border border-[#e0b23a]/40 object-cover"
+        className="w-full max-w-xl rounded-2xl border border-[#e0b23a]/40 object-cover"
+        style={{ aspectRatio: `${imageSize.width} / ${imageSize.height}` }}
       />
 
       <div className="flex w-full max-w-sm flex-col gap-3">
@@ -121,6 +123,31 @@ export default async function ShareCyclePage({
           View {cycleDisplayName(cycleNumber)} leaderboard
         </Link>
       </div>
+
+      <nav aria-label="Cycle share card previews" className="flex w-full max-w-xl flex-wrap justify-center gap-2">
+        {(
+          [
+            ["start", "Start"],
+            ["countdown", "Countdown"],
+            ["countdown1", "1 day"],
+            ["gate", "Gate opens"],
+            ["reminder", "Reminder"],
+            ["end", "End"],
+          ] as const
+        ).map(([key, label]) => (
+          <Link
+            key={key}
+            href={key === "reminder" ? `/share/cycle/${cycleNumber}?event=reminder&art=1` : `/share/cycle/${cycleNumber}?event=${key}`}
+            className={`inline-flex min-h-11 items-center rounded-lg border px-3 text-xs font-semibold ${
+              event === key
+                ? "border-[#e0b23a] bg-[#e0b23a] text-[#001F3F]"
+                : "border-[#e0b23a]/40 text-[#fff1b8]"
+            }`}
+          >
+            {label}
+          </Link>
+        ))}
+      </nav>
     </main>
   )
 }

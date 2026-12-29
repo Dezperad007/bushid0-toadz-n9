@@ -20,6 +20,9 @@ test("cycle share events parse and fall back to start", () => {
   assert.equal(parseCycleShareEvent("start"), "start")
   assert.equal(parseCycleShareEvent("reminder"), "reminder")
   assert.equal(parseCycleShareEvent("end"), "end")
+  assert.equal(parseCycleShareEvent("countdown"), "countdown")
+  assert.equal(parseCycleShareEvent("countdown1"), "countdown1")
+  assert.equal(parseCycleShareEvent("gate"), "gate")
   assert.equal(parseCycleShareEvent("daily"), "start")
 })
 
@@ -76,4 +79,54 @@ test("Cycle 1 Gi weekly reminder art alternates by cycle week and honors art/var
   assert.equal(cycleShareImagePath(1, "start"), "/images/cycles/cycle-1-start.jpg")
   assert.equal(cycleShareUrl(1, "reminder", BASE, 2), `${BASE}/share/cycle/1?event=reminder&art=2`)
   assert.equal(new URL(cycleXIntentUrl(1, "reminder", BASE, 2)).searchParams.get("url"), `${BASE}/share/cycle/1?event=reminder&art=2`)
+})
+
+test("Cycle 1 Gi countdown and gate share cards use the one-off art and X intents", () => {
+  for (const event of ["countdown", "gate"] as const) {
+    const shareUrl = cycleShareUrl(1, event, BASE)
+    const intent = cycleXIntentUrl(1, event, BASE)
+    const title = cycleShareTitle(1, event)
+    const description = cycleShareDescription(1, event)
+    const image = cycleShareImageUrl(1, event, BASE)
+
+    assert.equal(shareUrl, `${BASE}/share/cycle/1?event=${event}`)
+    assert.equal(new URL(intent).searchParams.get("url"), shareUrl)
+    assert.match(decodeURIComponent(new URL(intent).searchParams.get("text") || ""), new RegExp(title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))
+    assert.match(title, /Cycle 1 Gi/)
+    assert.ok(description.length > 0)
+    assert.equal(
+      cycleShareImagePath(1, event),
+      event === "countdown" ? "/images/cycles/cycle-1-countdown.jpg" : "/images/cycles/cycle-1-gate-opens.jpg",
+    )
+    assert.equal(image, `${BASE}${cycleShareImagePath(1, event)}`)
+  }
+
+  assert.equal(cycleShareTitle(1, "countdown"), "3 Days Remain — Cycle 1 Gi Draws Near")
+  assert.match(cycleShareDescription(1, "countdown"), /Dec 31, 7 PM ET \(00:00 UTC\)/)
+  assert.match(cycleShareDescription(1, "countdown"), /third sun rises over the rope-sealed torii/)
+  assert.match(cycleShareDescription(1, "countdown"), /3 days/)
+  assert.doesNotMatch(cycleShareDescription(1, "countdown"), /2027-01-01|golden 3 still seals/)
+  assert.equal(cycleShareTitle(1, "gate"), "Cycle 1 Gi Begins — The Gate of 義 Opens")
+  assert.match(cycleShareDescription(1, "gate"), /Toad Hoard/)
+  assert.match(cycleShareDescription(1, "gate"), /義/)
+  assert.match(cycleShareImageAlt(1, "countdown"), /3 DAYS/)
+  assert.match(cycleShareImageAlt(1, "countdown"), /risograph travel poster/)
+  assert.doesNotMatch(cycleShareImageAlt(1, "countdown"), /Stained-glass/)
+  assert.match(cycleShareImageAlt(1, "gate"), /CYCLE 1 · GI BEGINS/)
+})
+
+test("Cycle 1 Gi one-day countdown share card uses countdown1 art and readable start time", () => {
+  const shareUrl = cycleShareUrl(1, "countdown1", BASE)
+  const intent = cycleXIntentUrl(1, "countdown1", BASE)
+  assert.equal(shareUrl, `${BASE}/share/cycle/1?event=countdown1`)
+  assert.equal(new URL(intent).searchParams.get("url"), shareUrl)
+  assert.equal(cycleShareTitle(1, "countdown1"), "One Moon Remains — Cycle 1 Gi Opens Tomorrow")
+  assert.match(cycleShareDescription(1, "countdown1"), /cracked golden 1 glows/)
+  assert.match(cycleShareDescription(1, "countdown1"), /One crescent moon/)
+  assert.match(cycleShareDescription(1, "countdown1"), /Dec 31, 7 PM ET \(00:00 UTC\)/)
+  assert.doesNotMatch(cycleShareDescription(1, "countdown1"), /2027-01-01|T00:00:00|third sun rises|burns in the sun/)
+  assert.equal(cycleShareImagePath(1, "countdown1"), "/images/cycles/cycle-1-countdown-1day.jpg")
+  assert.match(cycleShareImageAlt(1, "countdown1"), /cracked golden 1/)
+  assert.match(cycleShareImageAlt(1, "countdown1"), /1 DAY/)
+  assert.equal(cycleShareImageUrl(1, "countdown1", BASE), `${BASE}/images/cycles/cycle-1-countdown-1day.jpg`)
 })

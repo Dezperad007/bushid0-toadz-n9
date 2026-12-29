@@ -15,7 +15,7 @@ async function staticArt(relPath: string): Promise<string | null> {
   }
 }
 
-/** Public OG / Twitter card for a Cycle start, reminder, or end. Cycle 1 uses the approved 16:9 art. */
+/** Public OG / Twitter card for a Cycle start, reminder, end, countdown, or gate. Cycle 1 uses the approved art. */
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url)
   const cycleNumber = clampCycleNumber(searchParams.get("cycle") || "1")

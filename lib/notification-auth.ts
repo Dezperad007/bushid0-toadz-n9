@@ -32,6 +32,21 @@ export function authorizeNotificationSender(request: Request): NextResponse | nu
   return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
 }
 
+/** Cycle one-off trigger: CRON_SECRET or CYCLE_TRIGGER_SECRET bearer. Fail closed. */
+export function authorizeCycleTrigger(request: Request): NextResponse | null {
+  const header = request.headers.get("authorization") ?? ""
+  const presented = header.startsWith("Bearer ") ? header.slice(7) : ""
+  const secrets = [process.env.CRON_SECRET, process.env.CYCLE_TRIGGER_SECRET].filter(
+    (value): value is string => Boolean(value),
+  )
+  if (!secrets.length) {
+    console.error("[notifications] CRON_SECRET and CYCLE_TRIGGER_SECRET are unset; refusing cycle trigger.")
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  }
+  if (presented && secrets.some((secret) => timingSafeEqual(presented, secret))) return null
+  return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+}
+
 export function isVercelCronRequest(request: Request): boolean {
   return Boolean(request.headers.get("x-vercel-cron-schedule"))
 }
