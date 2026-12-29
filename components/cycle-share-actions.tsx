@@ -94,11 +94,9 @@ export function CycleShareActions({
           {copied ? "Link copied" : "Share"}
         </button>
       </div>
-      {copied ? (
-        <p role="status" className="text-center text-xs text-[#e0b23a]">
-          Link copied
-        </p>
-      ) : null}
+      <p role="status" className="sr-only">
+        {copied ? "Link copied" : ""}
+      </p>
     </div>
   )
 }
