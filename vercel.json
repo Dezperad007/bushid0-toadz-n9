@@ -8,6 +8,9 @@
     },
     "app/api/notifications/cycle/route.ts": {
       "maxDuration": 60
+    },
+    "app/api/notifications/cycle/trigger/route.ts": {
+      "maxDuration": 60
     }
   },
   "crons": [

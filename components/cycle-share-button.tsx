@@ -1,7 +1,7 @@
 "use client"
 
 import { cycleXIntentUrl } from "@/lib/cycle-share"
-import type { CycleNotifyKind, CycleShareArtVariant } from "@/lib/tournament-cycles"
+import type { CycleShareArtVariant, CycleShareEvent } from "@/lib/tournament-cycles"
 
 export function CycleShareButton({
   cycleNumber,
@@ -10,7 +10,7 @@ export function CycleShareButton({
   className = "",
 }: {
   cycleNumber: number
-  event: CycleNotifyKind
+  event: CycleShareEvent
   art?: CycleShareArtVariant
   className?: string
 }) {

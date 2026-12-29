@@ -20,6 +20,8 @@ create table if not exists public.tournament_cycles (
   start_notified_at timestamptz,
   end_notified_at timestamptz,
   last_reminder_notified_at timestamptz,
+  countdown_notified_at timestamptz,
+  gate_notified_at timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
@@ -32,6 +34,8 @@ alter table public.tournament_cycles
   add column if not exists start_notified_at timestamptz,
   add column if not exists end_notified_at timestamptz,
   add column if not exists last_reminder_notified_at timestamptz,
+  add column if not exists countdown_notified_at timestamptz,
+  add column if not exists gate_notified_at timestamptz,
   add column if not exists created_at timestamptz not null default now(),
   add column if not exists updated_at timestamptz not null default now();
 

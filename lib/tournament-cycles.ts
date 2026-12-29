@@ -67,7 +67,7 @@ export function cycleReminderArtVariant(
 
 export function cycleNotificationTargetPath(
   cycleNumber: number,
-  kind: CycleNotifyKind,
+  kind: CycleShareEvent,
   art?: CycleShareArtVariant,
 ): string {
   const n = clampCycleNumber(cycleNumber)
@@ -80,6 +80,9 @@ export const END_COLLISION_GUARD_MS = 24 * 60 * 60 * 1000
 export type CycleDbStatus = "upcoming" | "active" | "finalized"
 export type CycleLiveState = "upcoming" | "active" | "ended" | "finalized"
 export type CycleNotifyKind = "start" | "end" | "reminder"
+export type CycleOneOffKind = "countdown" | "gate"
+export type CycleShareEvent = CycleNotifyKind | CycleOneOffKind
+export type CycleStampKind = CycleNotifyKind | CycleOneOffKind
 
 export interface TournamentCycle {
   id?: number
@@ -96,6 +99,8 @@ export interface TournamentCycle {
   startNotifiedAt: string | null
   endNotifiedAt: string | null
   lastReminderNotifiedAt: string | null
+  countdownNotifiedAt: string | null
+  gateNotifiedAt: string | null
 }
 
 export interface CycleActivityRow {
@@ -151,7 +156,7 @@ export interface CyclePayoutShare {
 }
 
 export interface CycleNotificationCopy {
-  kind: CycleNotifyKind
+  kind: CycleShareEvent
   cycleNumber: number
   title: string
   body: string
@@ -205,6 +210,8 @@ export function seasonSchedule(seasonYear = DEFAULT_SEASON_YEAR): TournamentCycl
       startNotifiedAt: null,
       endNotifiedAt: null,
       lastReminderNotifiedAt: null,
+      countdownNotifiedAt: null,
+      gateNotifiedAt: null,
     }
   })
 }
@@ -238,6 +245,8 @@ export function cycleFromRow(row: Record<string, unknown> | null | undefined): T
     startNotifiedAt: (row.start_notified_at ?? row.startNotifiedAt ?? null) as string | null,
     endNotifiedAt: (row.end_notified_at ?? row.endNotifiedAt ?? null) as string | null,
     lastReminderNotifiedAt: (row.last_reminder_notified_at ?? row.lastReminderNotifiedAt ?? null) as string | null,
+    countdownNotifiedAt: (row.countdown_notified_at ?? row.countdownNotifiedAt ?? null) as string | null,
+    gateNotifiedAt: (row.gate_notified_at ?? row.gateNotifiedAt ?? null) as string | null,
   }
 }
 
@@ -488,19 +497,71 @@ export function cycleReminderNotification(
   }
 }
 
+export function cycleCountdownNotification(cycleNumber: number, startsAt?: string): CycleNotificationCopy {
+  const n = clampCycleNumber(cycleNumber)
+  const startLabel = startsAt
+    ? startsAt.replace(/\.000Z$/, " UTC").replace("T", " ").replace(/:00 UTC$/, " UTC")
+    : "2027-01-01 00:00 UTC"
+  return {
+    kind: "countdown",
+    cycleNumber: n,
+    title: `3 Days Remain — ${cycleDisplayName(n)} Draws Near`,
+    body: `The golden 3 still seals the torii. ${cycleDisplayName(n)} opens in 3 days, at ${startLabel}. The hourglass is turning—keep your leap righteous, for the gate of 義 waits.`,
+    targetPath: cycleNotificationTargetPath(n, "countdown"),
+  }
+}
+
+export function cycleGateNotification(cycleNumber: number): CycleNotificationCopy {
+  const n = clampCycleNumber(cycleNumber)
+  return {
+    kind: "gate",
+    cycleNumber: n,
+    title: `${cycleDisplayName(n)} Begins — The Gate of 義 Opens`,
+    body: `The torii bursts open under the glowing 義. ${cycleDisplayName(n)} begins, and the Tobys charge toward the arena. Leap in Super Toby, gather true points, and claim the rune drips. Only the upright three shall share the Toad Hoard when these waters still.`,
+    targetPath: cycleNotificationTargetPath(n, "gate"),
+  }
+}
+
 export function cycleNotificationCopy(
-  kind: CycleNotifyKind,
+  kind: CycleShareEvent,
   cycle: TournamentCycle,
   now = Date.now(),
 ): CycleNotificationCopy {
   if (kind === "start") return cycleStartNotification(cycle.cycleNumber, { potLabel: cycle.potLabel, split: cycle.payoutSplit })
   if (kind === "end") return cycleEndNotification(cycle.cycleNumber, { split: cycle.payoutSplit })
+  if (kind === "countdown") return cycleCountdownNotification(cycle.cycleNumber, cycle.startsAt)
+  if (kind === "gate") return cycleGateNotification(cycle.cycleNumber)
   const remaining = timeRemaining(cycle, now)
   return cycleReminderNotification(cycle.cycleNumber, {
     daysRemaining: remaining.days,
     now,
     startsAt: cycle.startsAt,
   })
+}
+
+export function parseCycleOneOffEvent(value: unknown): CycleOneOffKind | null {
+  return value === "countdown" || value === "gate" ? value : null
+}
+
+/** Gate-opens satisfies the Cycle 1 start ping so the next daily cron does not send start again. */
+export function cycleStartAlreadyAnnounced(cycle: TournamentCycle): boolean {
+  return Boolean(cycle.startNotifiedAt || cycle.gateNotifiedAt)
+}
+
+export function selectCycleOneOffJob(
+  cycle: TournamentCycle,
+  event: CycleOneOffKind,
+  now = Date.now(),
+): CycleOneOffKind | null {
+  if (cycle.cycleNumber !== 1) return null
+  if (event === "countdown") {
+    if (cycle.countdownNotifiedAt) return null
+    if (now >= utcMs(cycle.startsAt)) return null
+    return "countdown"
+  }
+  if (cycle.gateNotifiedAt) return null
+  if (now < utcMs(cycle.startsAt)) return null
+  return "gate"
 }
 
 /**
@@ -513,14 +574,14 @@ export function selectCycleNotificationJob(
 ): CycleNotifyKind | null {
   const starts = utcMs(cycle.startsAt)
   const ends = utcMs(cycle.endsAt)
-  if (now >= starts && !cycle.startNotifiedAt) return "start"
+  if (now >= starts && !cycleStartAlreadyAnnounced(cycle)) return "start"
   if (now >= ends && !cycle.endNotifiedAt) return "end"
 
   const active = now >= starts && now < ends
-  if (!active || !cycle.startNotifiedAt) return null
+  if (!active || !cycleStartAlreadyAnnounced(cycle)) return null
   if (ends - now <= END_COLLISION_GUARD_MS) return null
 
-  const anchor = cycle.lastReminderNotifiedAt || cycle.startNotifiedAt
+  const anchor = cycle.lastReminderNotifiedAt || cycle.startNotifiedAt || cycle.gateNotifiedAt
   if (!anchor) return null
   if (now - utcMs(anchor) < WEEKLY_REMINDER_MS) return null
   return "reminder"
@@ -553,24 +614,39 @@ export const CYCLE_1_SHARE_IMAGES = {
   reminder: "/images/cycles/cycle-1-reminder.jpg",
   reminder2: "/images/cycles/cycle-1-reminder-2.jpg",
   end: "/images/cycles/cycle-1-end.jpg",
+  countdown: "/images/cycles/cycle-1-countdown.jpg",
+  gate: "/images/cycles/cycle-1-gate-opens.jpg",
 } as const
 export const CYCLE_SHARE_IMAGE_WIDTH = 1280
 export const CYCLE_SHARE_IMAGE_HEIGHT = 720
+export const CYCLE_1_ONE_OFF_IMAGE_WIDTH = 1200
+export const CYCLE_1_ONE_OFF_IMAGE_HEIGHT = 630
 
-export function parseCycleShareEvent(value: unknown): CycleNotifyKind {
-  return value === "reminder" || value === "end" || value === "start" ? value : "start"
+export function cycleShareImageSize(cycleNumber: number, event: CycleShareEvent): { width: number; height: number } {
+  if (clampCycleNumber(cycleNumber) === 1 && (event === "countdown" || event === "gate")) {
+    return { width: CYCLE_1_ONE_OFF_IMAGE_WIDTH, height: CYCLE_1_ONE_OFF_IMAGE_HEIGHT }
+  }
+  return { width: CYCLE_SHARE_IMAGE_WIDTH, height: CYCLE_SHARE_IMAGE_HEIGHT }
 }
 
-export function cycleShareCopy(cycleNumber: number, event: CycleNotifyKind) {
+export function parseCycleShareEvent(value: unknown): CycleShareEvent {
+  return value === "reminder" || value === "end" || value === "start" || value === "countdown" || value === "gate"
+    ? value
+    : "start"
+}
+
+export function cycleShareCopy(cycleNumber: number, event: CycleShareEvent) {
   const n = clampCycleNumber(cycleNumber)
   if (event === "end") return cycleEndNotification(n)
   if (event === "reminder") return cycleReminderNotification(n)
+  if (event === "countdown") return cycleCountdownNotification(n, defaultCycle1().startsAt)
+  if (event === "gate") return cycleGateNotification(n)
   return cycleStartNotification(n)
 }
 
 export function cycleSharePath(
   cycleNumber: number,
-  event: CycleNotifyKind = "start",
+  event: CycleShareEvent = "start",
   art?: CycleShareArtVariant,
 ): string {
   const n = clampCycleNumber(cycleNumber)
@@ -580,7 +656,7 @@ export function cycleSharePath(
 
 export function cycleShareUrl(
   cycleNumber: number,
-  event: CycleNotifyKind = "start",
+  event: CycleShareEvent = "start",
   baseUrl = CYCLE_SHARE_BASE_URL,
   art?: CycleShareArtVariant,
 ): string {
@@ -593,7 +669,7 @@ export function cycleShareUrl(
 
 export function cycleShareImagePath(
   cycleNumber: number,
-  event: CycleNotifyKind = "start",
+  event: CycleShareEvent = "start",
   art?: unknown,
   now = Date.now(),
 ): string {
@@ -602,6 +678,8 @@ export function cycleShareImagePath(
     const variant = cycleReminderArtVariant(n, { variant: art, now })
     return variant === 2 ? CYCLE_1_SHARE_IMAGES.reminder2 : CYCLE_1_SHARE_IMAGES.reminder
   }
+  if (n === 1 && event === "countdown") return CYCLE_1_SHARE_IMAGES.countdown
+  if (n === 1 && event === "gate") return CYCLE_1_SHARE_IMAGES.gate
   if (n === 1) return event === "end" ? CYCLE_1_SHARE_IMAGES.end : CYCLE_1_SHARE_IMAGES.start
   const variant = event === "reminder" ? `&art=${cycleReminderArtVariant(n, { variant: art, now })}` : ""
   return `${CYCLE_SHARE_OG_PATH}?cycle=${n}&event=${event}${variant}`
@@ -609,11 +687,17 @@ export function cycleShareImagePath(
 
 export function cycleShareImageAlt(
   cycleNumber: number,
-  event: CycleNotifyKind,
+  event: CycleShareEvent,
   art?: unknown,
   now = Date.now(),
 ): string {
   const title = cycleShareTitle(cycleNumber, event)
+  if (cycleNumber === 1 && event === "countdown") {
+    return `${title} · Stained-glass torii sealed by a huge golden 3, with CYCLE 1 · GI and 3 DAYS plaques, three Tobys, and an hourglass`
+  }
+  if (cycleNumber === 1 && event === "gate") {
+    return `${title} · Papercut diorama with a CYCLE 1 · GI BEGINS banner, torii bursting open under 義, and four Tobys including one pink charging toward the arena`
+  }
   if (cycleNumber === 1 && event === "start") {
     return `${title} · Shrine Bridge Charge with samurai Tobys racing an arched indigo shrine bridge toward a glowing golden circuit Taboshi leaf`
   }
@@ -631,7 +715,7 @@ export function cycleShareImageAlt(
 
 export function cycleShareImageUrl(
   cycleNumber: number,
-  event: CycleNotifyKind = "start",
+  event: CycleShareEvent = "start",
   baseUrl = CYCLE_SHARE_BASE_URL,
   art?: unknown,
   now = Date.now(),
@@ -639,15 +723,15 @@ export function cycleShareImageUrl(
   return `${baseUrl.replace(/\/$/, "")}${cycleShareImagePath(cycleNumber, event, art, now)}`
 }
 
-export function cycleShareTitle(cycleNumber: number, event: CycleNotifyKind): string {
+export function cycleShareTitle(cycleNumber: number, event: CycleShareEvent): string {
   return cycleShareCopy(cycleNumber, event).title
 }
 
-export function cycleShareDescription(cycleNumber: number, event: CycleNotifyKind): string {
+export function cycleShareDescription(cycleNumber: number, event: CycleShareEvent): string {
   return cycleShareCopy(cycleNumber, event).body
 }
 
-export function cycleShareText(cycleNumber: number, event: CycleNotifyKind, shareUrl?: string): string {
+export function cycleShareText(cycleNumber: number, event: CycleShareEvent, shareUrl?: string): string {
   const copy = cycleShareCopy(cycleNumber, event)
   const text = `${copy.title}\n\n${copy.body}`
   return shareUrl ? `${text}\n\n${shareUrl}` : text
@@ -656,7 +740,7 @@ export function cycleShareText(cycleNumber: number, event: CycleNotifyKind, shar
 /** Pre-filled X composer for Cycle start, reminder, and end cards. */
 export function cycleXIntentUrl(
   cycleNumber: number,
-  event: CycleNotifyKind,
+  event: CycleShareEvent,
   baseUrl = CYCLE_SHARE_BASE_URL,
   art?: CycleShareArtVariant,
 ): string {

@@ -9,6 +9,7 @@ import {
   type CycleActivityRow,
   type CycleClaimRow,
   type CycleProfileRow,
+  type CycleStampKind,
   type CycleStanding,
   type TournamentCycle,
 } from "@/lib/tournament-cycles"
@@ -104,14 +105,25 @@ export async function loadCycleStandings(cycle: TournamentCycle): Promise<CycleS
 
 export async function stampCycleNotification(
   cycle: TournamentCycle,
-  kind: "start" | "end" | "reminder",
+  kind: CycleStampKind,
   at = new Date().toISOString(),
 ): Promise<boolean> {
   const client = db()
   if (!client || cycle.id == null) return false
   const column =
-    kind === "start" ? "start_notified_at" : kind === "end" ? "end_notified_at" : "last_reminder_notified_at"
-  let query = client.from("tournament_cycles").update({ [column]: at, updated_at: at }).eq("id", cycle.id)
+    kind === "start"
+      ? "start_notified_at"
+      : kind === "end"
+        ? "end_notified_at"
+        : kind === "countdown"
+          ? "countdown_notified_at"
+          : kind === "gate"
+            ? "gate_notified_at"
+            : "last_reminder_notified_at"
+  const patch: Record<string, string> = { [column]: at, updated_at: at }
+  // Gate-opens also marks the start ping so the next daily cron does not send start again.
+  if (kind === "gate" && !cycle.startNotifiedAt) patch.start_notified_at = at
+  let query = client.from("tournament_cycles").update(patch).eq("id", cycle.id)
   if (kind !== "reminder") query = query.is(column, null)
   const { data, error } = await query.select("id")
   if (error) {
