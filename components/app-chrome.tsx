@@ -27,13 +27,19 @@ export function AppChrome() {
 
   return (
     <>
+      {showQuickNav && (
+        <div
+          aria-hidden
+          className="pointer-events-none fixed inset-x-0 top-0 z-[90] h-[calc(max(0.75rem,env(safe-area-inset-top))+6.6rem)] bg-gradient-to-b from-[#001126] via-[#001126]/92 to-transparent min-[481px]:hidden"
+        />
+      )}
       {!hideBack && (
         <div
-          className="fixed z-[100] flex items-center"
-          style={{
-            top: "max(0.75rem, env(safe-area-inset-top))",
-            left: "max(0.75rem, env(safe-area-inset-left))",
-          }}
+          className={`fixed z-[100] flex items-center ${
+            showQuickNav
+              ? "left-0 right-0 top-[calc(max(0.75rem,env(safe-area-inset-top))+2.85rem)] px-3 py-1 max-[480px]:bg-[#001126]/85 max-[480px]:backdrop-blur-md min-[481px]:left-3 min-[481px]:right-auto min-[481px]:top-[max(0.75rem,env(safe-area-inset-top))] min-[481px]:px-0 min-[481px]:py-0 min-[481px]:bg-transparent"
+              : "left-[max(0.75rem,env(safe-area-inset-left))] top-[max(0.75rem,env(safe-area-inset-top))]"
+          }`}
         >
           {showQuickNav ? (
             <PageQuickNav />

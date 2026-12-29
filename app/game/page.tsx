@@ -563,7 +563,7 @@ export default function GamePage() {
 
   return (
     <SafeAreaWrapper>
-      <main className="agent-clearance min-h-dvh overflow-x-hidden bg-[radial-gradient(ellipse_at_top,#0a2a52_0%,#001126_45%,#000d1a_100%)] px-3 pb-8 pt-20 text-white sm:px-5">
+      <main className="agent-clearance min-h-dvh overflow-x-hidden bg-[radial-gradient(ellipse_at_top,#0a2a52_0%,#001126_45%,#000d1a_100%)] px-3 pb-8 pt-28 text-white min-[481px]:pt-20 sm:px-5">
         <div className="mx-auto max-w-5xl space-y-5">
           <header className="flex items-start justify-between gap-3 pr-24 sm:pr-36">
             <div className="min-w-0">

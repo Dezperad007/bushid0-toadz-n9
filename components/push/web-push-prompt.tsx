@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
+import { usePathname } from "next/navigation"
 import { Bell, X } from "lucide-react"
 import { shouldShowPushPrompt } from "@/lib/web-push-shared"
 import { markPromptDismissed, promptDismissed, registerPushWorker } from "@/lib/web-push-client"
@@ -14,7 +15,8 @@ import { useWebPush } from "./use-web-push"
  * Never shown inside Farcaster or Base App (they already notify), never on iOS
  * outside a Home Screen install, never again once dismissed or answered.
  */
-export function WebPushPrompt() {
+export function WebPushPrompt({ placement = "floating" }: { placement?: "floating" | "inline" }) {
+  const pathname = usePathname()
   const { status, busy, turnOn } = useWebPush()
   const [ready, setReady] = useState(false)
   const [hidden, setHidden] = useState(false)
@@ -52,7 +54,12 @@ export function WebPushPrompt() {
   if (!note && typeof window !== "undefined" && window.location.pathname.startsWith("/share/")) return null
   // The game page keeps its own preview and play controls clear; the prompt still appears on the rest of the site.
   if (!note && typeof window !== "undefined" && window.location.pathname.startsWith("/game")) return null
+  // Cycle board content is the page; the opt-in still appears inline on Home.
+  if (!note && placement === "floating" && pathname.startsWith("/leaderboard")) return null
   if (!note && !shouldShowPushPrompt({ ...status, dismissed: promptDismissed() })) return null
+  // Home shows the same prompt inline under the Cycle banner so it never covers that card.
+  if (placement === "floating" && pathname === "/") return null
+  if (placement === "inline" && pathname !== "/") return null
 
   const close = () => {
     markPromptDismissed()
@@ -63,8 +70,8 @@ export function WebPushPrompt() {
     <div
       role="dialog"
       aria-label="Daily notifications"
-      className="fixed inset-x-3 z-[9980] mx-auto max-w-sm rounded-xl border border-[#e0b23a]/40 bg-[#001F3F]/95 p-4 text-left shadow-[0_10px_40px_rgba(0,0,0,0.55)] backdrop-blur-md"
-      style={{ bottom: "calc(176px + env(safe-area-inset-bottom))" }}
+      className={`${placement === "inline" ? "relative mt-2 w-full" : "fixed inset-x-3 z-[9980] mx-auto max-w-sm"} rounded-xl border border-[#e0b23a]/40 bg-[#001F3F]/95 p-3 text-left shadow-[0_10px_40px_rgba(0,0,0,0.55)] backdrop-blur-md sm:p-4`}
+      style={placement === "inline" ? undefined : { bottom: "calc(5.75rem + env(safe-area-inset-bottom))" }}
     >
       <button
         type="button"
@@ -81,7 +88,7 @@ export function WebPushPrompt() {
         <div>
           <p className="font-serif text-sm font-semibold tracking-wide text-[#e0b23a]">Turn on daily notifications</p>
           <p className="mt-1 text-xs leading-relaxed text-blue-100/85">
-            {note ?? "One short toad lore drop each morning at 9 AM ET. Turn it off any time at the bottom of the page."}
+            {note ?? "One short toad lore drop each morning at 9 AM ET."}
           </p>
         </div>
       </div>

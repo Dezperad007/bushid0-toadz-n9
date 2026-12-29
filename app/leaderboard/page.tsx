@@ -310,7 +310,7 @@ function LeaderboardContent() {
 
   return (
     <SafeAreaWrapper>
-      <div role="main" className="agent-clearance min-h-dvh overflow-x-hidden bg-[radial-gradient(ellipse_at_top,#0a2a52_0%,#001126_45%,#000d1a_100%)] text-white p-3 pb-24 pt-20 sm:p-5">
+      <div role="main" className="agent-clearance min-h-dvh overflow-x-hidden bg-[radial-gradient(ellipse_at_top,#0a2a52_0%,#001126_45%,#000d1a_100%)] px-3 pb-36 pt-28 text-white min-[481px]:pt-20 sm:px-5 sm:pb-24">
         <div className="max-w-4xl mx-auto">
 
           {/* Pulse animation for current user */}
@@ -362,7 +362,7 @@ function LeaderboardContent() {
                 role="tab"
                 aria-selected={boardTab === "cycle"}
                 onClick={() => selectBoardTab("cycle")}
-                className={`min-h-11 rounded-full px-3 text-sm font-semibold transition-colors ${
+                className={`min-h-11 rounded-full px-3 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e0b23a] ${
                   boardTab === "cycle"
                     ? "bg-[#e0b23a] text-[#001F3F] shadow-[0_0_16px_rgba(224,178,58,0.25)]"
                     : "text-[#fff1b8] hover:bg-[#e0b23a]/10"
@@ -375,7 +375,7 @@ function LeaderboardContent() {
                 role="tab"
                 aria-selected={boardTab === "alltime"}
                 onClick={() => selectBoardTab("alltime")}
-                className={`min-h-11 rounded-full px-3 text-sm font-semibold transition-colors ${
+                className={`min-h-11 rounded-full px-3 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e0b23a] ${
                   boardTab === "alltime"
                     ? "bg-[#e0b23a] text-[#001F3F] shadow-[0_0_16px_rgba(224,178,58,0.25)]"
                     : "text-[#fff1b8] hover:bg-[#e0b23a]/10"

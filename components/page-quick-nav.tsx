@@ -16,7 +16,7 @@ export function PageQuickNav() {
   return (
     <nav
       aria-label="App pages"
-      className="flex max-w-[calc(100vw-7.5rem)] flex-nowrap items-center gap-1"
+      className="flex w-full max-w-full flex-wrap items-center gap-1 min-[481px]:max-w-[calc(100vw-7.5rem)] min-[481px]:flex-nowrap"
     >
       {LINKS.map(({ href, label }) => {
         const active = href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`)
