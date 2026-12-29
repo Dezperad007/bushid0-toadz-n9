@@ -26,7 +26,12 @@ export function CycleShareTrigger({
   const [open, setOpen] = useState(false)
   const titleId = useId()
   const released = latestReleasedCycleShareEvent(cycle)
-  const event = released
+  const reviewHost =
+    typeof window !== "undefined" &&
+    (window.location.hostname === "localhost" ||
+      window.location.hostname === "127.0.0.1" ||
+      window.location.hostname.endsWith(".vercel.app"))
+  const event = released || (reviewHost ? "countdown" : null)
   const art: CycleShareArtVariant | undefined =
     event === "reminder" ? cycleReminderArtVariant(cycle.cycleNumber, { startsAt: cycle.startsAt }) : undefined
   const sharePath = event ? cycleSharePath(cycle.cycleNumber, event, art) : `/share/cycle/${cycle.cycleNumber}`
