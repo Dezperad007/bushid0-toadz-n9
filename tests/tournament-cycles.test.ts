@@ -156,6 +156,13 @@ test("top 3 payout math is 50/30/20 and pot display falls back to TBD", () => {
   assert.equal(formatPotShare(50, null, null), "50% of the Toad Hoard")
   assert.equal(formatPotDisplay(cycle1), "TBD")
   assert.equal(formatPotDisplay(withPot), "1000 TOBY")
+  assert.equal(formatPotShare(50, 111.11, "USD"), "$55.55 (50%)")
+  assert.equal(formatPotShare(30, 111.11, "USD"), "$33.33 (30%)")
+  assert.equal(formatPotShare(20, 111.11, "usd"), "$22.22 (20%)")
+  assert.equal(formatPotShare(50, 10, "TOBY"), "5 TOBY (50%)")
+  assert.equal(formatPotShare(33, 1, "TOBY"), "0.33 TOBY (33%)")
+  assert.equal(formatPotDisplay({ ...cycle1, potLabel: "$111.11", potAmount: 111.11, potToken: "USD" }), "$111.11")
+  assert.equal(formatPotDisplay({ ...cycle1, potLabel: "TBD", potAmount: 111.11, potToken: "USD" }), "$111.11")
 })
 
 test("built-in fallback never throws and still describes Cycle 1", () => {

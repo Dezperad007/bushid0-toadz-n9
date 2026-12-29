@@ -93,6 +93,7 @@ test("Cycle 1 UI keeps approved labels, shared chrome, and client navigation", (
   const panel = read("components/cycle-leaderboard-panel.tsx")
   assert.match(panel, /whitespace-nowrap tabular-nums text-\[#e0b23a\]/)
   assert.match(panel, /sm:flex-row/)
+  assert.match(panel, /payoutLabel/)
   const prompt = read("components/push/web-push-prompt.tsx")
   assert.match(prompt, /5\.75rem \+ env\(safe-area-inset-bottom\)/)
   assert.match(prompt, /placement === "floating" && pathname === "\/"/)

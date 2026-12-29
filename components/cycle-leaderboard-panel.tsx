@@ -171,6 +171,7 @@ export function CycleLeaderboardPanel({
             >
               <p className="text-[10px] uppercase tracking-wide text-sky-100/55">{p.rank === 1 ? "1st" : p.rank === 2 ? "2nd" : "3rd"}</p>
               <p className="text-base font-bold tabular-nums text-[#e0b23a]">{p.sharePct}%</p>
+              <p className="mt-0.5 text-[10px] leading-tight tabular-nums text-sky-100/75 sm:text-xs">{p.payoutLabel}</p>
             </div>
           ))}
         </div>

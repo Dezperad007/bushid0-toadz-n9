@@ -432,14 +432,51 @@ export function formatCycleStartLabel(startsAt: string): string {
   return `${pick("month")} ${pick("day")}, ${etTime} ET (${utc} UTC)`
 }
 
+const FIAT_SYMBOLS: Record<string, string> = {
+  USD: "$",
+  EUR: "€",
+  GBP: "£",
+}
+
+function potTokenCode(token: string | null | undefined): string {
+  return (token || "").trim().toUpperCase()
+}
+
+function isFiatPotToken(token: string | null | undefined): boolean {
+  const code = potTokenCode(token)
+  return code === "USD" || code === "EUR" || code === "GBP" || code === "CAD" || code === "AUD"
+}
+
+/** Truncate toward zero so repeating fiat digits stay visible, e.g. 55.555 -> 55.55. */
+export function truncatePotAmount(amount: number, digits: number): number {
+  const factor = 10 ** digits
+  const scaled = amount * factor
+  const bump = scaled >= 0 ? 1e-8 : -1e-8
+  return Math.trunc(scaled + bump) / factor
+}
+
+function formatFiatPotAmount(amount: number, token: string): string {
+  const code = potTokenCode(token)
+  const truncated = truncatePotAmount(amount, 2)
+  const body = truncated.toFixed(2)
+  const symbol = FIAT_SYMBOLS[code]
+  return symbol ? `${symbol}${body}` : `${body} ${code}`
+}
+
+function formatCryptoPotAmount(amount: number): string {
+  if (Number.isInteger(amount)) return amount.toLocaleString("en-US")
+  return amount.toFixed(4).replace(/\.?0+$/, "")
+}
+
 export function formatPotDisplay(cycle: TournamentCycle): string {
   const label = (cycle.potLabel || "").trim()
   if (label && label.toUpperCase() !== "TBD") return label
   if (cycle.potAmount != null && Number.isFinite(cycle.potAmount) && cycle.potToken) {
-    return `${cycle.potAmount.toLocaleString()} ${cycle.potToken}`
+    if (isFiatPotToken(cycle.potToken)) return formatFiatPotAmount(cycle.potAmount, cycle.potToken)
+    return `${formatCryptoPotAmount(cycle.potAmount)} ${cycle.potToken}`
   }
   if (cycle.potAmount != null && Number.isFinite(cycle.potAmount)) {
-    return cycle.potAmount.toLocaleString()
+    return formatCryptoPotAmount(cycle.potAmount)
   }
   return label || "TBD"
 }
@@ -447,7 +484,8 @@ export function formatPotDisplay(cycle: TournamentCycle): string {
 export function formatPotShare(sharePct: number, potAmount: number | null, potToken: string | null): string {
   if (potAmount != null && Number.isFinite(potAmount)) {
     const amount = (potAmount * sharePct) / 100
-    const pretty = Number.isInteger(amount) ? amount.toLocaleString() : amount.toLocaleString(undefined, { maximumFractionDigits: 4 })
+    if (isFiatPotToken(potToken)) return `${formatFiatPotAmount(amount, potToken || "USD")} (${sharePct}%)`
+    const pretty = formatCryptoPotAmount(amount)
     return potToken ? `${pretty} ${potToken} (${sharePct}%)` : `${pretty} (${sharePct}%)`
   }
   return `${sharePct}% of the Toad Hoard`
