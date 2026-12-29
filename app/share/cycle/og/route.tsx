@@ -2,7 +2,8 @@ import { ImageResponse } from "next/og"
 import { NextResponse, type NextRequest } from "next/server"
 import { readFile } from "node:fs/promises"
 import { join } from "node:path"
-import { clampCycleNumber, cycleDisplayName, cycleReminderArtVariant, cycleShareCopy, cycleShareImagePath, parseCycleShareEvent } from "@/lib/tournament-cycles"
+import { clampCycleNumber, cycleDisplayName } from "@/lib/tournament-cycles"
+import { resolveCycleShareView } from "@/lib/cycle-share-release"
 
 export const runtime = "nodejs"
 
@@ -19,17 +20,20 @@ async function staticArt(relPath: string): Promise<string | null> {
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url)
   const cycleNumber = clampCycleNumber(searchParams.get("cycle") || "1")
-  const event = parseCycleShareEvent(searchParams.get("event"))
-  const reminderArt = event === "reminder"
-    ? cycleReminderArtVariant(cycleNumber, { variant: searchParams.get("art") ?? searchParams.get("variant") })
-    : undefined
-  const imagePath = cycleShareImagePath(cycleNumber, event, reminderArt)
+  const view = await resolveCycleShareView({
+    cycleNumber,
+    eventParam: searchParams.get("event"),
+    artParam: searchParams.get("art") ?? searchParams.get("variant"),
+    host: request.headers.get("host"),
+  })
+  const event = view.event || "start"
+  const imagePath = view.imagePath
 
   if (imagePath.startsWith("/images/cycles/")) {
     return NextResponse.redirect(new URL(imagePath, request.url), 308)
   }
 
-  const copy = cycleShareCopy(cycleNumber, event)
+  const copy = { title: view.title, body: view.description }
   const art = await staticArt(imagePath)
 
   return new ImageResponse(

@@ -1,19 +1,11 @@
 import type { Metadata } from "next"
 import Link from "next/link"
-import { clampCycleNumber, cycleDisplayName } from "@/lib/tournament-cycles"
-import {
-  CYCLE_SHARE_BASE_URL,
-  cycleReminderArtVariant,
-  cycleShareImageSize,
-  cycleShareDescription,
-  cycleShareImageAlt,
-  cycleShareImagePath,
-  cycleShareImageUrl,
-  cycleShareTitle,
-  cycleShareUrl,
-  parseCycleShareEvent,
-} from "@/lib/cycle-share"
-import { CycleShareButton } from "@/components/cycle-share-button"
+import { headers } from "next/headers"
+import { clampCycleNumber, cycleDisplayName, cycleShareImageSize, cycleShareImageUrl, cycleShareUrl } from "@/lib/tournament-cycles"
+import { CYCLE_SHARE_BASE_URL } from "@/lib/cycle-share"
+import { resolveCycleShareView } from "@/lib/cycle-share-release"
+import { CycleShareActions } from "@/components/cycle-share-actions"
+import { loadCyclePayouts } from "@/lib/tournament-cycle-store"
 
 type Params = Promise<{ cycleNumber: string }>
 type SearchParams = Promise<{ event?: string; share?: string; art?: string; variant?: string }>
@@ -29,13 +21,21 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const cycleNumber = clampCycleNumber((await params).cycleNumber)
   const query = await searchParams
-  const event = parseCycleShareEvent(query.event)
-  const art = event === "reminder" ? cycleReminderArtVariant(cycleNumber, { variant: query.art ?? query.variant }) : undefined
-  const title = cycleShareTitle(cycleNumber, event)
-  const description = cycleShareDescription(cycleNumber, event)
-  const pageUrl = cycleShareUrl(cycleNumber, event, BASE_URL, art)
-  const imageUrl = cycleShareImageUrl(cycleNumber, event, BASE_URL, art)
-  const alt = cycleShareImageAlt(cycleNumber, event, art)
+  const host = (await headers()).get("host")
+  const view = await resolveCycleShareView({
+    cycleNumber,
+    eventParam: query.event,
+    artParam: query.art ?? query.variant,
+    host,
+  })
+  const event = view.event || "start"
+  const title = view.title
+  const description = view.description
+  const pageUrl = view.event ? cycleShareUrl(cycleNumber, view.event, BASE_URL, view.art) : `${BASE_URL}/share/cycle/${cycleNumber}`
+  const imageUrl = view.event
+    ? cycleShareImageUrl(cycleNumber, view.event, BASE_URL, view.art)
+    : `${BASE_URL}${view.imagePath}`
+  const alt = view.imageAlt
   const imageSize = cycleShareImageSize(cycleNumber, event)
   const launch = {
     version: "1",
@@ -90,32 +90,46 @@ export default async function ShareCyclePage({
 }) {
   const cycleNumber = clampCycleNumber((await params).cycleNumber)
   const query = await searchParams
-  const event = parseCycleShareEvent(query.event)
-  const art = event === "reminder" ? cycleReminderArtVariant(cycleNumber, { variant: query.art ?? query.variant }) : undefined
-  const title = cycleShareTitle(cycleNumber, event)
-  const description = cycleShareDescription(cycleNumber, event)
-  const imageUrl = cycleShareImagePath(cycleNumber, event, art)
-  const alt = cycleShareImageAlt(cycleNumber, event, art)
-  const imageSize = cycleShareImageSize(cycleNumber, event)
+  const host = (await headers()).get("host")
+  const view = await resolveCycleShareView({
+    cycleNumber,
+    eventParam: query.event,
+    artParam: query.art ?? query.variant,
+    host,
+  })
+  const imageSize = cycleShareImageSize(cycleNumber, view.event || "start")
+  const winners = view.event === "end" ? await loadCyclePayouts(view.cycle) : []
 
   return (
     <main className="agent-clearance flex min-h-dvh flex-col items-center justify-center gap-6 overflow-x-hidden bg-[#001F3F] px-4 pb-16 pt-20 text-white">
       <header className="max-w-xl text-center">
         <p className="text-xs uppercase tracking-[0.3em] text-[#e0b23a]">{cycleDisplayName(cycleNumber)} · of 7</p>
-        <h1 className="mt-2 text-balance text-2xl font-bold sm:text-3xl">{title}</h1>
-        <p className="mt-3 text-pretty text-sm leading-relaxed text-sky-100/75">{description}</p>
+        <h1 className="mt-2 text-balance text-2xl font-bold sm:text-3xl">{view.title}</h1>
+        <p className="mt-3 text-pretty text-sm leading-relaxed text-sky-100/75">{view.description}</p>
       </header>
 
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
-        src={imageUrl}
-        alt={alt}
+        src={view.imagePath}
+        alt={view.imageAlt}
         className="w-full max-w-xl rounded-2xl border border-[#e0b23a]/40 object-cover"
         style={{ aspectRatio: `${imageSize.width} / ${imageSize.height}` }}
       />
 
+      {winners.length > 0 ? (
+        <ol className="grid w-full max-w-xl grid-cols-3 gap-2" aria-label="Cycle winners">
+          {winners.map((winner) => (
+            <li key={winner.rank} className="rounded-xl border border-[#e0b23a]/40 px-2 py-2 text-center">
+              <p className="text-[10px] uppercase tracking-wide text-sky-100/55">{winner.rank === 1 ? "1st" : winner.rank === 2 ? "2nd" : "3rd"}</p>
+              <p className="truncate text-sm font-semibold text-white">{winner.displayName || (winner.fid ? `FID ${winner.fid}` : "Open")}</p>
+              <p className="text-[11px] tabular-nums text-[#e0b23a]">{winner.payoutLabel}</p>
+            </li>
+          ))}
+        </ol>
+      ) : null}
+
       <div className="flex w-full max-w-sm flex-col gap-3">
-        <CycleShareButton cycleNumber={cycleNumber} event={event} art={art} className="w-full" />
+        {view.event ? <CycleShareActions cycleNumber={cycleNumber} event={view.event} art={view.art} /> : null}
         <Link
           href="/leaderboard?tab=cycle"
           className="inline-flex min-h-11 items-center justify-center rounded-lg border border-[#e0b23a]/50 px-4 text-sm font-semibold text-[#fff1b8]"
@@ -124,30 +138,32 @@ export default async function ShareCyclePage({
         </Link>
       </div>
 
-      <nav aria-label="Cycle share card previews" className="flex w-full max-w-xl flex-wrap justify-center gap-2">
-        {(
-          [
-            ["start", "Start"],
-            ["countdown", "Countdown"],
-            ["countdown1", "1 day"],
-            ["gate", "Gate opens"],
-            ["reminder", "Reminder"],
-            ["end", "End"],
-          ] as const
-        ).map(([key, label]) => (
-          <Link
-            key={key}
-            href={key === "reminder" ? `/share/cycle/${cycleNumber}?event=reminder&art=1` : `/share/cycle/${cycleNumber}?event=${key}`}
-            className={`inline-flex min-h-11 items-center rounded-lg border px-3 text-xs font-semibold ${
-              event === key
-                ? "border-[#e0b23a] bg-[#e0b23a] text-[#001F3F]"
-                : "border-[#e0b23a]/40 text-[#fff1b8]"
-            }`}
-          >
-            {label}
-          </Link>
-        ))}
-      </nav>
+      {view.reviewOpen ? (
+        <nav aria-label="Cycle share card previews" className="flex w-full max-w-xl flex-wrap justify-center gap-2">
+          {(
+            [
+              ["start", "Start"],
+              ["countdown", "Countdown"],
+              ["countdown1", "1 day"],
+              ["gate", "Gate opens"],
+              ["reminder", "Reminder"],
+              ["end", "End"],
+            ] as const
+          ).map(([key, label]) => (
+            <Link
+              key={key}
+              href={key === "reminder" ? `/share/cycle/${cycleNumber}?event=reminder&art=1` : `/share/cycle/${cycleNumber}?event=${key}`}
+              className={`inline-flex min-h-11 items-center rounded-lg border px-3 text-xs font-semibold ${
+                view.event === key
+                  ? "border-[#e0b23a] bg-[#e0b23a] text-[#001F3F]"
+                  : "border-[#e0b23a]/40 text-[#fff1b8]"
+              }`}
+            >
+              {label}
+            </Link>
+          ))}
+        </nav>
+      ) : null}
     </main>
   )
 }

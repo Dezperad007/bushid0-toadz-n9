@@ -3,43 +3,41 @@
 import { useEffect, useId, useState } from "react"
 import { createPortal } from "react-dom"
 import Link from "next/link"
-import { Check, Copy, Share2, X } from "lucide-react"
-import { cycleDisplayName } from "@/lib/tournament-cycles"
+import { Share2, X } from "lucide-react"
+import { CycleShareActions } from "@/components/cycle-share-actions"
+import { cycleDisplayName, latestReleasedCycleShareEvent } from "@/lib/tournament-cycles"
 import {
   cycleReminderArtVariant,
-  cycleShareEventForState,
   cycleShareImageAlt,
   cycleShareImagePath,
   cycleSharePath,
-  cycleShareText,
   cycleShareTitle,
-  cycleShareUrl,
-  cycleXIntentUrl,
 } from "@/lib/cycle-share"
 import type { CycleShareArtVariant, TournamentCycle } from "@/lib/tournament-cycles"
 
 export function CycleShareTrigger({
   cycle,
-  state,
   className = "",
 }: {
   cycle: TournamentCycle
-  state: string
+  state?: string
   className?: string
 }) {
   const [open, setOpen] = useState(false)
-  const [copied, setCopied] = useState(false)
   const titleId = useId()
-  const event = cycleShareEventForState(state)
+  const released = latestReleasedCycleShareEvent(cycle)
+  const reviewHost =
+    typeof window !== "undefined" &&
+    (window.location.hostname === "localhost" ||
+      window.location.hostname === "127.0.0.1" ||
+      window.location.hostname.endsWith(".vercel.app"))
+  const event = released || (reviewHost ? "countdown" : null)
   const art: CycleShareArtVariant | undefined =
     event === "reminder" ? cycleReminderArtVariant(cycle.cycleNumber, { startsAt: cycle.startsAt }) : undefined
-  const origin = typeof window !== "undefined" ? window.location.origin : "https://bushidotoadz.world"
-  const sharePath = cycleSharePath(cycle.cycleNumber, event, art)
-  const shareUrl = cycleShareUrl(cycle.cycleNumber, event, origin, art)
-  const title = cycleShareTitle(cycle.cycleNumber, event)
-  const text = cycleShareText(cycle.cycleNumber, event)
-  const imagePath = cycleShareImagePath(cycle.cycleNumber, event, art)
-  const imageAlt = cycleShareImageAlt(cycle.cycleNumber, event, art)
+  const sharePath = event ? cycleSharePath(cycle.cycleNumber, event, art) : `/share/cycle/${cycle.cycleNumber}`
+  const title = event ? cycleShareTitle(cycle.cycleNumber, event) : cycleDisplayName(cycle.cycleNumber)
+  const imagePath = event ? cycleShareImagePath(cycle.cycleNumber, event, art) : "/images/cycle-share.jpg"
+  const imageAlt = event ? cycleShareImageAlt(cycle.cycleNumber, event, art) : `${cycleDisplayName(cycle.cycleNumber)} · BushidØ Toadz Tournament Cycles`
   const label = `Share ${cycleDisplayName(cycle.cycleNumber)}`
 
   useEffect(() => {
@@ -54,24 +52,6 @@ export function CycleShareTrigger({
   const stop = (ev: React.SyntheticEvent) => {
     ev.preventDefault()
     ev.stopPropagation()
-  }
-
-  const copyLink = async () => {
-    if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
-      try {
-        await navigator.share({ title, text, url: shareUrl })
-        return
-      } catch (err) {
-        if (err instanceof DOMException && err.name === "AbortError") return
-      }
-    }
-    try {
-      await navigator.clipboard.writeText(shareUrl)
-      setCopied(true)
-      window.setTimeout(() => setCopied(false), 1600)
-    } catch {
-      setCopied(false)
-    }
   }
 
   const modal =
@@ -114,21 +94,7 @@ export function CycleShareTrigger({
               />
 
               <div className="mt-3 flex flex-col gap-2">
-                <button
-                  type="button"
-                  onClick={() => window.open(cycleXIntentUrl(cycle.cycleNumber, event, origin, art), "_blank", "noopener,noreferrer")}
-                  className="inline-flex min-h-11 items-center justify-center rounded-lg bg-[#e0b23a] px-4 text-sm font-semibold text-[#001F3F] hover:bg-[#f0c75a]"
-                >
-                  Post on X
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void copyLink()}
-                  className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-[#e0b23a]/50 px-4 text-sm font-semibold text-[#fff1b8] hover:bg-[#e0b23a]/10"
-                >
-                  {copied ? <Check size={16} /> : <Copy size={16} />}
-                  {copied ? "Link copied" : "Copy link"}
-                </button>
+                {event ? <CycleShareActions cycleNumber={cycle.cycleNumber} event={event} art={art} /> : null}
                 <Link
                   href={sharePath}
                   className="inline-flex min-h-11 items-center justify-center rounded-lg border border-[#e0b23a]/35 px-4 text-sm font-semibold text-sky-100/80 hover:bg-white/5"

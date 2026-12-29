@@ -23,6 +23,12 @@ create table if not exists public.tournament_cycles (
   countdown_notified_at timestamptz,
   countdown1_notified_at timestamptz,
   gate_notified_at timestamptz,
+  countdown_telegram_at timestamptz,
+  countdown1_telegram_at timestamptz,
+  gate_telegram_at timestamptz,
+  start_telegram_at timestamptz,
+  reminder_telegram_at timestamptz,
+  end_telegram_at timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
@@ -38,6 +44,12 @@ alter table public.tournament_cycles
   add column if not exists countdown_notified_at timestamptz,
   add column if not exists countdown1_notified_at timestamptz,
   add column if not exists gate_notified_at timestamptz,
+  add column if not exists countdown_telegram_at timestamptz,
+  add column if not exists countdown1_telegram_at timestamptz,
+  add column if not exists gate_telegram_at timestamptz,
+  add column if not exists start_telegram_at timestamptz,
+  add column if not exists reminder_telegram_at timestamptz,
+  add column if not exists end_telegram_at timestamptz,
   add column if not exists created_at timestamptz not null default now(),
   add column if not exists updated_at timestamptz not null default now();
 
@@ -59,7 +71,7 @@ begin
   ) then
     alter table public.tournament_cycles
       add constraint tournament_cycles_status_check
-      check (status in ('upcoming', 'active', 'finalized'));
+      check (status in ('upcoming', 'active', 'ended', 'finalized'));
   end if;
   if not exists (
     select 1 from pg_constraint
@@ -95,6 +107,8 @@ create table if not exists public.tournament_cycle_payouts (
   cycle_points integer not null default 0,
   share_pct integer not null,
   payout_amount numeric,
+  display_name text,
+  pot_token text,
   tx_hash text,
   status text not null default 'pending',
   created_at timestamptz not null default now(),
@@ -140,6 +154,10 @@ begin
       unique (cycle_id, rank);
   end if;
 end $$;
+
+alter table public.tournament_cycle_payouts
+  add column if not exists display_name text,
+  add column if not exists pot_token text;
 
 create index if not exists tournament_cycle_payouts_cycle_id_idx
   on public.tournament_cycle_payouts (cycle_id);
