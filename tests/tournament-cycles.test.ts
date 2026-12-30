@@ -304,7 +304,7 @@ test("Cycle 1 Gi countdown and gate copy is distinct Toad God lore with the star
   assert.equal(gate.title, "Cycle 1 Gi Begins — The Gate of 義 Opens")
   assert.equal(
     gate.body,
-    "The silence is broken. Cycle 1 Gi has begun, and for seven weeks the pond will remember every leap. Super Toby points count the most on the Cycle leaderboard, with shares and daily reveals adding to your climb. When the cycle ends Feb 18, 7 PM ET, the top 3 split the $111.11 Toad Hoard. 義 means righteousness. Leap true, and let the Toad God judge the rest.",
+    "The silence is broken. Cycle 1 Gi has begun, and for seven weeks the pond will remember every leap. Super Toby points count the most on the Cycle leaderboard, with shares and daily reveals adding to your climb. When the cycle ends Feb 18, 7 PM ET, the top 3 split the $111.11 Toad Hoard, or more if fate wills it. 義 means righteousness. Leap true, and let the Toad God judge the rest.",
   )
   assert.equal(gate.shortBody, "The seven-week tournament is open. Play Super Toby and climb. The top 3 split the Toad Hoard.")
   assert.equal(gate.targetPath, "/share/cycle/1?event=gate&share=1")
@@ -316,7 +316,7 @@ test("Cycle 1 Gi countdown and gate copy is distinct Toad God lore with the star
   assert.equal(countdown1.title, "One Moon Remains — Cycle 1 Gi Opens Tomorrow")
   assert.equal(
     countdown1.body,
-    "The pond has gone quiet, and the old toads know why. Tomorrow the first of seven cycles awakens: Cycle 1 Gi, a seven-week tournament on the Cycle leaderboard. Every toad starts from zero. Play Super Toby, reveal daily and share to climb, and when the cycle closes, the top 3 split the $111.11 Toad Hoard. It begins Dec 31, 7 PM ET (00:00 UTC). Rest now, for the righteous leap first.",
+    "The pond has gone quiet, and the old toads know why. Tomorrow the first of seven cycles awakens: Cycle 1 Gi, a seven-week tournament on the Cycle leaderboard. Every toad starts from zero. Play Super Toby, reveal daily and share to climb, and when the cycle closes, the top 3 split the $111.11 Toad Hoard, or more if fate wills it. It begins Dec 31, 7 PM ET (00:00 UTC). Rest now, for the righteous leap first.",
   )
   assert.equal(countdown1.shortBody, "Seven weeks. One Toad Hoard. Cycle 1 Gi opens tomorrow, Dec 31, 7 PM ET (00:00 UTC).")
   assert.equal(countdown1.targetPath, "/share/cycle/1?event=countdown1&share=1")

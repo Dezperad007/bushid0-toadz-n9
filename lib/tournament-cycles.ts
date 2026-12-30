@@ -217,10 +217,10 @@ export function cycleXIntentLength(text: string): number {
 }
 
 const CYCLE_1_COUNTDOWN1_BODY =
-  "The pond has gone quiet, and the old toads know why. Tomorrow the first of seven cycles awakens: Cycle 1 Gi, a seven-week tournament on the Cycle leaderboard. Every toad starts from zero. Play Super Toby, reveal daily and share to climb, and when the cycle closes, the top 3 split the $111.11 Toad Hoard. It begins Dec 31, 7 PM ET (00:00 UTC). Rest now, for the righteous leap first."
+  "The pond has gone quiet, and the old toads know why. Tomorrow the first of seven cycles awakens: Cycle 1 Gi, a seven-week tournament on the Cycle leaderboard. Every toad starts from zero. Play Super Toby, reveal daily and share to climb, and when the cycle closes, the top 3 split the $111.11 Toad Hoard, or more if fate wills it. It begins Dec 31, 7 PM ET (00:00 UTC). Rest now, for the righteous leap first."
 
 const CYCLE_1_GATE_BODY =
-  "The silence is broken. Cycle 1 Gi has begun, and for seven weeks the pond will remember every leap. Super Toby points count the most on the Cycle leaderboard, with shares and daily reveals adding to your climb. When the cycle ends Feb 18, 7 PM ET, the top 3 split the $111.11 Toad Hoard. 義 means righteousness. Leap true, and let the Toad God judge the rest."
+  "The silence is broken. Cycle 1 Gi has begun, and for seven weeks the pond will remember every leap. Super Toby points count the most on the Cycle leaderboard, with shares and daily reveals adding to your climb. When the cycle ends Feb 18, 7 PM ET, the top 3 split the $111.11 Toad Hoard, or more if fate wills it. 義 means righteousness. Leap true, and let the Toad God judge the rest."
 
 const CYCLE_1_COUNTDOWN1_SHORT_BODY = "Seven weeks. One Toad Hoard. Cycle 1 Gi opens tomorrow, Dec 31, 7 PM ET (00:00 UTC)."
 const CYCLE_1_GATE_SHORT_BODY = "The seven-week tournament is open. Play Super Toby and climb. The top 3 split the Toad Hoard."
