@@ -216,6 +216,21 @@ export function cycleXIntentLength(text: string): number {
   return Array.from(text).length + 1 + X_URL_WEIGHT
 }
 
+const CYCLE_1_COUNTDOWN1_BODY =
+  "The pond has gone quiet, and the old toads know why. Tomorrow the first of seven cycles awakens: Cycle 1 Gi, a seven-week tournament on the Cycle leaderboard. Every toad starts from zero. Play Super Toby, reveal daily and share to climb, and when the cycle closes, the top 3 split the $111.11 Toad Hoard, or more if fate wills it. It begins Dec 31, 7 PM ET (00:00 UTC). Rest now, for the righteous leap first."
+
+const CYCLE_1_GATE_BODY =
+  "The silence is broken. Cycle 1 Gi has begun, and for seven weeks the pond will remember every leap. Super Toby points count the most on the Cycle leaderboard, with shares and daily reveals adding to your climb. When the cycle ends Feb 18, 7 PM ET, the top 3 split the $111.11 Toad Hoard, or more if fate wills it. 義 means righteousness. Leap true, and let the Toad God judge the rest."
+
+const CYCLE_1_COUNTDOWN1_SHORT_BODY = "Seven weeks. One Toad Hoard. Cycle 1 Gi opens tomorrow, Dec 31, 7 PM ET (00:00 UTC)."
+const CYCLE_1_GATE_SHORT_BODY = "The seven-week tournament is open. Play Super Toby and climb. The top 3 split the Toad Hoard."
+
+function cyclePotPhrase(potDisplay?: string | null): string {
+  const pot = (potDisplay || "").trim()
+  if (!pot || pot.toUpperCase() === "TBD") return "the Toad Hoard"
+  return `the ${pot} Toad Hoard`
+}
+
 export function cycleShortCopy(
   kind: CycleShareEvent,
   cycleNumber: number,
@@ -223,7 +238,7 @@ export function cycleShortCopy(
 ): { shortTitle: string; shortBody: string; xText: string; castText: string } {
   const n = clampCycleNumber(cycleNumber)
   const name = cycleDisplayName(n)
-  const start = startLabel || formatCycleStartLabel(defaultCycle1().startsAt)
+  const start = startLabel || formatCycleStartLabel(seasonSchedule()[n - 1]?.startsAt || defaultCycle1().startsAt)
   const copy =
     kind === "countdown"
       ? {
@@ -234,13 +249,13 @@ export function cycleShortCopy(
       : kind === "countdown1"
         ? {
             shortTitle: `1 Day — ${name}`,
-            shortBody: `Opens tomorrow, ${start}. One moon remains.`,
+            shortBody: n === 1 ? CYCLE_1_COUNTDOWN1_SHORT_BODY : `Opens tomorrow, ${start}. Seven weeks, one Toad Hoard.`,
             xText: `One moon remains. ${name} opens tomorrow, ${start}.`,
           }
         : kind === "gate"
           ? {
               shortTitle: `${name} Gate Opens`,
-              shortBody: "The gate of 義 opens. Leap in Super Toby.",
+              shortBody: n === 1 ? CYCLE_1_GATE_SHORT_BODY : "The seven-week tournament is open. Play Super Toby and climb. The top 3 split the Toad Hoard.",
               xText: `The gate of 義 is open. ${name} begins. Leap and claim the Toad Hoard.`,
             }
           : kind === "end"
@@ -699,26 +714,46 @@ export function cycleCountdownNotification(cycleNumber: number, startsAt?: strin
   }
 }
 
-export function cycleCountdown1Notification(cycleNumber: number, startsAt?: string): CycleNotificationCopy {
+export function cycleCountdown1Notification(
+  cycleNumber: number,
+  startsAt?: string,
+  potDisplay?: string | null,
+): CycleNotificationCopy {
   const n = clampCycleNumber(cycleNumber)
-  const startLabel = formatCycleStartLabel(startsAt || defaultCycle1().startsAt)
+  const scheduled = seasonSchedule()[n - 1]
+  const startLabel = formatCycleStartLabel(startsAt || scheduled?.startsAt || defaultCycle1().startsAt)
+  const name = cycleDisplayName(n)
+  const body =
+    n === 1
+      ? CYCLE_1_COUNTDOWN1_BODY
+      : `The pond has gone quiet, and the old toads know why. Tomorrow ${name} awakens, a seven-week tournament on the Cycle leaderboard. Every toad starts from zero. Play Super Toby, reveal daily and share to climb, and when the cycle closes, the top 3 split ${cyclePotPhrase(potDisplay)}. It begins ${startLabel}. Rest now, for the true leap first.`
   return {
     kind: "countdown1",
     cycleNumber: n,
-    title: `One Moon Remains — ${cycleDisplayName(n)} Opens Tomorrow`,
-    body: `A cracked golden 1 glows on the sealed stone doors, and light leaks through the seam. One crescent moon hangs over the night stairs while the fraying shimenawa holds. ${cycleDisplayName(n)} opens tomorrow, at ${startLabel}. Keep your leap righteous—the last watch before the gate is almost done.`,
+    title: `One Moon Remains — ${name} Opens Tomorrow`,
+    body,
     targetPath: cycleNotificationTargetPath(n, "countdown1"),
     ...cycleShortCopy("countdown1", n, startLabel),
   }
 }
 
-export function cycleGateNotification(cycleNumber: number): CycleNotificationCopy {
+export function cycleGateNotification(
+  cycleNumber: number,
+  opts: { endsAt?: string; potDisplay?: string | null } = {},
+): CycleNotificationCopy {
   const n = clampCycleNumber(cycleNumber)
+  const scheduled = seasonSchedule()[n - 1]
+  const endLabel = formatCycleStartLabel(opts.endsAt || scheduled?.endsAt || defaultCycle1().endsAt)
+  const name = cycleDisplayName(n)
+  const body =
+    n === 1
+      ? CYCLE_1_GATE_BODY
+      : `The silence is broken. ${name} has begun, and for seven weeks the pond will remember every leap. Super Toby points count the most on the Cycle leaderboard, with shares and daily reveals adding to your climb. When the cycle ends ${endLabel}, the top 3 split ${cyclePotPhrase(opts.potDisplay)}. Leap true, and let the Toad God judge the rest.`
   return {
     kind: "gate",
     cycleNumber: n,
-    title: `${cycleDisplayName(n)} Begins — The Gate of 義 Opens`,
-    body: `The torii bursts open under the glowing 義. ${cycleDisplayName(n)} begins, and the Tobys charge toward the arena. Leap in Super Toby, gather true points, and claim the rune drips. Only the upright three shall share the Toad Hoard when these waters still.`,
+    title: `${name} Begins — The Gate of 義 Opens`,
+    body,
     targetPath: cycleNotificationTargetPath(n, "gate"),
     ...cycleShortCopy("gate", n),
   }
@@ -732,8 +767,8 @@ export function cycleNotificationCopy(
   if (kind === "start") return cycleStartNotification(cycle.cycleNumber, { potLabel: cycle.potLabel, split: cycle.payoutSplit })
   if (kind === "end") return cycleEndNotification(cycle.cycleNumber, { split: cycle.payoutSplit })
   if (kind === "countdown") return cycleCountdownNotification(cycle.cycleNumber, cycle.startsAt)
-  if (kind === "countdown1") return cycleCountdown1Notification(cycle.cycleNumber, cycle.startsAt)
-  if (kind === "gate") return cycleGateNotification(cycle.cycleNumber)
+  if (kind === "countdown1") return cycleCountdown1Notification(cycle.cycleNumber, cycle.startsAt, formatPotDisplay(cycle))
+  if (kind === "gate") return cycleGateNotification(cycle.cycleNumber, { endsAt: cycle.endsAt, potDisplay: formatPotDisplay(cycle) })
   const remaining = timeRemaining(cycle, now)
   return cycleReminderNotification(cycle.cycleNumber, {
     daysRemaining: remaining.days,
@@ -897,13 +932,21 @@ export function parseCycleShareEvent(value: unknown): CycleShareEvent {
     : "start"
 }
 
-export function cycleShareCopy(cycleNumber: number, event: CycleShareEvent) {
+export function cycleShareCopy(
+  cycleNumber: number,
+  event: CycleShareEvent,
+  cycle?: Pick<TournamentCycle, "startsAt" | "endsAt" | "potLabel" | "potAmount" | "potToken">,
+) {
   const n = clampCycleNumber(cycleNumber)
+  const scheduled = seasonSchedule()[n - 1]
+  const startsAt = cycle?.startsAt || scheduled?.startsAt || defaultCycle1().startsAt
+  const endsAt = cycle?.endsAt || scheduled?.endsAt || defaultCycle1().endsAt
+  const potDisplay = cycle ? formatPotDisplay({ ...(scheduled || defaultCycle1()), ...cycle, cycleNumber: n } as TournamentCycle) : null
   if (event === "end") return cycleEndNotification(n)
   if (event === "reminder") return cycleReminderNotification(n)
-  if (event === "countdown") return cycleCountdownNotification(n, defaultCycle1().startsAt)
-  if (event === "countdown1") return cycleCountdown1Notification(n, defaultCycle1().startsAt)
-  if (event === "gate") return cycleGateNotification(n)
+  if (event === "countdown") return cycleCountdownNotification(n, startsAt)
+  if (event === "countdown1") return cycleCountdown1Notification(n, startsAt, potDisplay)
+  if (event === "gate") return cycleGateNotification(n, { endsAt, potDisplay })
   return cycleStartNotification(n)
 }
 

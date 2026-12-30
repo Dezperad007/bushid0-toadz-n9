@@ -63,7 +63,7 @@ export async function resolveCycleShareView(opts: {
     }
   }
   const art = event === "reminder" ? cycleReminderArtVariant(opts.cycleNumber, { variant: opts.artParam, startsAt: cycle.startsAt, now }) : undefined
-  const copy = cycleShareCopy(opts.cycleNumber, event)
+  const copy = cycleShareCopy(opts.cycleNumber, event, cycle)
   return {
     cycle,
     reviewOpen,

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
+import { buildPushPayload } from "../lib/web-push-shared.ts"
 import {
   aggregateCycleStandings,
   CYCLE_SCORE_WEIGHTS,
@@ -303,18 +304,21 @@ test("Cycle 1 Gi countdown and gate copy is distinct Toad God lore with the star
   assert.equal(gate.title, "Cycle 1 Gi Begins — The Gate of 義 Opens")
   assert.equal(
     gate.body,
-    "The torii bursts open under the glowing 義. Cycle 1 Gi begins, and the Tobys charge toward the arena. Leap in Super Toby, gather true points, and claim the rune drips. Only the upright three shall share the Toad Hoard when these waters still.",
+    "The silence is broken. Cycle 1 Gi has begun, and for seven weeks the pond will remember every leap. Super Toby points count the most on the Cycle leaderboard, with shares and daily reveals adding to your climb. When the cycle ends Feb 18, 7 PM ET, the top 3 split the $111.11 Toad Hoard, or more if fate wills it. 義 means righteousness. Leap true, and let the Toad God judge the rest.",
   )
+  assert.equal(gate.shortBody, "The seven-week tournament is open. Play Super Toby and climb. The top 3 split the Toad Hoard.")
   assert.equal(gate.targetPath, "/share/cycle/1?event=gate&share=1")
   assert.notEqual(gate.title, cycleStartNotification(1).title)
   assert.notEqual(gate.body, countdown.body)
+  assert.doesNotMatch(gate.body, /torii bursts|Tobys charge|cracked golden/)
 
   const countdown1 = cycleCountdown1Notification(1, cycle1.startsAt)
   assert.equal(countdown1.title, "One Moon Remains — Cycle 1 Gi Opens Tomorrow")
   assert.equal(
     countdown1.body,
-    "A cracked golden 1 glows on the sealed stone doors, and light leaks through the seam. One crescent moon hangs over the night stairs while the fraying shimenawa holds. Cycle 1 Gi opens tomorrow, at Dec 31, 7 PM ET (00:00 UTC). Keep your leap righteous—the last watch before the gate is almost done.",
+    "The pond has gone quiet, and the old toads know why. Tomorrow the first of seven cycles awakens: Cycle 1 Gi, a seven-week tournament on the Cycle leaderboard. Every toad starts from zero. Play Super Toby, reveal daily and share to climb, and when the cycle closes, the top 3 split the $111.11 Toad Hoard, or more if fate wills it. It begins Dec 31, 7 PM ET (00:00 UTC). Rest now, for the righteous leap first.",
   )
+  assert.equal(countdown1.shortBody, "Seven weeks. One Toad Hoard. Cycle 1 Gi opens tomorrow, Dec 31, 7 PM ET (00:00 UTC).")
   assert.equal(countdown1.targetPath, "/share/cycle/1?event=countdown1&share=1")
   assert.notEqual(countdown1.body, countdown.body)
   assert.notEqual(countdown1.body, gate.body)
@@ -404,5 +408,39 @@ test("short Farcaster and X copy stays inside channel limits", () => {
     assert.ok(cycleXIntentLength(copy.xText) <= 280, `${event} ${cycleXIntentLength(copy.xText)}`)
     assert.ok(copy.castText.length <= 320, copy.castText)
   }
-  assert.match(cycleCountdown1Notification(1, cycle1.startsAt).shortBody, /Dec 31, 7 PM ET/)
+  assert.equal(
+    cycleCountdown1Notification(1, cycle1.startsAt).shortBody,
+    "Seven weeks. One Toad Hoard. Cycle 1 Gi opens tomorrow, Dec 31, 7 PM ET (00:00 UTC).",
+  )
+  assert.ok(cycleCountdown1Notification(1, cycle1.startsAt).shortBody.length <= 128)
+  assert.ok(cycleGateNotification(1).shortBody.length <= 128)
+})
+
+test("later cycle countdown1 and gate copy does not reuse Cycle 1 dates, pot, or 義", () => {
+  const cycle2 = seasonSchedule(2027)[1]
+  const countdown1 = cycleCountdown1Notification(2, cycle2.startsAt, "$50")
+  const gate = cycleGateNotification(2, { endsAt: cycle2.endsAt, potDisplay: "$50" })
+  for (const copy of [countdown1, gate]) {
+    assert.doesNotMatch(copy.body, /\$111\.11|Dec 31|Feb 18|Cycle 1 Gi|義/)
+    assert.doesNotMatch(copy.shortBody, /\$111\.11|Dec 31|Cycle 1 Gi|義/)
+    assert.match(copy.body, /Cycle 2 Yu/)
+  }
+  assert.match(countdown1.body, /\$50/)
+  assert.match(gate.body, /\$50/)
+})
+
+test("Cycle 1 countdown1 and gate payloads stay under web push and Telegram limits", () => {
+  for (const event of ["countdown1", "gate"] as const) {
+    const copy = cycleNotificationCopy(event, cycle1)
+    const payload = buildPushPayload({
+      title: copy.title,
+      body: copy.body,
+      url: `https://bushidotoadz.world${copy.targetPath}`,
+      tag: "bt-cycle-test",
+    })
+    assert.ok(Buffer.byteLength(payload, "utf8") < 4096, `${event} push payload ${Buffer.byteLength(payload, "utf8")}`)
+    const caption = `<b>${copy.title}</b>\n\n${copy.body}`
+    assert.ok(Array.from(caption).length <= 1024, `${event} telegram caption ${Array.from(caption).length}`)
+    assert.match(caption, new RegExp(copy.body.slice(0, 24).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))
+  }
 })
