@@ -853,7 +853,8 @@ export function cycleShareEventReleased(cycle: TournamentCycle, event: CycleShar
 }
 
 export function latestReleasedCycleShareEvent(cycle: TournamentCycle, now = Date.now()): CycleShareEvent | null {
-  const order: CycleShareEvent[] = ["countdown", "countdown1", "gate", "start", "reminder", "end"]
+  // Gate is the Cycle 1 start announcement, so it outranks the start card once released.
+  const order: CycleShareEvent[] = ["countdown", "countdown1", "start", "gate", "reminder", "end"]
   let latest: CycleShareEvent | null = null
   for (const event of order) {
     if (cycleShareEventReleased(cycle, event, now)) latest = event
@@ -1041,30 +1042,53 @@ export function cycleShareDescription(cycleNumber: number, event: CycleShareEven
   return cycleShareCopy(cycleNumber, event).body
 }
 
-export function cycleShareText(cycleNumber: number, event: CycleShareEvent, shareUrl?: string): string {
-  const copy = cycleShareCopy(cycleNumber, event)
-  const text = copy.castText
+type CycleShareSource = Pick<TournamentCycle, "startsAt" | "endsAt" | "potLabel" | "potAmount" | "potToken">
+
+/** Full notification text for sharing: title, blank line, then the long body. */
+export function cycleFullShareText(
+  cycleNumber: number,
+  event: CycleShareEvent,
+  cycle?: CycleShareSource,
+): string {
+  const copy = cycleShareCopy(cycleNumber, event, cycle)
+  return `${copy.title}\n\n${copy.body}`
+}
+
+export function cycleShareText(
+  cycleNumber: number,
+  event: CycleShareEvent,
+  shareUrl?: string,
+  cycle?: CycleShareSource,
+): string {
+  const text = cycleFullShareText(cycleNumber, event, cycle)
   return shareUrl ? `${text}\n\n${shareUrl}` : text
 }
 
-export function cycleCastText(cycleNumber: number, event: CycleShareEvent): string {
-  return cycleShareCopy(cycleNumber, event).castText
+export function cycleCastText(cycleNumber: number, event: CycleShareEvent, cycle?: CycleShareSource): string {
+  return cycleFullShareText(cycleNumber, event, cycle)
 }
 
-export function cycleCastComposeUrl(cycleNumber: number, event: CycleShareEvent, shareUrl: string): string {
-  const text = cycleCastText(cycleNumber, event)
+export function cycleCastComposeUrl(
+  cycleNumber: number,
+  event: CycleShareEvent,
+  shareUrl: string,
+  cycle?: CycleShareSource,
+): string {
+  const text = cycleCastText(cycleNumber, event, cycle)
   return `https://farcaster.xyz/~/compose?text=${encodeURIComponent(text)}&embeds[]=${encodeURIComponent(shareUrl)}`
 }
 
-/** Pre-filled X composer. The link counts as 23 characters toward the 280 limit. */
+/** Pre-filled X composer. Full text is the default; short keeps the existing 280-character line. */
 export function cycleXIntentUrl(
   cycleNumber: number,
   event: CycleShareEvent,
   baseUrl = CYCLE_SHARE_BASE_URL,
   art?: CycleShareArtVariant,
+  variant: "full" | "short" = "full",
+  cycle?: CycleShareSource,
 ): string {
   const shareUrl = cycleShareUrl(cycleNumber, event, baseUrl, art)
-  const text = cycleShareCopy(cycleNumber, event).xText
+  const text = variant === "short" ? cycleShareCopy(cycleNumber, event, cycle).xText : cycleFullShareText(cycleNumber, event, cycle)
   return `https://x.com/intent/tweet?text=${encodeURIComponent(text)}&url=${encodeURIComponent(shareUrl)}`
 }
 
