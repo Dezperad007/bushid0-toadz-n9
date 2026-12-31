@@ -12,6 +12,9 @@ type SearchParams = Promise<{ event?: string; share?: string; art?: string; vari
 
 const BASE_URL = CYCLE_SHARE_BASE_URL
 
+export const dynamic = "force-dynamic"
+export const revalidate = 0
+
 export async function generateMetadata({
   params,
   searchParams,
@@ -129,7 +132,16 @@ export default async function ShareCyclePage({
       ) : null}
 
       <div className="flex w-full max-w-sm flex-col gap-3">
-        {view.event ? <CycleShareActions cycleNumber={cycleNumber} event={view.event} art={view.art} /> : null}
+        {view.event ? (
+          <CycleShareActions
+            cycleNumber={cycleNumber}
+            event={view.event}
+            art={view.art}
+            cycle={view.cycle}
+            title={view.title}
+            body={view.description}
+          />
+        ) : null}
         <Link
           href="/leaderboard?tab=cycle"
           className="inline-flex min-h-11 items-center justify-center rounded-lg border border-[#e0b23a]/50 px-4 text-sm font-semibold text-[#fff1b8]"

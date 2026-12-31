@@ -51,11 +51,14 @@ export function buildTelegramCyclePost(opts: {
       reply_markup: {
         inline_keyboard: [
           [
-            { text: "Post on X", url: cycleXIntentUrl(opts.cycle.cycleNumber, opts.event, origin, opts.art) },
-            { text: "Cast", url: cycleCastComposeUrl(opts.cycle.cycleNumber, opts.event, shareUrl) },
+            { text: "Post on X", url: cycleXIntentUrl(opts.cycle.cycleNumber, opts.event, origin, opts.art, "full", opts.cycle) },
+            { text: "Short post on X", url: cycleXIntentUrl(opts.cycle.cycleNumber, opts.event, origin, opts.art, "short", opts.cycle) },
           ],
           [
+            { text: "Cast", url: cycleCastComposeUrl(opts.cycle.cycleNumber, opts.event, shareUrl, opts.cycle) },
             { text: "Share", url: shareUrl },
+          ],
+          [
             { text: `View ${opts.cycle.title || "Cycle"}`, url: `${origin}/leaderboard?tab=cycle` },
           ],
         ],

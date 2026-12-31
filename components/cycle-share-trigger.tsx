@@ -94,7 +94,7 @@ export function CycleShareTrigger({
               />
 
               <div className="mt-3 flex flex-col gap-2">
-                {event ? <CycleShareActions cycleNumber={cycle.cycleNumber} event={event} art={art} /> : null}
+                {event ? <CycleShareActions cycleNumber={cycle.cycleNumber} event={event} art={art} cycle={cycle} /> : null}
                 <Link
                   href={sharePath}
                   className="inline-flex min-h-11 items-center justify-center rounded-lg border border-[#e0b23a]/35 px-4 text-sm font-semibold text-sky-100/80 hover:bg-white/5"

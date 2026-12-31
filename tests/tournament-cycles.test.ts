@@ -27,7 +27,9 @@ import {
   liveCycleState,
   pickCurrentCycle,
   cycleReminderArtVariant,
+  cycleShareDescription,
   cycleShareEventReleased,
+  cycleShareImagePath,
   cycleXIntentLength,
   latestReleasedCycleShareEvent,
   resolvePublicCycleShareEvent,
@@ -389,6 +391,25 @@ test("production share events stay hidden until stamped or their natural time", 
   assert.equal(cycleReviewHost("bushidotoadz.world"), false)
   assert.equal(cycleReviewHost("bushido.vercel.app"), true)
   assert.equal(cycleReviewHost("localhost:3000"), true)
+})
+
+test("gate share falls back before release and switches to gate once the gate is released", () => {
+  const before = Date.parse("2026-12-31T20:00:00.000Z")
+  const afterStamp = Date.parse("2027-01-01T00:00:30.000Z")
+  const countdown1Released: TournamentCycle = {
+    ...cycle1,
+    countdownNotifiedAt: "2026-12-29T04:43:41.419Z",
+    countdown1NotifiedAt: "2026-12-31T00:00:28.172Z",
+  }
+  assert.equal(resolvePublicCycleShareEvent("gate", countdown1Released, before, false), "countdown1")
+  assert.equal(cycleShareImagePath(1, "countdown1"), "/images/cycles/cycle-1-countdown-1day.jpg")
+
+  const gated: TournamentCycle = { ...countdown1Released, gateNotifiedAt: "2027-01-01T00:00:05.000Z" }
+  assert.equal(resolvePublicCycleShareEvent("gate", gated, afterStamp, false), "gate")
+  assert.equal(latestReleasedCycleShareEvent(gated, afterStamp), "gate")
+  assert.equal(cycleShareImagePath(1, "gate"), "/images/cycles/cycle-1-gate-opens.jpg")
+  assert.match(cycleShareDescription(1, "gate"), /silence is broken/)
+  assert.equal(resolvePublicCycleShareEvent("gate", countdown1Released, Date.parse(cycle1.startsAt), false), "gate")
 })
 
 test("gap after a cycle ends keeps that cycle current until the next start", () => {

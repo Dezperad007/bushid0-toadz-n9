@@ -6,6 +6,8 @@ import { clampCycleNumber, cycleDisplayName } from "@/lib/tournament-cycles"
 import { resolveCycleShareView } from "@/lib/cycle-share-release"
 
 export const runtime = "nodejs"
+export const dynamic = "force-dynamic"
+export const revalidate = 0
 
 async function staticArt(relPath: string): Promise<string | null> {
   try {

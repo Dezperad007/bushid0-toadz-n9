@@ -10,6 +10,8 @@ import {
   cycleShareUrl,
   cycleCastComposeUrl,
   cycleCastText,
+  cycleFullShareText,
+  cycleShareText,
   cycleXIntentUrl,
   defaultCycle1,
   parseCycleShareArtVariant,
@@ -33,6 +35,7 @@ test("X intent URLs and share metadata exist for start, reminder, and end", () =
     const art = event === "reminder" ? 1 : undefined
     const shareUrl = cycleShareUrl(1, event, BASE, art)
     const intent = cycleXIntentUrl(1, event, BASE, art)
+    const shortIntent = cycleXIntentUrl(1, event, BASE, art, "short")
     const title = cycleShareTitle(1, event)
     const description = cycleShareDescription(1, event)
     const image = cycleShareImageUrl(1, event, BASE, art)
@@ -41,7 +44,9 @@ test("X intent URLs and share metadata exist for start, reminder, and end", () =
     assert.match(intent, /^https:\/\/x\.com\/intent\/tweet\?/)
     assert.equal(new URL(intent).searchParams.get("url"), shareUrl)
     const xText = decodeURIComponent(new URL(intent).searchParams.get("text") || "")
-    assert.ok(xText.length + 1 + 23 <= 280)
+    const shortText = decodeURIComponent(new URL(shortIntent).searchParams.get("text") || "")
+    assert.equal(xText, `${title}\n\n${description}`)
+    assert.ok(shortText.length + 1 + 23 <= 280)
     assert.ok(title.length > 0)
     assert.ok(description.length > 0)
     assert.match(title, /Cycle 1 Gi/)
@@ -88,6 +93,7 @@ test("Cycle 1 Gi countdown and gate share cards use the one-off art and X intent
   for (const event of ["countdown", "gate"] as const) {
     const shareUrl = cycleShareUrl(1, event, BASE)
     const intent = cycleXIntentUrl(1, event, BASE)
+    const shortIntent = cycleXIntentUrl(1, event, BASE, undefined, "short")
     const title = cycleShareTitle(1, event)
     const description = cycleShareDescription(1, event)
     const image = cycleShareImageUrl(1, event, BASE)
@@ -95,8 +101,10 @@ test("Cycle 1 Gi countdown and gate share cards use the one-off art and X intent
     assert.equal(shareUrl, `${BASE}/share/cycle/1?event=${event}`)
     assert.equal(new URL(intent).searchParams.get("url"), shareUrl)
     const xText = decodeURIComponent(new URL(intent).searchParams.get("text") || "")
-    assert.ok(xText.length + 1 + 23 <= 280)
-    assert.match(xText, /Cycle 1 Gi/)
+    const shortText = decodeURIComponent(new URL(shortIntent).searchParams.get("text") || "")
+    assert.equal(xText, `${title}\n\n${description}`)
+    assert.ok(shortText.length + 1 + 23 <= 280)
+    assert.match(shortText, /Cycle 1 Gi/)
     assert.match(title, /Cycle 1 Gi/)
     assert.ok(description.length > 0)
     assert.equal(
@@ -125,8 +133,14 @@ test("Cycle 1 Gi countdown and gate share cards use the one-off art and X intent
 test("Cycle 1 Gi one-day countdown share card uses countdown1 art and readable start time", () => {
   const shareUrl = cycleShareUrl(1, "countdown1", BASE)
   const intent = cycleXIntentUrl(1, "countdown1", BASE)
+  const shortIntent = cycleXIntentUrl(1, "countdown1", BASE, undefined, "short")
   assert.equal(shareUrl, `${BASE}/share/cycle/1?event=countdown1`)
   assert.equal(new URL(intent).searchParams.get("url"), shareUrl)
+  assert.equal(
+    decodeURIComponent(new URL(intent).searchParams.get("text") || ""),
+    `${cycleShareTitle(1, "countdown1")}\n\n${cycleShareDescription(1, "countdown1")}`,
+  )
+  assert.ok(decodeURIComponent(new URL(shortIntent).searchParams.get("text") || "").length + 1 + 23 <= 280)
   assert.equal(cycleShareTitle(1, "countdown1"), "One Moon Remains — Cycle 1 Gi Opens Tomorrow")
   assert.match(cycleShareDescription(1, "countdown1"), /pond has gone quiet/)
   assert.match(cycleShareDescription(1, "countdown1"), /\$111\.11/)
@@ -136,8 +150,30 @@ test("Cycle 1 Gi one-day countdown share card uses countdown1 art and readable s
   assert.match(cycleShareImageAlt(1, "countdown1"), /cracked golden 1/)
   assert.match(cycleShareImageAlt(1, "countdown1"), /1 DAY/)
   assert.equal(cycleShareImageUrl(1, "countdown1", BASE), `${BASE}/images/cycles/cycle-1-countdown-1day.jpg`)
-  const xText = decodeURIComponent(new URL(intent).searchParams.get("text") || "")
-  assert.ok(xText.length + 1 + 23 <= 280)
+  assert.equal(cycleCastText(1, "countdown1"), `${cycleShareTitle(1, "countdown1")}\n\n${cycleShareDescription(1, "countdown1")}`)
   assert.match(cycleCastComposeUrl(1, "countdown1", shareUrl), /^https:\/\/farcaster\.xyz\/~\/compose\?/)
+  assert.equal(
+    decodeURIComponent(new URL(cycleCastComposeUrl(1, "countdown1", shareUrl)).searchParams.get("text") || ""),
+    cycleCastText(1, "countdown1"),
+  )
+  assert.equal(new URL(cycleCastComposeUrl(1, "countdown1", shareUrl)).searchParams.get("embeds[]"), shareUrl)
   assert.match(cycleCastText(1, "countdown1"), /Dec 31, 7 PM ET/)
+  assert.ok(Buffer.byteLength(cycleCastText(1, "gate"), "utf8") <= 1024)
+  assert.ok(Buffer.byteLength(cycleCastText(1, "countdown1"), "utf8") <= 1024)
+})
+
+test("every cycle event shares the full title and body, with a short X line under 280", () => {
+  for (const event of ["start", "countdown", "countdown1", "gate", "reminder", "end"] as const) {
+    const title = cycleShareTitle(1, event)
+    const body = cycleShareDescription(1, event)
+    const full = `${title}\n\n${body}`
+    const shareUrl = cycleShareUrl(1, event, BASE)
+    assert.equal(cycleFullShareText(1, event), full)
+    assert.equal(cycleCastText(1, event), full)
+    assert.equal(cycleShareText(1, event, shareUrl), `${full}\n\n${shareUrl}`)
+    assert.equal(decodeURIComponent(new URL(cycleXIntentUrl(1, event, BASE)).searchParams.get("text") || ""), full)
+    const shortText = decodeURIComponent(new URL(cycleXIntentUrl(1, event, BASE, undefined, "short")).searchParams.get("text") || "")
+    assert.ok(shortText.length + 1 + 23 <= 280, `${event} short ${shortText.length}`)
+    assert.ok(Buffer.byteLength(full, "utf8") <= 1024, `${event} cast bytes`)
+  }
 })
