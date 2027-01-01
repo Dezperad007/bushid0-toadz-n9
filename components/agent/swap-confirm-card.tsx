@@ -16,6 +16,7 @@ import {
   type UnsignedTx,
 } from "@/lib/wallet-tx"
 import { parseUnits } from "@/lib/base-tokens"
+import { claimSwapShare, type ClaimSwapShare } from "@/lib/claim-swap-share"
 import { HighImpactConfirm, RequoteNotice, ScanIcon, securitySummary } from "./swap-safety"
 import { TobyworldAdvisory } from "./tobyworld-advisory"
 
@@ -59,12 +60,15 @@ export function SwapConfirmCard({
   data,
   presentation = "default",
   claimMarkedUsd,
+  onConfirmed,
 }: {
   data: SwapConfirmData
   /** Claim-trade confirmation: same signing rails, quieter layout for the user's own community coin. */
   presentation?: "default" | "claim"
   /** Claim payout USD for this drip. Shown beside the live-market sell value in the claim flow. */
   claimMarkedUsd?: number
+  /** Called only by the claim flow to update what its share card displays. */
+  onConfirmed?: (result: ClaimSwapShare) => void
 }) {
   const { sdk } = useFarcasterSDK()
   const [phase, setPhase] = useState<Phase>("idle")
@@ -99,7 +103,7 @@ export function SwapConfirmCard({
   )
   const usdDp = claimFlow ? 3 : 2
 
-  async function sign(txs: UnsignedTx[]) {
+  async function sign(txs: UnsignedTx[], build: BuildResponse) {
     const provider = await prepareSigner(sdk, data.wallet)
     const hash = await sendSequential(provider, data.wallet, txs, (p) => setPhase(p))
     setTxHash(hash)
@@ -111,6 +115,24 @@ export function SwapConfirmCard({
       setError("The swap reverted on-chain. No tokens were exchanged.")
       setPhase("error")
       return
+    }
+    if (onConfirmed) {
+      const notify = async () => {
+        try {
+          const result = await claimSwapShare(provider, hash, data.wallet, data.buy, build)
+          if (result) onConfirmed(result)
+        } catch (e) {
+          console.error("Could not update the claim share card:", e)
+        }
+      }
+      if (outcome === "confirmed") {
+        await notify()
+      } else {
+        // Do not present an unconfirmed swap as completed; update sharing if it lands later.
+        void waitForSwap(hash, { intervalMs: 2000, maxPolls: 60 }).then((later) => {
+          if (later === "confirmed") return notify()
+        }).catch(() => {})
+      }
     }
     setPhase("done")
   }
@@ -151,7 +173,7 @@ export function SwapConfirmCard({
         return
       }
       setShown((s) => ({ ...s, min: checked.build.minAmountOutFormatted }))
-      await sign(checked.build.txs)
+      await sign(checked.build.txs, checked.build)
     })
 
   const acceptRequote = () => {
@@ -165,7 +187,7 @@ export function SwapConfirmCard({
       setPhase("idle")
       return
     }
-    run(() => sign(b.txs))
+    run(() => sign(b.txs, b))
   }
 
   const busy = phase === "building" || phase === "approving" || phase === "signing" || phase === "pending"

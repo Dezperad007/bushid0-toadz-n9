@@ -261,6 +261,8 @@ export default function BushidoToadzHome() {
   const [lastFetchTime, setLastFetchTime] = useState(0)
   const [showClaimsHistory, setShowClaimsHistory] = useState(false)
   const [claimedLoot, setClaimedLoot] = useState<any>(null) // State for the loot modal
+  // Share-only result of a post-claim swap. Keep the original claim and its transaction intact.
+  const [claimSwapShare, setClaimSwapShare] = useState<{ claim: unknown; symbol: string; amount: number; usd: number } | null>(null)
   const [showLootModal, setShowLootModal] = useState(false) // State to control loot modal visibility
   const [hasSharedClaim, setHasSharedClaim] = useState(false) // Track if user shared this claim
   
@@ -3124,6 +3126,7 @@ ${loreShareUrl}`
                     live={claimedLoot.live !== false}
                     wallet={wallet.address}
                     recipientAddress={claimedLoot.recipientAddress}
+                    onSwapped={(result) => setClaimSwapShare({ claim: claimedLoot, ...result })}
                   />
 
                   <div className="mt-4 space-y-2">
@@ -3177,9 +3180,9 @@ ${loreShareUrl}`
         <ClaimShareModal
           isOpen={showClaimShare && !!claimedLoot}
           onClose={() => setShowClaimShare(false)}
-          symbol={claimedLoot?.tokenInfo?.symbol || "TOBY"}
-          amount={Number(claimedLoot?.tokens) || 0}
-          usd={Number(claimedLoot?.estimatedValueUSD) || 0}
+          symbol={claimSwapShare && claimedLoot && claimSwapShare.claim === claimedLoot ? claimSwapShare.symbol : claimedLoot?.tokenInfo?.symbol || "TOBY"}
+          amount={claimSwapShare && claimedLoot && claimSwapShare.claim === claimedLoot ? claimSwapShare.amount : Number(claimedLoot?.tokens) || 0}
+          usd={claimSwapShare && claimedLoot && claimSwapShare.claim === claimedLoot ? claimSwapShare.usd : Number(claimedLoot?.estimatedValueUSD) || 0}
           pointsHint={!!user?.fid && !hasSharedClaim}
           inMiniApp={!!sdk && isSDKReady && isMiniAppEnvironment}
           onCast={async (text, embeds) => {
