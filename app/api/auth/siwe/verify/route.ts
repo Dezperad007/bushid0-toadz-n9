@@ -1,6 +1,7 @@
+import { parseSIWEVerifyInput } from "@/lib/siwe-verify-input"
 import { parseJsonBody, badJsonResponse } from "@/lib/json-body"
 import { type NextRequest, NextResponse } from "next/server"
-import { verifySIWESignature, consumeSignatureNonce, isNonceUsed, type SIWEMessage } from "@/lib/siwe-utils"
+import { verifySIWESignature, consumeSignatureNonce, isNonceUsed } from "@/lib/siwe-utils"
 import { supabaseServiceRole } from "@/lib/supabase-server"
 import { isWalletBlocked } from "@/lib/wallet-blocklist"
 import { pickWalletFidRow, walletFidCandidates, walletRowBelongsTo } from "@/lib/wallet-fid"
@@ -15,16 +16,11 @@ export async function POST(request: NextRequest) {
   try {
     const __jb13 = await parseJsonBody(request)
     if (!__jb13.ok) return badJsonResponse()
-    const { message, signature } = __jb13.data
-
-    if (!message || !signature) {
-      return NextResponse.json(
-        { error: "Missing message or signature" },
-        { status: 400 },
-      )
+    const input = parseSIWEVerifyInput(__jb13.data)
+    if (!input.ok) {
+      return NextResponse.json({ error: input.error }, { status: 400 })
     }
-
-    const siweMessage: SIWEMessage = message
+    const { message: siweMessage, signature } = input
     const address = siweMessage.address.toLowerCase()
 
     // Check if wallet is blocked
