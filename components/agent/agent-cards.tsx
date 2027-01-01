@@ -479,9 +479,12 @@ export function NftVaultCard({ data }: { data: any }) {
 export function LeaderboardCard({ data }: { data: any }) {
   const top: any[] = data.top ?? []
   const me = data.me
+  const cycle = data.cycleBoard && !data.cycleBoard.error ? data.cycleBoard : null
+  const cycleTop: any[] = Array.isArray(cycle?.top) ? cycle.top : []
+  const cycleMe = cycle?.me
 
   return (
-    <Card title="Pond Leaderboard" accent="amber">
+    <Card title={cycle ? "Pond Leaderboard · All-Time" : "Pond Leaderboard"} accent="amber">
       {me && (
         <div className="flex items-center justify-between gap-2 px-3 py-2">
           <span className="flex items-center gap-1.5 text-[11px] text-zinc-400">
@@ -522,6 +525,47 @@ export function LeaderboardCard({ data }: { data: any }) {
         <p className="border-t border-[#e0b23a]/20 px-3 py-1.5 text-[10px] text-zinc-500">
           {data.totalUsers.toLocaleString()} toads on the board
         </p>
+      )}
+      {cycle && (
+        <div className="border-t border-[#e0b23a]/30">
+          <p className="px-3 pt-2 pb-1 font-mono text-[10px] uppercase tracking-[0.16em] text-[#e0b23a]/90">
+            {cycle.cycle ?? "Cycle"} board
+            {cycle.toadHoard ? <span className="ml-1.5 normal-case tracking-normal text-zinc-500">Toad Hoard {cycle.toadHoard}</span> : null}
+          </p>
+          {cycleMe && (
+            <div className="flex items-center justify-between gap-2 px-3 py-1.5">
+              <span className="flex items-center gap-1.5 text-[11px] text-zinc-400">
+                <Trophy className="h-3 w-3 text-amber-400" />
+                Your Cycle rank
+              </span>
+              <span className="font-mono text-sm font-semibold text-amber-300">
+                {cycleMe.rank ? `#${cycleMe.rank}` : "Unranked"}
+                {typeof cycleMe.cyclePoints === "number" && (
+                  <span className="ml-1.5 text-[10px] font-normal text-zinc-500">
+                    {Number(cycleMe.cyclePoints).toLocaleString()} pts
+                  </span>
+                )}
+              </span>
+            </div>
+          )}
+          {cycleTop.length > 0 ? (
+            <ol className="divide-y divide-zinc-800 border-t border-[#e0b23a]/20">
+              {cycleTop.map((u: any) => (
+                <li key={`cycle-${u.rank}-${u.name}`} className="flex items-center gap-2 px-3 py-1.5">
+                  <span className="w-6 shrink-0 font-mono text-[11px] text-zinc-500">
+                    {u.rank === 1 ? <Crown className="h-3.5 w-3.5 text-amber-400" /> : `#${u.rank}`}
+                  </span>
+                  <span className="flex-1 truncate text-[11px] text-zinc-300">{u.name}</span>
+                  <span className="font-mono text-[11px] text-zinc-200">{Number(u.cyclePoints).toLocaleString()}</span>
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <p className="px-3 pb-2 text-[10px] text-zinc-500">
+              {cycle.state === "upcoming" ? "The cycle has not started yet." : "No Cycle points on the board yet."}
+            </p>
+          )}
+        </div>
       )}
     </Card>
   )

@@ -45,7 +45,7 @@ export const SAVED_RULES = {
   bushidotoadz7Coin:
     "BUSHID0TOADZ7 is the @Bushid0toadz7 Zora creator coin on Base (0x28736234cb2d7b305ce07157f6bc07daca08f3b7, formerly bushid0toadz1111): a community coin, not an official Tobyworld token, unverified on CoinGecko/CMC with thin liquidity.",
   tournamentCycles:
-    "Bushido Toadz Tournament Cycles are seven sequential cycles per year starting with Cycle 1; the leaderboard shows Cycle or All-Time; top three share the Toad Hoard 50% / 30% / 20%; start, weekly, and end notifications are shareable. This is not the market cycle of fud, fomo, cope, euphoria.",
+    "Bushido Toadz Tournament Cycles are seven sequential cycles per year starting with Cycle 1; the leaderboard shows Cycle or All-Time; top three share the Toad Hoard 50% / 30% / 20%; start, weekly, and end notifications are shareable. This is not the market cycle of fud, fomo, cope, euphoria. Each cycle lasts seven weeks, with a three-day break before the next. Cycle 1 Gi runs Dec 31, 2026, 7 PM ET to Feb 18, 2027, 7 PM ET. The Cycle 1 Toad Hoard is $111.11, or more if fate wills it. On the Cycle board, Super Toby game points count 5x, shares 0.5x, and daily reveals 0.25x.",
 } as const
 
 export const CANON: CanonFact[] = [
@@ -212,7 +212,7 @@ export const CANON: CanonFact[] = [
       "30%",
       "20%",
     ],
-    fact: "Bushido Toadz Tournament Cycles are seven sequential cycles per year, starting with Cycle 1. The leaderboard can show the current Cycle or All-Time. The top three share the Toad Hoard 50% / 30% / 20%. Start, weekly, and end notifications are shareable. This is an app feature, distinct from the market-cycle lore of fud, fomo, cope, and euphoria.",
+    fact: "Bushido Toadz Tournament Cycles are seven sequential cycles per year, starting with Cycle 1. The leaderboard can show the current Cycle or All-Time. The top three share the Toad Hoard 50% / 30% / 20%. Start, weekly, and end notifications are shareable. This is an app feature, distinct from the market-cycle lore of fud, fomo, cope, and euphoria. Each cycle lasts seven weeks, with a three-day break before the next. Cycle 1 Gi runs Dec 31, 2026, 7 PM ET to Feb 18, 2027, 7 PM ET. The Cycle 1 Toad Hoard is $111.11, or more if fate wills it. On the Cycle board, Super Toby game points count 5x, shares 0.5x, and daily reveals 0.25x.",
     sources: [rule(SAVED_RULES.tournamentCycles)],
   },
 ]

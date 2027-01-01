@@ -555,7 +555,13 @@ export function ToadAgentChat() {
                           ? "The toad has spoken much this hour and needs a breath. Return a little later. "
                           : /sign_in_required|401|unauthorized/i.test(error.message)
                             ? "The toad only speaks with known travellers. Sign the message in your wallet to begin. "
-                            : "The mist swallowed that reply. "}
+                            : /not verified for this Farcaster|No verified wallet/i.test(error.message)
+                              ? "This wallet isn't linked to your signed-in account. Switch to your verified wallet, then ask again. "
+                              : /Wallet address required|Invalid wallet address/i.test(error.message)
+                                ? "The toad can't see a connected wallet. Reconnect your wallet, then ask again. "
+                                : /model_unavailable/i.test(error.message)
+                                  ? "The toad cannot reach its oracle right now. This is on our side, not your wallet. Try again later. "
+                                  : "The mist swallowed that reply. "}
                         <button
                           type="button"
                           onClick={() => regenerate({ body: { walletAddress: userAddress } })}
