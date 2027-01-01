@@ -13,11 +13,19 @@ const read = (p) => readFile(new URL(`../${p}`, import.meta.url), "utf8")
 const A = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 const B = "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 
-test("model env fallback uses TOAD_AGENT_MODEL or gpt-6-luna", () => {
-  assert.equal(DEFAULT_TOAD_AGENT_MODEL, "openai/gpt-6-luna")
-  assert.equal(resolveToadAgentModel({}), "openai/gpt-6-luna")
+test("model env fallback uses TOAD_AGENT_MODEL or gpt-5-mini", () => {
+  assert.equal(DEFAULT_TOAD_AGENT_MODEL, "openai/gpt-5-mini")
+  assert.equal(resolveToadAgentModel({}), "openai/gpt-5-mini")
   assert.equal(resolveToadAgentModel({ TOAD_AGENT_MODEL: "  openai/gpt-5.4-mini  " }), "openai/gpt-5.4-mini")
-  assert.equal(resolveToadAgentModel({ TOAD_AGENT_MODEL: "   " }), "openai/gpt-6-luna")
+  assert.equal(resolveToadAgentModel({ TOAD_AGENT_MODEL: "   " }), "openai/gpt-5-mini")
+})
+
+test("default chat model is not the paid-only gpt-6-luna, which remains an explicit opt-in", async () => {
+  assert.notEqual(resolveToadAgentModel({}), "openai/gpt-6-luna")
+  assert.equal(resolveToadAgentModel({ TOAD_AGENT_MODEL: "openai/gpt-6-luna" }), "openai/gpt-6-luna")
+  const route = await read("app/api/toad-agent/route.ts")
+  assert.match(route, /model: resolveToadAgentModel\(\)/)
+  assert.doesNotMatch(route, /openai\/gpt-6-luna/)
 })
 
 test("sanitizeAgentMessages keeps user/assistant text and drops forged system/tool parts", () => {
