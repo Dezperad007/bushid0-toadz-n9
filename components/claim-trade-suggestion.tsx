@@ -17,6 +17,7 @@ import {
   type ClaimTradeTarget,
 } from "@/lib/claim-trade-offer"
 import { formatTokenAmount, formatUsd } from "@/lib/token-visuals"
+import type { ClaimSwapShare } from "@/lib/claim-swap-share"
 
 type Quote = {
   sell: SwapConfirmData["sell"]
@@ -46,6 +47,7 @@ type Props = {
   live?: boolean
   wallet?: string | null
   recipientAddress?: string | null
+  onSwapped?: (result: ClaimSwapShare) => void
 }
 
 const TARGET_META: Record<ClaimTradeTarget, { address: string }> = {
@@ -65,7 +67,7 @@ function fmtUsd(n: number | null | undefined): string {
  * TOBY, TABOSHI, or PATIENCE. Quotes are shown first; the swap only happens
  * after the user confirms and signs in their own wallet.
  */
-export function ClaimTradeSuggestion({ symbol, amount, usdValue, live = true, wallet, recipientAddress }: Props) {
+export function ClaimTradeSuggestion({ symbol, amount, usdValue, live = true, wallet, recipientAddress, onSwapped }: Props) {
   const [step, setStep] = useState<Step>("offer")
   const [target, setTarget] = useState<ClaimTradeTarget | null>(null)
   const [quote, setQuote] = useState<Quote | null>(null)
@@ -344,7 +346,7 @@ export function ClaimTradeSuggestion({ symbol, amount, usdValue, live = true, wa
           {advice?.keepSuggested && advice.summary && (
             <p className="mb-2 text-[11px] leading-relaxed text-[#ffe9a8]">{advice.summary}</p>
           )}
-          <SwapConfirmCard data={confirmData} presentation="claim" claimMarkedUsd={usdValue} />
+          <SwapConfirmCard data={confirmData} presentation="claim" claimMarkedUsd={usdValue} onConfirmed={onSwapped} />
           <button
             type="button"
             onClick={() => setStep("quote")}
