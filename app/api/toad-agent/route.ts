@@ -38,6 +38,15 @@ import { isSealedNft, fetchTobyworldNfts } from '@/lib/tobyworld-nfts'
 import { attachRarity } from "@/lib/nft-rarity"
 import { listVaultWalletsUnion } from '@/lib/vault-wallets'
 import { serviceRoleKey } from "@/lib/supabase-service-key"
+import { canonicalPointsFid } from '@/lib/canonical-points-fid'
+import {
+  CYCLE_SCORE_WEIGHTS,
+  cycleTitleFromStored,
+  formatPotDisplay,
+  liveCycleState,
+  timeRemaining,
+} from '@/lib/tournament-cycles'
+import { loadCycleStandings, resolveCurrentCycle } from '@/lib/tournament-cycle-store'
 
 /** Connected wallet + the visitor's saved vault wallets (same list the vault page uses), deduped. */
 async function resolveUserWallets(req: Request, connected: string): Promise<{ address: string; label: string }[]> {
@@ -595,6 +604,76 @@ function stripLeadingGreeting() {
   })
 }
 
+
+/** Format a cycle boundary in Eastern time, the zone the Cycle announcements use. */
+function formatCycleTimeEt(iso: string): string {
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return iso
+  return (
+    new Intl.DateTimeFormat('en-US', {
+      timeZone: 'America/New_York',
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+    }).format(d) + ' ET'
+  )
+}
+
+/**
+ * Current Tournament Cycle board for the agent: cycle facts plus the top rows and
+ * the signed-in user's own Cycle rank. Read-only; uses the same standings the
+ * /leaderboard Cycle tab shows. FID is the canonical points fid, or null.
+ */
+async function cycleBoardForAgent(limit: number, fid: number | null): Promise<Record<string, unknown>> {
+  try {
+    const now = Date.now()
+    const { cycle } = await resolveCurrentCycle(now)
+    const state = liveCycleState(cycle, now)
+    const remaining = timeRemaining(cycle, now)
+    let standings: Awaited<ReturnType<typeof loadCycleStandings>> = []
+    if (state !== 'upcoming') {
+      try {
+        standings = await loadCycleStandings(cycle)
+      } catch (e) {
+        console.warn('[v0] toad-agent cycle standings failed:', e instanceof Error ? e.message : e)
+        return { error: 'The Cycle board scroll is smudged. Try again shortly.' }
+      }
+    }
+    const row = (u: (typeof standings)[number]) => ({
+      rank: u.rank,
+      name: u.displayName || u.username || 'Anonymous Toad',
+      cyclePoints: u.cyclePoints,
+      gamesPlayed: u.gamesPlayed,
+      drips: u.dripCount,
+    })
+    const mine = fid != null ? standings.find((u) => Number(u.fid) === Number(fid)) ?? null : null
+    return {
+      board: 'Cycle',
+      cycle: cycleTitleFromStored(cycle.cycleNumber, cycle.title),
+      state,
+      startsAt: formatCycleTimeEt(cycle.startsAt),
+      endsAt: formatCycleTimeEt(cycle.endsAt),
+      timeRemaining: remaining.display,
+      toadHoard: formatPotDisplay(cycle),
+      payoutSplit: (cycle.payoutSplit ?? [50, 30, 20]).join(' / ') + ' to the top 3',
+      weights: 'Super Toby game points x' + CYCLE_SCORE_WEIGHTS.game + ', shares x' + CYCLE_SCORE_WEIGHTS.share + ', daily reveals x' + CYCLE_SCORE_WEIGHTS.reveal + ', other positive activity x' + CYCLE_SCORE_WEIGHTS.default,
+      totalUsers: standings.length,
+      top: standings.slice(0, limit).map(row),
+      me: mine
+        ? row(mine)
+        : state === 'upcoming'
+          ? { note: 'The cycle has not started yet.' }
+          : { rank: null, cyclePoints: 0, note: 'No Cycle points yet this cycle.' },
+      note: 'cyclePoints are weighted Cycle points. Ranks here are the Cycle board, not the All-Time leaderboard.',
+    }
+  } catch (e) {
+    console.warn('[v0] toad-agent cycle board failed:', e instanceof Error ? e.message : e)
+    return { error: 'The Cycle board scroll is smudged. Try again shortly.' }
+  }
+}
+
 export async function POST(req: NextRequest) {
   try {
     const __jb569 = await parseJsonBody(req)
@@ -692,6 +771,14 @@ export async function POST(req: NextRequest) {
 
     // toad agent∅07 is free for every connected wallet.
     const actorFid: number | null = identity.kind === 'farcaster' ? identity.fid : null
+    // Canonical points fid (linked wallet/Farcaster profiles folded onto the primary),
+    // the same id the Cycle board ranks by.
+    let cycleFid: number | null = null
+    try {
+      cycleFid = await canonicalPointsFid(identity)
+    } catch {
+      cycleFid = actorFid
+    }
     void track.agentMessage(actorFid, walletAddress, { messageCount: messages?.length ?? 0 })
 
   // Get base URL for internal API calls - use the request's origin, corrected
@@ -857,7 +944,7 @@ CONVERSATION TURN: ${isFirstTurn ? 'FIRST reply. You may open with ONE short mys
         // The user's own Bushido Toadz progress + leaderboard rank
         getMyStats: tool({
           description:
-            "Get the user's OWN Bushido Toadz progress: total points, All unclaimed points, Today's game points, daily game cap, claim streak, games played, tokens claimed, high score, and leaderboard rank. Use for 'my points', 'my rank', 'my streak', 'how am I doing'.",
+            "Get the user's OWN Bushido Toadz progress: total points, All unclaimed points, Today's game points, daily game cap, claim streak, games played, tokens claimed, high score, All-Time leaderboard rank, and cycleBoard: the user's rank and weighted points on the current Tournament Cycle board. Use for 'my points', 'my rank', 'my streak', 'how am I doing', 'my cycle rank'.",
           inputSchema: z.object({}),
           execute: async () => {
             try {
@@ -901,12 +988,15 @@ CONVERSATION TURN: ${isFirstTurn ? 'FIRST reply. You may open with ONE short mys
                   claimedTokens: lbMe.claimedTokens ?? 0,
                   highScore: null,
                   leaderboardRank: lbMe.rank ?? null,
+                  leaderboardRankBoard: 'All-Time',
+                  cycleBoard: await cycleBoardForAgent(0, cycleFid),
                 }
               }
               if (!profile) {
                 return {
                   error:
                     'No progress found for your wallet yet. Claim daily and play Super Toby to begin earning, pond dweller.',
+                  cycleBoard: await cycleBoardForAgent(0, cycleFid),
                 }
               }
 
@@ -931,6 +1021,8 @@ CONVERSATION TURN: ${isFirstTurn ? 'FIRST reply. You may open with ONE short mys
                 // Prefer the leaderboard's numbers (combined/linked points) when available.
                 ...(lbMe ? { totalPoints: lbMe.points ?? profile.total_points ?? 0 } : {}),
                 leaderboardRank: lbMe?.rank ?? (ahead ?? 0) + 1,
+                leaderboardRankBoard: 'All-Time',
+                cycleBoard: await cycleBoardForAgent(0, cycleFid),
               }
             } catch (error) {
               console.error('[v0] getMyStats error:', error)
@@ -1350,12 +1442,13 @@ CONVERSATION TURN: ${isFirstTurn ? 'FIRST reply. You may open with ONE short mys
         // Top pond dwellers by points, with the user's rank highlighted
         getLeaderboard: tool({
           description:
-            "Get the Bushido Toadz leaderboard: the top pond dwellers by points plus the connected user's own position. Use for 'leaderboard', 'who is winning', 'top toads', 'where do I rank vs others'.",
+            "Get the Bushido Toadz leaderboards: the All-Time top pond dwellers by points plus the connected user's own All-Time position, and cycleBoard, the current Tournament Cycle board (Cycle 1 Gi and later) with weighted Cycle points, the top rows, and the user's Cycle rank. Use for 'leaderboard', 'who is winning', 'top toads', 'where do I rank vs others', 'cycle leaderboard', 'Cycle 1 standings'. Say which board each rank comes from.",
           inputSchema: z.object({
             limit: z.number().int().min(3).max(25).nullable().describe('How many top entries to return (default 10).'),
           }),
           execute: async ({ limit }) => {
             const n = limit ?? 10
+            const cycleBoard = await cycleBoardForAgent(n, cycleFid)
             try {
               const res = await callRouteInProcess(
                 () => import('@/app/api/leaderboard/route'),
@@ -1363,7 +1456,7 @@ CONVERSATION TURN: ${isFirstTurn ? 'FIRST reply. You may open with ONE short mys
                 { headers: internalAuthHeaders() },
               )
               const data = await res.json()
-              if (!res.ok || !Array.isArray(data.users)) return { error: 'The leaderboard scroll is smudged. Try again shortly.' }
+              if (!res.ok || !Array.isArray(data.users)) return { error: 'The leaderboard scroll is smudged. Try again shortly.', cycleBoard }
 
               const top = data.users.slice(0, n).map((u: any) => ({
                 rank: u.rank,
@@ -1377,6 +1470,7 @@ CONVERSATION TURN: ${isFirstTurn ? 'FIRST reply. You may open with ONE short mys
               const me = data.users.find((u: any) => u.isCurrentUser) ?? null
 
               return {
+                board: 'All-Time',
                 totalUsers: data.totalUsers ?? top.length,
                 top,
                 me: me
@@ -1388,10 +1482,11 @@ CONVERSATION TURN: ${isFirstTurn ? 'FIRST reply. You may open with ONE short mys
                     }
                   : null,
                 lastUpdated: data.lastUpdated,
+                cycleBoard,
               }
             } catch (error) {
               console.error('[v0] getLeaderboard error:', error)
-              return { error: 'The leaderboard scroll is smudged. Try again shortly.' }
+              return { error: 'The leaderboard scroll is smudged. Try again shortly.', cycleBoard }
             }
           },
         }),
@@ -1591,6 +1686,10 @@ CONVERSATION TURN: ${isFirstTurn ? 'FIRST reply. You may open with ONE short mys
         const msg = err instanceof Error ? err.message : String(err)
         console.error('[v0] Toad agent stream error:', msg)
         if (/rate limit|429|too many/i.test(msg)) return 'rate_limited: The pond is crowded. Give the toad a minute, then ask again.'
+        // Model/provider unavailable (e.g. the configured model is not usable on this account).
+        // Say so plainly instead of the generic mist line; never echo provider details.
+        if (/free tier|does not have access to this model|model .*(not found|unavailable|does not exist)|insufficient|credit|quota|billing|payment required|402|503|overloaded|no auth|unauthenticated|invalid api key|401/i.test(msg))
+          return 'model_unavailable: The toad cannot reach its oracle right now. This is on our side, not your wallet. Try again later.'
         return 'stream_error: The mist swallowed that reply.'
       },
     })
