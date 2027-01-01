@@ -17,7 +17,9 @@ export function parseClaimShare(input: ClaimShareInput) {
   const visual = getTokenVisual(input.symbol)
   const amount = Number.parseFloat(String(input.amount ?? "0")) || 0
   const usd = Number.parseFloat(String(input.usd ?? "0")) || 0
-  return { visual, amount, usd, hasClaim: amount > 0 }
+  // Keep the normalized symbol so passing a parsed claim back through another
+  // share helper preserves the claimed token instead of defaulting to TOBY.
+  return { symbol: visual.symbol, visual, amount, usd, hasClaim: amount > 0 }
 }
 
 function query(symbol: string, amount: number, usd: number) {
