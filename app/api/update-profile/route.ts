@@ -17,7 +17,8 @@ export async function POST(request: NextRequest) {
     const __jb12 = await parseJsonBody(request)
     if (!__jb12.ok) return badJsonResponse()
     const body = __jb12.data
-    const { displayName, pfpUrl } = body
+    const validBody = body !== null && typeof body === "object" && !Array.isArray(body)
+    const { displayName, pfpUrl } = validBody ? body : { displayName: undefined, pfpUrl: undefined }
     const identity = await getVerifiedIdentity(request)
     if (!identity) {
       return NextResponse.json({ error: "Authentication required" }, { status: 401 })
@@ -30,13 +31,26 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "FID or wallet address required" }, { status: 400 })
     }
 
-    if (!displayName || !displayName.trim()) {
+    if (!validBody) {
+      return NextResponse.json({ error: "Invalid request body: expected a JSON object with displayName and optional pfpUrl" }, { status: 400 })
+    }
+
+    if (displayName === undefined || displayName === null) {
       return NextResponse.json({ error: "Display name is required" }, { status: 400 })
+    }
+    if (typeof displayName !== "string") {
+      return NextResponse.json({ error: "Display name must be text" }, { status: 400 })
+    }
+    if (!displayName.trim()) {
+      return NextResponse.json({ error: "Display name is required" }, { status: 400 })
+    }
+    if (pfpUrl !== undefined && pfpUrl !== null && typeof pfpUrl !== "string") {
+      return NextResponse.json({ error: "Profile picture URL must be text, or null to keep the current picture" }, { status: 400 })
     }
 
     // Sanitize inputs
-    const cleanName = displayName.trim().slice(0, 50)
-    const cleanPfp = pfpUrl?.trim().slice(0, 500) || null
+    const cleanName = (displayName as string).trim().slice(0, 50)
+    const cleanPfp = typeof pfpUrl === "string" ? pfpUrl.trim().slice(0, 500) || null : null
     const normalizedWallet = walletAddress?.toLowerCase()
 
     // Validate pfpUrl is a real URL if provided
