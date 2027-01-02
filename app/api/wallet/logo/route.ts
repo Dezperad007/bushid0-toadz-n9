@@ -5,7 +5,13 @@ import {
   isTokenAddress,
   normalizeTokenAddress,
 } from "@/lib/token-logos"
-import { resolveTokenLogo, sniffImageContentType } from "@/lib/token-logo-resolve"
+import { resolveTokenLogo } from "@/lib/token-logo-resolve"
+import {
+  IMAGE_PROXY_SECURITY_HEADERS,
+  fetchSafeWithRedirects,
+  readResponseBytesLimited,
+  sniffRasterImageType,
+} from "@/lib/image-proxy-safety"
 
 export const maxDuration = 30
 
@@ -17,6 +23,7 @@ function miss(status = 404, source = "miss") {
     headers: {
       "Cache-Control": "public, max-age=60, stale-while-revalidate=300",
       "X-Logo-Source": source,
+      ...IMAGE_PROXY_SECURITY_HEADERS,
     },
   })
 }
@@ -50,24 +57,42 @@ export async function GET(req: NextRequest) {
   if (!isSafeLogoUrl(result.url)) return miss(404, "miss")
 
   try {
-    const upstream = await fetch(result.url, {
-      headers: { "User-Agent": "BushidoToadz/1.0", Accept: "image/*,*/*;q=0.8" },
-      signal: AbortSignal.timeout(8_000),
-      redirect: "follow",
+    const fetched = await fetchSafeWithRedirects(result.url, {
+      validateUrl: isSafeLogoUrl,
+      maxHops: 2,
+      init: {
+        headers: {
+          "User-Agent": "BushidoToadz/1.0",
+          Accept: "image/avif,image/webp,image/png,image/jpeg,image/gif",
+        },
+        signal: AbortSignal.timeout(8_000),
+      },
     })
+    if (!fetched.ok) {
+      return miss(fetched.reason === "fetch_error" ? 502 : 404, result.source)
+    }
+    const upstream = fetched.response
     if (!upstream.ok) return miss(404, result.source)
-    const declared = upstream.headers.get("content-type") || ""
-    if (/text\/html/i.test(declared)) return miss(404, result.source)
-    const buf = new Uint8Array(await upstream.arrayBuffer())
-    if (buf.length === 0 || buf.length > MAX_BYTES) return miss(404, result.source)
-    const type = /^image\//i.test(declared) ? declared.split(";")[0].trim() : sniffImageContentType(buf)
+
+    const declared = (upstream.headers.get("content-type") || "").toLowerCase()
+    if (declared.includes("text/html") || declared.includes("svg")) {
+      return miss(404, result.source)
+    }
+
+    const buf = await readResponseBytesLimited(upstream, MAX_BYTES)
+    if (buf === "too_large" || buf.length === 0) return miss(404, result.source)
+
+    // Always sniff raster magic bytes; never serve SVG or unverified MIME types.
+    const type = sniffRasterImageType(buf)
     if (!type) return miss(404, result.source)
+
     return new NextResponse(buf, {
       status: 200,
       headers: {
         "Content-Type": type,
         "Cache-Control": "public, max-age=86400, stale-while-revalidate=604800",
         "X-Logo-Source": result.source,
+        ...IMAGE_PROXY_SECURITY_HEADERS,
       },
     })
   } catch {

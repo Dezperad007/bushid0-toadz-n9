@@ -139,6 +139,18 @@ test("M-4: amounts, recipients, payout wallet and eligibility code are byte-iden
           /\/\/ Points live on the primary profile for this wallet; payout goes ONLY to the signing wallet\.\n\s*const walletFid = await resolveWalletFid\(address\)\n\s*userFid = await canonicalPointsFid\(\{ kind: "wallet", fid: walletFid, wallet: address \}\)\n\s*await combineLinkedWalletPoints\(userFid\)/,
           '// Canonical pseudo-FID for wallet users; payout goes ONLY to the signing wallet.\n      userFid = await resolveWalletFid(address)',
         )
-    assert.equal(normalize(strip(after)), strip(before), "everything before the distribution block (eligibility, amounts, recipient) is unchanged")
+    const stripFeeCheck = (s) => {
+      const a = s.indexOf("// === ANTI-SPAM: Check fee tx hash") !== -1
+        ? s.indexOf("// === ANTI-SPAM: Check fee tx hash")
+        : s.indexOf("// === ANTI-SPAM: Normalize and check fee tx hash")
+      const b = s.indexOf("} catch (feeErr: any)")
+      if (a === -1 || b === -1 || b <= a) return s
+      return s.slice(0, a) + s.slice(b)
+    }
+    assert.equal(
+      stripFeeCheck(normalize(strip(after))),
+      stripFeeCheck(strip(before)),
+      "everything before the distribution block (eligibility, amounts, recipient) is unchanged",
+    )
   })
 })

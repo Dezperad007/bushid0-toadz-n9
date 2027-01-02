@@ -5,6 +5,7 @@
  * secrets.
  */
 import { decodeFunctionResult, encodeFunctionData, getAddress } from "viem"
+import { sniffRasterImageType } from "@/lib/image-proxy-safety"
 import {
   type LogoResult,
   type LogoSource,
@@ -65,14 +66,9 @@ async function fetchOk(url: string, init: RequestInit = {}): Promise<Response | 
 }
 
 function looksLikeImage(bytes: Uint8Array, contentType: string | null): boolean {
-  if (contentType && /^image\//i.test(contentType)) return true
-  if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return true
-  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return true
-  if (bytes.length >= 6 && bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46) return true
-  if (bytes.length >= 12 && bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46) return true // WEBP/RIFF
-  const head = new TextDecoder("utf-8", { fatal: false }).decode(bytes.slice(0, 64)).trimStart()
-  if (head.startsWith("<svg") || head.startsWith("<?xml")) return true
-  return !!(contentType && /octet-stream/i.test(contentType) && bytes.length > 32)
+  if (contentType && /svg/i.test(contentType)) return false
+  if (bytes.length > 0) return sniffRasterImageType(bytes) !== null
+  return !!(contentType && /^image\/(png|jpeg|jpg|webp|gif|avif)/i.test(contentType))
 }
 
 async function probeImageUrl(url: string): Promise<boolean> {
@@ -342,11 +338,5 @@ export async function resolveTokenLogo(address: string): Promise<LogoResult> {
 }
 
 export function sniffImageContentType(bytes: Uint8Array): string | null {
-  if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50) return "image/png"
-  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8) return "image/jpeg"
-  if (bytes.length >= 6 && bytes[0] === 0x47 && bytes[1] === 0x49) return "image/gif"
-  if (bytes.length >= 12 && bytes[0] === 0x52 && bytes[1] === 0x49) return "image/webp"
-  const head = new TextDecoder("utf-8", { fatal: false }).decode(bytes.slice(0, 64)).trimStart()
-  if (head.startsWith("<svg") || head.startsWith("<?xml")) return "image/svg+xml"
-  return null
+  return sniffRasterImageType(bytes)
 }

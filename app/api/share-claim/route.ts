@@ -1,6 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server"
 import { resolvePointsFid } from "@/lib/canonical-points-fid"
 import { pointsDatabase, supabase } from "@/lib/database"
+import { normalizeTxHash } from "@/lib/claim-fee-verify"
 
 const SHARE_POINTS = 75
 
@@ -13,12 +14,58 @@ export async function POST(request: NextRequest) {
     }
     const userFid = resolved.fid
 
+    const body = await request.json().catch(() => ({}))
+    const claimTxHash = normalizeTxHash(body.claimTxHash)
+    if (!claimTxHash) {
+      return NextResponse.json(
+        { error: "A valid claim transaction hash is required to earn share points." },
+        { status: 400 },
+      )
+    }
+
+    // Verify a real recorded token_claims row exists and belongs to this authenticated user.
+    const { data: matchingClaims, error: claimLookupErr } = await supabase
+      .from("token_claims")
+      .select("id, fid, transaction_hash, distribution_tx_hash")
+      .eq("fid", userFid)
+      .or(`transaction_hash.ilike.${claimTxHash},distribution_tx_hash.ilike.${claimTxHash}`)
+      .limit(1)
+
+    if (claimLookupErr) {
+      console.error("Share-claim lookup error:", claimLookupErr)
+      return NextResponse.json({ error: "Could not verify claim." }, { status: 500 })
+    }
+
+    if (!matchingClaims || matchingClaims.length === 0) {
+      return NextResponse.json(
+        { error: "No matching claim found for your account." },
+        { status: 400 },
+      )
+    }
+
+    // Idempotency: each claim transaction can only earn share points once.
+    const { data: existingShareForTx, error: existingShareErr } = await supabase
+      .from("claim_shares")
+      .select("id")
+      .ilike("claim_tx_hash", claimTxHash)
+      .limit(1)
+
+    if (existingShareErr) {
+      console.error("Share-claim dedup lookup error:", existingShareErr)
+      return NextResponse.json({ error: "Could not verify share status." }, { status: 500 })
+    }
+
+    if (existingShareForTx && existingShareForTx.length > 0) {
+      return NextResponse.json({
+        success: false,
+        error: "You already earned share points for this claim.",
+        alreadyShared: true,
+      })
+    }
+
     // A stale weekly window must expire before new share points are added,
     // otherwise the next points read wipes the reward that was just credited.
     await pointsDatabase.checkWeeklyReset(userFid)
-
-    const body = await request.json().catch(() => ({}))
-    const claimTxHash = typeof body.claimTxHash === "string" ? body.claimTxHash : null
 
     // Atomic: insert today's share row (unique per fid per UTC day) and increment
     // available_points in one transaction. Returns null if already shared today.
