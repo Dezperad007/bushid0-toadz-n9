@@ -1,4 +1,5 @@
 "use client"
+import { useCallback, type SyntheticEvent } from "react"
 import Image from "next/image"
 
 import { Avatar, Name } from "@coinbase/onchainkit/identity"
@@ -14,6 +15,16 @@ interface UserIdentityProps {
 }
 
 export function UserIdentity({ address, fid, username, displayName, pfpUrl, size = "md" }: UserIdentityProps) {
+  // next/image resets the image source whenever its onError handler changes.
+  // Keep it stable so the Cycle countdown doesn't reload avatars every second.
+  const handleImageError = useCallback((e: SyntheticEvent<HTMLImageElement>) => {
+    const target = e.target as HTMLImageElement
+    target.style.display = "none"
+    if (target.parentElement) {
+      target.parentElement.innerHTML = `<div class="w-full h-full flex items-center justify-center bg-[#0b2d57] text-[#e0b23a]/80" aria-hidden="true">🌀</div>`
+    }
+  }, [])
+
   const sizeClasses = {
     sm: "w-8 h-8 text-xs",
     md: "w-12 h-12 text-sm",
@@ -46,13 +57,7 @@ export function UserIdentity({ address, fid, username, displayName, pfpUrl, size
             height={64}
             unoptimized
             className="w-full h-full object-cover"
-            onError={(e) => {
-              const target = e.target as HTMLImageElement
-              target.style.display = "none"
-              if (target.parentElement) {
-                target.parentElement.innerHTML = `<div class="w-full h-full flex items-center justify-center bg-[#0b2d57] text-[#e0b23a]/80" aria-hidden="true">🌀</div>`
-              }
-            }}
+            onError={handleImageError}
           />
         ) : (
           <div className="w-full h-full flex items-center justify-center bg-[#0b2d57] text-[#e0b23a]/80" aria-hidden="true">🌀</div>
