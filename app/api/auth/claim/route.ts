@@ -10,6 +10,16 @@ import { isWalletBlocked } from "@/lib/wallet-blocklist"
 import { resolveWalletFid } from "@/lib/resolve-wallet-fid"
 import { canonicalPointsFid, combineLinkedWalletPoints, resolvePointsFid } from "@/lib/canonical-points-fid"
 import { broadcastSignedTx } from "@/lib/claim-broadcast"
+import {
+  MIN_FEE_WEI,
+  findVerifiedAlchemyTransfer,
+  findVerifiedTracePayment,
+  isExpectedBaseChain,
+  isFeeTxFresh,
+  normalizeTxHash,
+  verifyDirectFeePayment,
+  verifyFeePayer,
+} from "@/lib/claim-fee-verify"
 import { appendBuilderAttribution } from "@/lib/builder-code"
 import { track } from "@/lib/activity-tracker"
 import { targetUsdForPoints } from "@/lib/claim-payout"
@@ -178,13 +188,22 @@ async function handleClaim(request: NextRequest) {
       return NextResponse.json({ error: eligibility.reason }, { status: eligibility.status ?? 429 })
     }
 
-    // === ANTI-SPAM: Check fee tx hash hasn't been used before ===
-    const feeTxHash = body.feeTxHash
-    if (feeTxHash) {
+    // === ANTI-SPAM: Normalize and check fee tx hash hasn't been used before ===
+    const rawFeeTxHash = body.feeTxHash
+    const normalizedInputFeeHash = normalizeTxHash(rawFeeTxHash)
+    if (rawFeeTxHash && !normalizedInputFeeHash) {
+      return NextResponse.json(
+        { error: "Invalid fee transaction hash format." },
+        { status: 400 },
+      )
+    }
+    let feeTxHash: string | null = normalizedInputFeeHash
+
+    const checkFeeHashUnused = async (hashToCheck: string): Promise<NextResponse | null> => {
       const { data: existingFeeTx } = await supabase
         .from("token_claims")
         .select("id")
-        .eq("fee_tx_hash", feeTxHash)
+        .ilike("fee_tx_hash", hashToCheck)
         .limit(1)
 
       if (existingFeeTx && existingFeeTx.length > 0) {
@@ -199,7 +218,7 @@ async function handleClaim(request: NextRequest) {
       const { data: existingReservation } = await supabase
         .from("claim_fee_reservations")
         .select("status")
-        .eq("fee_tx_hash", feeTxHash)
+        .ilike("fee_tx_hash", hashToCheck)
         .maybeSingle()
 
       if (existingReservation) {
@@ -213,6 +232,12 @@ async function handleClaim(request: NextRequest) {
           { status: 409 },
         )
       }
+      return null
+    }
+
+    if (feeTxHash) {
+      const dupResp = await checkFeeHashUnused(feeTxHash)
+      if (dupResp) return dupResp
     }
     let reservedFeeTxHash: string | null = null
     let distributionBroadcast = false
@@ -337,7 +362,7 @@ async function handleClaim(request: NextRequest) {
 
       // Retry receipt fetch with backoff. Widen the window to ~30s because in the
       // Farcaster web browser the fee tx can take longer to be mined/indexed.
-      let feeReceipt = null
+      let feeReceipt: any = null
       for (let attempt = 0; attempt < 12; attempt++) {
         try {
           feeReceipt = await rpc("eth_getTransactionReceipt", [onchainTxHash])
@@ -407,128 +432,67 @@ async function handleClaim(request: NextRequest) {
       // Primary recipient (used for guards, logging, and address-based lookups).
       const PAYMENT_RECIPIENT = distributionWalletAddress || ACCEPTED_RECIPIENTS[0]
       const isAcceptedRecipient = (addr?: string) => !!addr && ACCEPTED_RECIPIENTS.includes(addr)
-      const MIN_FEE_WEI = BigInt("4500000000000") // 0.0000045 ETH minimum (~$0.01)
-
+      // Canonicalize to the resolved on-chain transaction hash so submitting a
+      // UserOp hash once and its resolved tx hash again can never bypass single-use.
+      const normalizedOnchainHash = normalizeTxHash(onchainTxHash)
+      if (!normalizedOnchainHash) {
+        return NextResponse.json(
+          { error: "Invalid fee transaction hash." },
+          { status: 400 },
+        )
+      }
+      if (normalizedOnchainHash !== feeTxHash) {
+        const resolvedDup = await checkFeeHashUnused(normalizedOnchainHash)
+        if (resolvedDup) return resolvedDup
+      }
+      feeTxHash = normalizedOnchainHash
 
       if (feeTx) {
+        if (!isExpectedBaseChain(feeTx.chainId)) {
+          console.error(`[v0] SECURITY BLOCK: fee tx ${feeTxHash} has unexpected chainId ${feeTx.chainId}`)
+          return NextResponse.json(
+            { error: "Fee transaction must be on Base mainnet." },
+            { status: 400 },
+          )
+        }
+
+        // Freshness check: confirm the fee transaction was mined recently.
+        try {
+          const feeBlock = feeReceipt.blockNumber
+            ? await rpc("eth_getBlockByNumber", [feeReceipt.blockNumber, false])
+            : null
+          if (!feeBlock || !isFeeTxFresh(feeBlock.timestamp)) {
+            console.error(`[v0] SECURITY BLOCK: fee tx ${feeTxHash} is stale or block timestamp unavailable`)
+            return NextResponse.json(
+              { error: "Fee transaction is too old. Please send a fresh claim fee." },
+              { status: 400 },
+            )
+          }
+        } catch (blockErr) {
+          console.error(`[v0] Could not verify fee block timestamp for ${feeTxHash}:`, blockErr)
+          return NextResponse.json(
+            { error: "Could not verify fee transaction timestamp. Please try again." },
+            { status: 400 },
+          )
+        }
+
         const txTo = feeTx.to?.toLowerCase()
         const txValue = feeTx.value ? BigInt(feeTx.value) : 0n
+        const txHashStr: string = normalizedOnchainHash
 
-        // SECURITY CHECK 1: For direct ETH transfers (EOA wallets, e.g. Farcaster),
-        // verify recipient is an accepted payment address and value >= min fee.
-        const isDirectPayment = isAcceptedRecipient(txTo) && txValue >= MIN_FEE_WEI
+        // SECURITY CHECK 1: Direct ETH transfer (EOA wallets)
+        const directPayment = verifyDirectFeePayment(feeTx, ACCEPTED_RECIPIENTS, MIN_FEE_WEI)
+        const isDirectPayment = directPayment !== null
 
-        // SECURITY CHECK 2: For smart contract wallets (Coinbase Smart Wallet in the
-        // Base App / account abstraction), the fee reaches us via an INTERNAL call
-        // from the wallet contract — the top-level tx.to is the wallet/EntryPoint and
-        // a plain ETH transfer emits no logs. So we verify against Blockscout's
-        // internal-transactions API, which records these internal ETH transfers.
+        // SECURITY CHECK 2: Smart-wallet / Account Abstraction (ERC-4337 EntryPoint,
+        // Coinbase Smart Wallet, Base App). NEVER trust decoded calldata as proof of
+        // payment; require confirmed on-chain ETH movement via trace or indexer.
         let hasInternalPayment = false
-        // Use the resolved on-chain hash so trace / internal-tx lookups work for
-        // smart wallets (the userOp hash would return nothing here).
-        const txHashStr = String(onchainTxHash)
+        let verifiedInternalFrom: string | null = null
         const ALCHEMY_KEY = process.env.ALCHEMY_API_KEY
         const ALCHEMY_URL = ALCHEMY_KEY ? `https://base-mainnet.g.alchemy.com/v2/${ALCHEMY_KEY}` : null
 
-        // PRIMARY (NO INDEXER, ZERO LAG): decode the transaction calldata we already
-        // fetched. A Coinbase Smart Wallet (Base App) sends ETH via execute() or
-        // executeBatch(); when routed through the ERC-4337 EntryPoint, that call is
-        // nested inside handleOps(). Reading the target+value straight from calldata
-        // avoids all the indexing delays/quirks that made the indexer checks unreliable.
-        function checkCalldata(): boolean {
-          try {
-            const input: string = feeTx.input || feeTx.data || "0x"
-            if (!input || input.length < 10) return false
-
-            const swIface = new ethers.Interface([
-              "function execute(address target, uint256 value, bytes data)",
-              "function executeBatch((address target, uint256 value, bytes data)[] calls)",
-              "function executeBatch(address[] targets, uint256[] values, bytes[] datas)",
-            ])
-            const epIface = new ethers.Interface([
-              // EntryPoint v0.6
-              "function handleOps((address sender, uint256 nonce, bytes initCode, bytes callData, uint256 callGasLimit, uint256 verificationGasLimit, uint256 preVerificationGas, uint256 maxFeePerGas, uint256 maxPriorityFeePerGas, bytes paymasterAndData, bytes signature)[] ops, address beneficiary)",
-              // EntryPoint v0.7
-              "function handleOps((address sender, uint256 nonce, bytes initCode, bytes callData, bytes32 accountGasLimits, uint256 preVerificationGas, bytes32 gasFees, bytes paymasterAndData, bytes signature)[] ops, address beneficiary)",
-            ])
-
-            // Does an execute/executeBatch calldata move >= MIN_FEE to our recipient?
-            const checkExecuteData = (data: string): boolean => {
-              let parsed
-              try {
-                parsed = swIface.parseTransaction({ data })
-              } catch {
-                return false
-              }
-              if (!parsed) return false
-              if (parsed.name === "execute") {
-                const target = String(parsed.args[0]).toLowerCase()
-                let value = 0n
-                try {
-                  value = BigInt(parsed.args[1])
-                } catch {}
-                return isAcceptedRecipient(target) && value >= MIN_FEE_WEI
-              }
-              if (parsed.name === "executeBatch") {
-                const arg0: any = parsed.args[0]
-                // Call[] shape: [{ target, value, data }, ...]
-                if (Array.isArray(arg0) && arg0.length && typeof arg0[0] === "object") {
-                  return arg0.some((c: any) => {
-                    const target = String(c.target ?? c[0]).toLowerCase()
-                    let value = 0n
-                    try {
-                      value = BigInt(c.value ?? c[1])
-                    } catch {}
-                    return isAcceptedRecipient(target) && value >= MIN_FEE_WEI
-                  })
-                }
-                // (address[], uint256[], bytes[]) shape
-                if (Array.isArray(arg0)) {
-                  const targets = arg0 as any[]
-                  const values = parsed.args[1] as any[]
-                  return targets.some((t, i) => {
-                    let value = 0n
-                    try {
-                      value = BigInt(values[i])
-                    } catch {}
-                    return isAcceptedRecipient(String(t).toLowerCase()) && value >= MIN_FEE_WEI
-                  })
-                }
-              }
-              return false
-            }
-
-            // 1) Smart wallet called directly: tx.input is execute/executeBatch.
-            if (checkExecuteData(input)) {
-              return true
-            }
-
-            // 2) Routed through EntryPoint: decode handleOps, then each op.callData.
-            try {
-              const parsed = epIface.parseTransaction({ data: input })
-              if (parsed && parsed.name === "handleOps") {
-                const ops = parsed.args[0] as any[]
-                for (const op of ops) {
-                  const callData = String(op.callData ?? op[3] ?? "0x")
-                  if (callData.length >= 10 && checkExecuteData(callData)) {
-                    return true
-                  }
-                }
-              }
-            } catch {
-              /* not a handleOps tx */
-            }
-
-            return false
-          } catch (e) {
-            console.error("[v0] Calldata decode failed:", e)
-            return false
-          }
-        }
-
-        // PRIMARY: debug_traceTransaction (callTracer). This returns the full
-        // internal call tree the moment the tx is mined — NO indexing lag — so it
-        // reliably catches the value-call the smart account makes to our recipient.
+        // METHOD 1: debug_traceTransaction (callTracer) when supported by RPC.
         async function checkTrace(): Promise<boolean> {
           if (!ALCHEMY_URL || !PAYMENT_RECIPIENT) return false
           try {
@@ -544,35 +508,36 @@ async function handleClaim(request: NextRequest) {
             })
             if (!res.ok) return false
             const data = await res.json()
-            const root = data?.result
-            if (!root) return false
-            const walk = (call: any): boolean => {
-              if (!call) return false
-              const to = (call.to || "").toLowerCase()
-              let val = 0n
-              try {
-                val = call.value ? BigInt(call.value) : 0n
-              } catch {}
-              // Ignore reverted internal calls.
-              const ok = !call.error && isAcceptedRecipient(to) && val >= MIN_FEE_WEI
-              if (ok) return true
-              return Array.isArray(call.calls) ? call.calls.some(walk) : false
+            const matched = findVerifiedTracePayment(data?.result, ACCEPTED_RECIPIENTS, MIN_FEE_WEI)
+            if (matched) {
+              verifiedInternalFrom = matched.from
+              return true
             }
-            return walk(root)
+            return false
           } catch (e) {
             console.error("[v0] Trace check failed:", e)
             return false
           }
         }
 
-        // FALLBACK 0 (Alchemy enhanced API): alchemy_getAssetTransfers indexes both
-        // external and internal ETH transfers. We query transfers TO our recipient
-        // and match the one from this exact tx hash. This is Alchemy's canonical way
-        // to detect AA/internal value transfers and is very reliable on Base.
+        // METHOD 2 (works on Alchemy Free tier): block-scoped alchemy_getAssetTransfers
+        // for external + internal ETH transfers to each accepted recipient.
         async function checkAlchemyTransfers(): Promise<boolean> {
           if (!ALCHEMY_URL) return false
           for (const recipient of ACCEPTED_RECIPIENTS) {
             try {
+              const params: Record<string, unknown> = {
+                toAddress: recipient,
+                category: ["external", "internal"],
+                withMetadata: false,
+                excludeZeroValue: true,
+                maxCount: "0x32",
+                order: "desc",
+              }
+              if (feeReceipt.blockNumber) {
+                params.fromBlock = feeReceipt.blockNumber
+                params.toBlock = feeReceipt.blockNumber
+              }
               const res = await fetch(ALCHEMY_URL, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
@@ -580,28 +545,19 @@ async function handleClaim(request: NextRequest) {
                   jsonrpc: "2.0",
                   id: 1,
                   method: "alchemy_getAssetTransfers",
-                  params: [
-                    {
-                      toAddress: recipient,
-                      category: ["external", "internal"],
-                      withMetadata: false,
-                      excludeZeroValue: true,
-                      maxCount: "0x32",
-                      order: "desc",
-                    },
-                  ],
+                  params: [params],
                 }),
               })
               if (!res.ok) continue
               const data = await res.json()
-              const transfers: any[] = data?.result?.transfers || []
-              const match = transfers.some((t) => {
-                const hash = (t.hash || "").toLowerCase()
-                // `value` is a decimal ETH number here; compare against the fee in ETH.
-                const ethValue = typeof t.value === "number" ? t.value : Number.parseFloat(t.value || "0")
-                return hash === txHashStr.toLowerCase() && ethValue >= 0.000004
-              })
-              if (match) {
+              const matched = findVerifiedAlchemyTransfer(
+                data?.result?.transfers,
+                txHashStr,
+                ACCEPTED_RECIPIENTS,
+                MIN_FEE_WEI,
+              )
+              if (matched) {
+                verifiedInternalFrom = matched.from
                 return true
               }
             } catch (e) {
@@ -611,9 +567,7 @@ async function handleClaim(request: NextRequest) {
           return false
         }
 
-        // FALLBACK 1: Etherscan V2 internal transactions by tx hash (Base chainid
-        // 8453). This is the most reliable indexed source for the internal ETH
-        // transfer a smart wallet makes. Uses BASESCAN_API_KEY.
+        // FALLBACK 1: Etherscan V2 internal transactions by tx hash (Base chainid 8453).
         async function checkEtherscanInternal(): Promise<boolean> {
           const key = process.env.BASESCAN_API_KEY
           if (!key || !PAYMENT_RECIPIENT) return false
@@ -622,51 +576,57 @@ async function handleClaim(request: NextRequest) {
             const res = await fetch(url)
             if (!res.ok) return false
             const data = await res.json()
-            if (data.status !== "1" || !Array.isArray(data.result)) {
-              if (data.message && data.message !== "No transactions found") {
-              }
-              return false
-            }
-            return data.result.some((itx: any) => {
+            if (data.status !== "1" || !Array.isArray(data.result)) return false
+            for (const itx of data.result) {
               const to = (itx.to || "").toLowerCase()
               let val = 0n
               try {
                 val = itx.value ? BigInt(itx.value) : 0n
               } catch {}
               const notError = itx.isError === "0" || itx.isError === undefined
-              return isAcceptedRecipient(to) && val >= MIN_FEE_WEI && notError
-            })
+              if (isAcceptedRecipient(to) && val >= MIN_FEE_WEI && notError) {
+                verifiedInternalFrom = itx.from ? String(itx.from).toLowerCase() : null
+                return true
+              }
+            }
+            return false
           } catch (e) {
             console.error("[v0] Etherscan internal tx lookup failed:", e)
             return false
           }
         }
 
-        // FALLBACK 2: Blockscout internal-transactions (free; some indexing lag).
+        // FALLBACK 2: Blockscout v2 internal transactions by tx hash.
         async function checkBlockscout(): Promise<boolean> {
+          if (!PAYMENT_RECIPIENT) return false
           try {
             const itxRes = await fetch(
               `https://base.blockscout.com/api/v2/transactions/${txHashStr}/internal-transactions`,
               { headers: { Accept: "application/json" } },
             )
             if (!itxRes.ok) return false
+            const ct = itxRes.headers.get("content-type") || ""
+            if (!ct.includes("application/json")) return false
             const itxData = await itxRes.json()
             const items: any[] = itxData.items || []
-            return items.some((itx) => {
+            for (const itx of items) {
               const to = (itx.to?.hash || itx.to?.address_hash || "").toLowerCase()
               const val = itx.value ? BigInt(itx.value) : 0n
               const succeeded = itx.success !== false && !itx.error
-              return isAcceptedRecipient(to) && val >= MIN_FEE_WEI && succeeded
-            })
+              if (isAcceptedRecipient(to) && val >= MIN_FEE_WEI && succeeded) {
+                const from = (itx.from?.hash || itx.from?.address_hash || "").toLowerCase()
+                verifiedInternalFrom = from || null
+                return true
+              }
+            }
+            return false
           } catch (e) {
             console.error("[v0] Blockscout internal tx lookup failed:", e)
             return false
           }
         }
 
-        // FALLBACK 3: Blockscout coin-balance / address transactions filtered by
-        // this tx hash — catches the value transfer even when the dedicated
-        // internal-transactions endpoint is still indexing.
+        // FALLBACK 3: Blockscout address internal transactions filtered by tx hash.
         async function checkBlockscoutAddress(): Promise<boolean> {
           if (!PAYMENT_RECIPIENT) return false
           try {
@@ -675,14 +635,22 @@ async function handleClaim(request: NextRequest) {
               { headers: { Accept: "application/json" } },
             )
             if (!res.ok) return false
+            const ct = res.headers.get("content-type") || ""
+            if (!ct.includes("application/json")) return false
             const data = await res.json()
             const items: any[] = data.items || []
-            return items.some((itx) => {
+            for (const itx of items) {
               const hash = (itx.transaction_hash || itx.tx_hash || "").toLowerCase()
               const to = (itx.to?.hash || itx.to?.address_hash || "").toLowerCase()
               const val = itx.value ? BigInt(itx.value) : 0n
-              return hash === txHashStr.toLowerCase() && isAcceptedRecipient(to) && val >= MIN_FEE_WEI
-            })
+              const succeeded = itx.success !== false && !itx.error
+              if (hash === txHashStr && isAcceptedRecipient(to) && val >= MIN_FEE_WEI && succeeded) {
+                const from = (itx.from?.hash || itx.from?.address_hash || "").toLowerCase()
+                verifiedInternalFrom = from || null
+                return true
+              }
+            }
+            return false
           } catch (e) {
             console.error("[v0] Blockscout address lookup failed:", e)
             return false
@@ -690,28 +658,17 @@ async function handleClaim(request: NextRequest) {
         }
 
         if (!isDirectPayment) {
-          // FIRST: decode the calldata (instant, no indexer). This alone should
-          // verify Base App smart-wallet payments without any network round-trips.
-          if (checkCalldata()) {
-            hasInternalPayment = true
-          }
-        }
-
-        if (!isDirectPayment && !hasInternalPayment) {
-          // Account-abstraction + indexing genuinely takes time, so use a generous
-          // window. But cap it so distribution still has time to run within the
-          // function limit -- bail out of indexing once we've used ~40s of budget.
           const FEE_VERIFY_DEADLINE_MS = 40_000
           for (let attempt = 0; attempt < 10 && !hasInternalPayment; attempt++) {
             if (Date.now() - claimStart > FEE_VERIFY_DEADLINE_MS) {
               console.warn("[v0] Fee verification approaching deadline; stopping indexer retries")
               break
             }
-            if (await checkTrace()) {
+            if (await checkAlchemyTransfers()) {
               hasInternalPayment = true
               break
             }
-            if (await checkAlchemyTransfers()) {
+            if (await checkTrace()) {
               hasInternalPayment = true
               break
             }
@@ -727,58 +684,34 @@ async function handleClaim(request: NextRequest) {
               hasInternalPayment = true
               break
             }
-            await new Promise((r) => setTimeout(r, 3000))
+            if (attempt < 9) {
+              await new Promise((r) => setTimeout(r, 2500))
+            }
           }
         }
 
-        // SECURITY: Block if neither direct nor internal payment to our address
         if (!isDirectPayment && !hasInternalPayment) {
-          console.error(`[v0] SECURITY BLOCK: Fee tx ${feeTxHash} did not pay any accepted recipient`)
-          console.error(`[v0] Accepted recipients: ${JSON.stringify(ACCEPTED_RECIPIENTS)}`)
-          console.error(`[v0] Tx details: to=${txTo}, value=${txValue.toString()}, from=${feeTx.from}`)
-          console.error(`[v0] Tx input (first 200): ${String(feeTx.input || feeTx.data || "").slice(0, 200)}`)
-          // Dump the raw trace so we can see the exact internal-call structure of this
-          // wallet's transaction and pinpoint why none of the detectors matched.
-          if (ALCHEMY_URL) {
-            try {
-              const dump = await fetch(ALCHEMY_URL, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                  jsonrpc: "2.0",
-                  id: 1,
-                  method: "debug_traceTransaction",
-                  params: [txHashStr, { tracer: "callTracer" }],
-                }),
-              })
-              const dumpJson = await dump.json()
-              console.error(`[v0] RAW TRACE: ${JSON.stringify(dumpJson?.result)?.slice(0, 1500)}`)
-            } catch (e) {
-              console.error("[v0] Trace dump failed:", e)
-            }
-          }
+          console.error(
+            `[v0] SECURITY BLOCK: fee tx ${txHashStr} did not transfer >= ${MIN_FEE_WEI} wei to accepted recipients (to=${txTo}, value=${txValue})`,
+          )
           return NextResponse.json(
             { error: "Invalid fee transaction. Payment must be sent to the correct address." },
             { status: 400 },
           )
         }
 
-        // SECURITY: the wallet that PAID the fee must be the wallet that RECEIVES the
-        // tokens. Otherwise anyone who pays one fee can redirect the payout to any
-        // address or burn another user's cooldown. Accept the payer as:
-        //   - tx.from              (EOA paying directly)
-        //   - tx.to                (smart wallet calling its own execute())
-        //   - any 20-byte word in calldata (ERC-4337 EntryPoint.handleOps sender)
-        const recipientLc = recipientAddress!.toLowerCase()
-        const recipientWord = recipientLc.slice(2)
-        const inputLc = String(feeTx.input || feeTx.data || "").toLowerCase()
-        const payerMatches =
-          String(feeTx.from || "").toLowerCase() === recipientLc ||
-          String(txTo || "").toLowerCase() === recipientLc ||
-          inputLc.includes(recipientWord)
+        // SECURITY: the wallet that PAID the fee must be the wallet that RECEIVES the tokens.
+        const payerMatches = verifyFeePayer({
+          claimingWallet: recipientAddress!,
+          isDirectPayment,
+          txFrom: feeTx.from,
+          txTo,
+          receiptLogs: feeReceipt.logs,
+          verifiedInternalFrom,
+        })
         if (!payerMatches) {
           console.error(
-            `[v0] SECURITY BLOCK: fee tx ${feeTxHash} was not paid by recipient ${recipientLc} (from=${feeTx.from}, to=${txTo})`,
+            `[v0] SECURITY BLOCK: fee tx ${txHashStr} was not paid by recipient ${recipientAddress!.toLowerCase()} (from=${feeTx.from}, to=${txTo}, internalFrom=${verifiedInternalFrom})`,
           )
           return NextResponse.json(
             { error: "The fee must be paid from the wallet that will receive the tokens." },

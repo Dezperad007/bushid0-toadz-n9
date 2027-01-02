@@ -164,6 +164,7 @@ export default function GamePage() {
   const pendingScoreRef = useRef<{ score: number; treasures: number } | null>(null)
   const savedPlaySecondsRef = useRef(0)
   const sessionIdRef = useRef<string | null>(null)
+  const sessionTokenRef = useRef<string | null>(null)
   const previewVideoRef = useRef<HTMLVideoElement | null>(null)
   const gameFrameRef = useRef<HTMLIFrameElement | null>(null)
   const [previewVideoFailed, setPreviewVideoFailed] = useState(false)
@@ -267,13 +268,16 @@ export default function GamePage() {
       const data = await response.json().catch(() => null)
       if (response.ok && data?.sessionId) {
         sessionIdRef.current = data.sessionId
+        sessionTokenRef.current = typeof data.sessionToken === "string" ? data.sessionToken : null
         setStatusNote(null)
       } else {
         sessionIdRef.current = null
+        sessionTokenRef.current = null
         setStatusNote(data?.error || "Could not start a scored session. You can still play.")
       }
     } catch {
       sessionIdRef.current = null
+      sessionTokenRef.current = null
       setStatusNote("Could not start a scored session. You can still play.")
     } finally {
       sessionStartingRef.current = false
@@ -294,13 +298,17 @@ export default function GamePage() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             action: "update",
+            sessionToken: sessionTokenRef.current,
             gameData: { ...gameData, sessionId: sessionIdRef.current },
           }),
         })
         const data = await response.json().catch(() => null)
         if (response.ok) {
           if (typeof data?.pointsEarned === "number") setLastPointsEarned(data.pointsEarned)
-          if (data?.recorded) markPointsDirty()
+          if (data?.recorded) {
+            sessionTokenRef.current = null
+            markPointsDirty()
+          }
           if (data?.rewards) setRewards(data.rewards)
           if (data?.message && data.recorded === false) setStatusNote(data.message)
           fetchGameStats()

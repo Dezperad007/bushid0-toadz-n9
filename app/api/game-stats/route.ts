@@ -4,6 +4,8 @@ import { pointsDatabase, supabase } from "@/lib/database"
 import { escapeIlikeExact } from "@/lib/address-input"
 import { resolvePointsFid } from "@/lib/canonical-points-fid"
 import { limitRoute } from "@/lib/route-rate-limit"
+import { rateLimit, sharedRateLimit } from "@/lib/rate-limit"
+import { signGameSessionToken, verifyGameSessionToken } from "@/lib/game-session-token"
 import {
   GAME_PLAY_RULES,
   clampPlayDelta,
@@ -12,6 +14,7 @@ import {
   pointsAfterDailyCap,
   pointsForRun,
   sessionAgeSeconds,
+  validateRunPlausibility,
 } from "@/lib/game-play-policy"
 
 // Force dynamic rendering
@@ -60,6 +63,7 @@ type SessionMeta = {
   status?: string
   startedAt?: string
   closedAt?: string
+  rejectedReason?: string
 }
 
 function utcDayStartIso(now = Date.now()): string {
@@ -384,13 +388,39 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Failed to get or create user" }, { status: 500 })
     }
 
+    // Per-FID and per-wallet rate limiting on mutating actions (start / update)
+    const identityWallet = identity.kind === "wallet" && identity.wallet ? identity.wallet.toLowerCase() : (user.wallet_address ? String(user.wallet_address).toLowerCase() : null)
+    const fidLimitKey = `game-stats:${action === "start" ? "start" : "submit"}:fid:${fid}`
+    const fidLimitMax = action === "start" ? 15 : 20
+    const fidLimitRes = (await sharedRateLimit(fidLimitKey, fidLimitMax, 60_000)) ?? rateLimit(fidLimitKey, fidLimitMax, 60_000)
+    if (!fidLimitRes.ok) {
+      const retryAfter = Math.max(1, Math.ceil((fidLimitRes.resetAt - Date.now()) / 1000))
+      return NextResponse.json(
+        { error: "Too many game requests. Give the pond a moment and try again." },
+        { status: 429, headers: { "Retry-After": String(retryAfter) } },
+      )
+    }
+    if (identityWallet) {
+      const walletLimitKey = `game-stats:${action === "start" ? "start" : "submit"}:wallet:${identityWallet}`
+      const walletLimitRes = (await sharedRateLimit(walletLimitKey, fidLimitMax, 60_000)) ?? rateLimit(walletLimitKey, fidLimitMax, 60_000)
+      if (!walletLimitRes.ok) {
+        const retryAfter = Math.max(1, Math.ceil((walletLimitRes.resetAt - Date.now()) / 1000))
+        return NextResponse.json(
+          { error: "Too many game requests for this wallet. Try again shortly." },
+          { status: 429, headers: { "Retry-After": String(retryAfter) } },
+        )
+      }
+    }
+
     if (action === "start") {
       const open = await findOpenSession(fid)
       if (open) {
         await closeSession(open.id, fid, (open.metadata || {}) as SessionMeta, { closedAt: new Date().toISOString() })
       }
       const sessionId = crypto.randomUUID()
-      const startedAt = new Date().toISOString()
+      const startedAtMs = Date.now()
+      const startedAt = new Date(startedAtMs).toISOString()
+      const sessionToken = signGameSessionToken({ sessionId, fid, wallet: identityWallet, startedAtMs })
       const { error } = await supabase.from("user_activities").insert([
         {
           fid,
@@ -406,6 +436,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({
         success: true,
         sessionId,
+        sessionToken,
         startedAt,
         minSessionSeconds: GAME_PLAY_RULES.minSessionSeconds,
       })
@@ -462,20 +493,57 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Score required to finish a run" }, { status: 400 })
     }
 
+    // Require a valid server-issued, signed, single-use session token bound to this FID & open session.
+    const rawSessionToken = body.sessionToken ?? gameData.sessionToken
+    const tokenCheck = verifyGameSessionToken(rawSessionToken, { fid, wallet: identityWallet })
+    if (!tokenCheck.ok || tokenCheck.payload.sessionId !== meta.sessionId) {
+      return NextResponse.json(
+        { error: "Invalid or expired game session token. Tap Play to start a fresh run." },
+        { status: 403 },
+      )
+    }
+
     const parsed = parseGameScore({ score: gameData.score, treasures: gameData.treasures ?? 0 })
     if ("error" in parsed) {
       return NextResponse.json({ error: parsed.error }, { status: 400 })
     }
 
-    if (durationSeconds < GAME_PLAY_RULES.minSessionSeconds) {
+    const serverDurationSeconds = sessionAgeSeconds(tokenCheck.payload.startedAtMs)
+    const effectiveDuration = Math.min(durationSeconds, serverDurationSeconds)
+
+    if (effectiveDuration < GAME_PLAY_RULES.minSessionSeconds) {
       return NextResponse.json(
         { error: `Keep playing for at least ${GAME_PLAY_RULES.minSessionSeconds} seconds before a score can save.` },
         { status: 400 },
       )
     }
-    if (durationSeconds > GAME_PLAY_RULES.maxSessionSeconds) {
+    if (effectiveDuration > GAME_PLAY_RULES.maxSessionSeconds) {
       await closeSession(open.id, fid, meta)
       return NextResponse.json({ error: "This play session expired. Start a new run." }, { status: 409 })
+    }
+
+    const plausibility = validateRunPlausibility(parsed, effectiveDuration)
+    if (!plausibility.ok) {
+      await closeSession(open.id, fid, meta, { rejectedReason: "implausible_rate" })
+      return NextResponse.json({ error: plausibility.error }, { status: 400 })
+    }
+
+    // Cooldown between consecutive scored submissions to block rapid burst farming.
+    const { data: lastScoreRows } = await supabase
+      .from("user_activities")
+      .select("created_at")
+      .eq("fid", fid)
+      .eq("activity_type", "game_score")
+      .order("created_at", { ascending: false })
+      .limit(1)
+    if (lastScoreRows && lastScoreRows.length > 0) {
+      const sinceLast = sessionAgeSeconds(lastScoreRows[0].created_at)
+      if (sinceLast < GAME_PLAY_RULES.minCooldownBetweenRunsSeconds) {
+        return NextResponse.json(
+          { error: "Please wait a few seconds before submitting another run." },
+          { status: 429 },
+        )
+      }
     }
 
     const closed = await closeSession(open.id, fid, meta, {

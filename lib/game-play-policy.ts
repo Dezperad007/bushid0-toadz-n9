@@ -18,6 +18,15 @@ export const GAME_PLAY_RULES = {
   maxScore: 250_000,
   /** Highest treasure count accepted for one run. */
   maxTreasures: 250,
+  /**
+   * Plausibility ceilings derived from real Super Toby runs (real players top
+   * out around ~280 score/sec and ~1.2 treasures/sec; 2.3x+ headroom keeps legit
+   * high-skill play unaffected while blocking scripted score injection).
+   */
+  maxScorePerSecond: 650,
+  maxTreasuresPerSecond: 3,
+  /** Minimum cooldown between consecutive scored run submissions. */
+  minCooldownBetweenRunsSeconds: 10,
   /** Largest play-time delta accepted in one save. The client saves every 15s. */
   maxPlayDeltaSeconds: 30,
   maxScoredGamesPerHour: 8,
@@ -71,6 +80,40 @@ export function sessionAgeSeconds(startedAt: string | number | Date, now = Date.
 export function sessionIsOpen(startedAt: string | number | Date, now = Date.now()): boolean {
   const age = sessionAgeSeconds(startedAt, now)
   return age >= GAME_PLAY_RULES.minSessionSeconds && age <= GAME_PLAY_RULES.maxSessionSeconds
+}
+
+/**
+ * Server-side plausibility check: ensures score and treasures are physically
+ * reachable within the server-measured run duration.
+ */
+export function validateRunPlausibility(
+  parsed: ParsedGameScore,
+  durationSeconds: number,
+): { ok: true } | { ok: false; error: string } {
+  if (!Number.isFinite(durationSeconds) || durationSeconds < GAME_PLAY_RULES.minSessionSeconds) {
+    return {
+      ok: false,
+      error: `Keep playing for at least ${GAME_PLAY_RULES.minSessionSeconds} seconds before a score can save.`,
+    }
+  }
+  if (durationSeconds > GAME_PLAY_RULES.maxSessionSeconds) {
+    return { ok: false, error: "This play session expired. Start a new run." }
+  }
+  const maxPlausibleScore = Math.ceil(durationSeconds * GAME_PLAY_RULES.maxScorePerSecond)
+  if (parsed.score > maxPlausibleScore) {
+    return {
+      ok: false,
+      error: "Score could not be verified for this run duration.",
+    }
+  }
+  const maxPlausibleTreasures = Math.ceil(durationSeconds * GAME_PLAY_RULES.maxTreasuresPerSecond)
+  if (parsed.treasures > maxPlausibleTreasures) {
+    return {
+      ok: false,
+      error: "Treasure count could not be verified for this run duration.",
+    }
+  }
+  return { ok: true }
 }
 
 /** A run counts toward Games Played when it lasted long enough and actually played. */
